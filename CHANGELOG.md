@@ -54,6 +54,8 @@ Each version is the GitHub release `vX.Y.Z`.
   installing one needs no key and no login: download, `sha256sum -c SHA256SUMS` and the archive's
   commit line, with `gh attestation verify` as an optional extra. They rely on GitHub's immutable
   releases and the build attestation. v0.2.0 keeps its seal, the tag `seal/v0.2.0`.
+- Repository standard 1.4.0: the copies and blocks of this release. CI also runs when a pull
+  request's title or text is edited.
 
 ### Fixed
 
