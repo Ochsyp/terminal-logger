@@ -4867,6 +4867,8 @@ cmd_verify() {
     local dir id kind rest sum folder now changed=0
     local -i unsealed=0 unknown=0
     local -a rows=()
+    # The shown form of each folder, made once per folder rather than once per line.
+    local -A shown_of=()
     parse_session_args verify "$@"
     refuse_foreign_root
     if (( ARG_ALL )); then
@@ -4903,11 +4905,14 @@ cmd_verify() {
             sum=${rest%%$'\t'*}
             rest=${rest#*$'\t'}
             # Only --all gives a gone id a row.
-            VERIFY_FOLDER=$(shown "$rest")
+            [[ -n ${shown_of[$rest]+x} ]] || shown_of[$rest]=$(shown "$rest")
+            VERIFY_FOLDER=${shown_of[$rest]}
             gone_verdict "$id" "$sum" "$rest" "$now" "$LOGDIR" "${ENGAGEMENT_DIRS[@]}"
         else
             if (( ARG_ALL )); then
-                VERIFY_FOLDER=$(shown "${rest%/*}")
+                folder=${rest%/*}
+                [[ -n ${shown_of[$folder]+x} ]] || shown_of[$folder]=$(shown "$folder")
+                VERIFY_FOLDER=${shown_of[$folder]}
             fi
             verify_session "$rest"
             # A prune cut short counts as changed, whatever its files say now. A whole session
