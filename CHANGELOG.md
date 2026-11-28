@@ -58,7 +58,8 @@ Each version is the GitHub release `vX.Y.Z`.
 ### Fixed
 
 - A replay suspended with Ctrl+Z and sent to the background with `bg` could stop again right
-  after `fg`, so that a second `fg` was needed. It now goes on after one `fg`.
+  after `fg`, so that a second `fg` was needed. It now goes on after one `fg`. A replay started
+  with SIGTTOU ignored or blocked now ignores Ctrl+Z, as one with SIGTSTP ignored does.
 
 ## [0.2.0] - 2026-11-26
 

@@ -545,6 +545,8 @@ class _Suspend:
         self.subprocess = subprocess
         self.writing = False
         self.pending = False
+        # True while the screen is as stop left it, RESTORE written and nothing since.
+        self.restored = False
         signal.signal(signal.SIGTSTP, self.on_signal)
 
     @classmethod
@@ -584,6 +586,7 @@ class _Suspend:
     def write(self, data):
         """Write DATA out whole, then act on a Ctrl+Z that came during the write."""
         self.writing = True
+        self.restored = False
         self.sink.write(data)
         self.sink.flush()
         self.writing = False
@@ -611,6 +614,7 @@ class _Suspend:
             if os.isatty(1):
                 self.sink.write(RESTORE)
                 self.sink.flush()
+                self.restored = True
             try:
                 self.subprocess.run(["stty", self.saved], stdin=self.tty, check=False,
                                     stdout=self.subprocess.DEVNULL,
@@ -635,6 +639,7 @@ class _Suspend:
         ends through Stop, unless it owns the terminal, so that it never writes the rest of the
         replay, or RESTORE, over another program's screen.
         """
+        global _stopping
         while True:
             try:
                 self.termios.tcsetattr(self.tty, self.termios.TCSANOW, self.replay_mode)
@@ -644,6 +649,8 @@ class _Suspend:
                 if error.args and error.args[0] == errno.EINTR:
                     continue
                 if not self.foreground():
+                    # As _on_signal does, so that a signal during the cleanup raises no second Stop.
+                    _stopping = True
                     raise Stop(_SIGHUP or signal.SIGTERM)
                 return
 
@@ -699,10 +706,10 @@ def cmd_filter(args):
         # A signal can come after a short write, before flush has dropped what was written. Sent
         # again, the chunk would start in the middle of whatever the cut left open. RESTORE
         # starts with ESC, which ends that. With --suspend, a filter that does not own the
-        # terminal, as when its shell has gone, writes nothing: the terminal may be another
-        # program's by then, and stop wrote RESTORE before the group last stopped.
+        # terminal, as when its shell has gone, writes nothing when stop has written RESTORE and
+        # nothing came since: the terminal may be another program's by then.
         del sink.buf[:]
-        if suspend is None or suspend.foreground():
+        if suspend is None or suspend.foreground() or not suspend.restored:
             try:
                 sink.write(RESTORE)
                 sink.flush()
