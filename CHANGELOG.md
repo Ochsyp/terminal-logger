@@ -7,63 +7,76 @@ Each version is the GitHub release `vX.Y.Z`.
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-11-29
+
+The first stable release: engagements and `tlogger doctor`, archiving and removing sessions with a
+record, and a `verify --all` that names the folder of every line.
+
+**One thing to know when upgrading:** each line of `tlogger verify --all` now ends in the folder,
+`<id>  <verdict>  <folder>`. A script of your own that reads those lines must read three fields,
+and not two. `tlogger verify SESSION` still prints two.
+
+From 1.0.0 on, a change that breaks the commands and their options, the config, the exit codes, the
+files and modes of a session, the lines of `MANIFEST` and `PRUNED`, the output of `verify`, or the
+contents of the release archive needs 2.0.0.
+
 ### Added
 
+**Where the logs lie and how they are kept**
+
 - `tlogger doctor` checks that the logs are on encrypted, private storage and that its volume is
-  mounted. It only reads, changes nothing, and exits 1 on any warning or unknown.
-  `tlogger engagement NAME` keeps each engagement's sessions in their own folder of the log
-  folder, with their own `MANIFEST`, and `tlogger engagement --none` clears it. Two new settings:
-  `engagement`, and `logdir_mount`, the mount point of the volume that holds the log folder.
-- `tlogger archive` packs the sealed, unchanged sessions of one folder into a checked `.tar.gz`
-  in the log folder's `.archive`, and `tlogger archive --verify FILE` checks one. `tlogger prune`
-  removes only sessions that such an archive holds: it shows its plan, removes after
-  `--delete` and the folder's name, and records each session in the folder's `PRUNED` first.
-  `verify --all` also reads each `MANIFEST`, so a session removed outside prune shows as
-  `missing`. `PRUNED` is no longer a valid engagement name, and a folder named `PRUNED` or
-  `MANIFEST` that holds sessions is refused with a request to rename it. `verify` counts
-  unsealed sessions and sessions without a recorder file apart.
+  mounted. It only reads, and exits 1 on any warning or unknown.
+- `tlogger engagement NAME` keeps each engagement's sessions in their own folder of the log folder,
+  with their own `MANIFEST`, and `tlogger engagement --none` clears it. The new config keys are
+  `engagement` and `logdir_mount`, the mount point of the volume that holds the logs. `list` has an
+  engagement column, and `seal --all`, `verify --all`, session ids and the newest session cover the
+  engagement folders too. Sessions recorded before stay where they are and keep verifying `ok`.
+
+**Archiving and removing sessions**
+
+- `tlogger archive ENGAGEMENT|--none` packs the sealed sessions of one folder that verify `ok` into
+  a checked `.tar.gz` in the log folder's `.archive`, with a `.sha256` file beside it. `tlogger
+  archive --verify FILE` checks one without unpacking it.
+- `tlogger prune` removes only sessions that such an archive of that folder holds. It shows its
+  plan, removes nothing without `--delete` and the folder's name, removes all the selected sessions
+  or none, and writes a line into the folder's `PRUNED` before it removes a session.
 - `tlogger discard SESSION` removes one session that cannot be sealed, unsealed or without a
-  recorder file, after showing it and asking for its id (or `--confirm ID`). It records the
+  recorder file, after showing it and asking for its id, or with `--confirm ID`. It records the
   session in `PRUNED` first, and never touches a sealed session or one still being recorded.
   `seal` and `discard` lock the session folder, so they never work on one session at once.
-- The README says what tlogger does not protect against, what authorized use means, where copies of
-  the logs exist, and how to keep and remove logs. `SECURITY.md` names the supported versions
-  and the scope, `CONTRIBUTING.md` has a section for outside contributors and a release audit,
-  and a bug form asks for synthetic data only.
+- `verify --all` also reads each `MANIFEST`. A session whose folder is gone shows as `pruned`,
+  `moved` or `missing`, and `verify` counts unsealed sessions apart from those without a recorder
+  file, which `seal` cannot seal.
+- Documentation: what tlogger does not protect against, authorized use, where copies of the logs
+  exist, keeping and removing logs, the supported versions and scope in `SECURITY.md`, a section
+  for outside contributors, the release audit, and a bug form for synthetic data only.
 
 ### Changed
 
+- `tlogger verify --all` ends each line in the folder, as above. It names the log folder or the
+  engagement folder that holds the session, or whose `MANIFEST` names a gone one, shown with `~`
+  for the home folder. Only the log folder's path may hold spaces, so a reader splits each line at
+  the first two two-space gaps.
 - `list`, `seal`, `verify`, `render`, `show` and `replay` refuse a log folder or engagement folder
-  that is a symlink, another user's, or writable by its group or by others without the sticky
-  bit, as a recording does; so does the folder that holds a session named by its path, which may
-  also be root's. Such an engagement folder is no longer skipped silently. They do not need write
+  that is a symlink, another user's, or writable by its group or by others without the sticky bit,
+  as a recording does; so does the folder that holds a session named by its path, which may also be
+  root's. Such an engagement folder is no longer skipped silently. They do not need write
   permission, so a folder closed to mode 0500 still lists and verifies.
 - A recording no longer creates a missing log folder other than the default. It refuses to record
   while the volume that `logdir_mount` names is not mounted, or while the engagement in the config
-  is not a valid name; the terminal stays usable. `list` has an engagement column. `seal --all`,
-  `verify --all`, session ids and the newest session also cover engagement folders. Sessions
-  recorded before stay where they are, and keep verifying `ok`.
-- The output of `verify --all` changes from 0.2.0: each line gains the folder as a third field,
-  `<id>  <verdict>  <folder>`, the log folder or the engagement folder that holds the session,
-  or whose `MANIFEST` names a gone one, shown with `~` for the home folder. Only the log folder's
-  path may hold spaces, so a reader splits each line into three fields at the first two
-  two-space gaps. `verify SESSION` keeps its two fields, `<id>  <verdict>`.
-- `VERSION` is `0.2.1-dev` after the release of 0.2.0, so an install from a checkout of `main`
-  names a development version again.
-- Repository standard 1.3.1, with seals off: releases from the next one on are not sealed, and
-  installing one needs no key and no login: download, `sha256sum -c SHA256SUMS` and the archive's
-  commit line, with `gh attestation verify` as an optional extra. They rely on GitHub's immutable
-  releases and the build attestation. v0.2.0 keeps its seal, the tag `seal/v0.2.0`.
-- Repository standard 1.4.0: the copies and blocks of this release. CI also runs when a pull
-  request's title or text is edited.
+  is not a valid name; the terminal stays usable.
+- `PRUNED`, the record that `prune` and `discard` write, is no longer a valid engagement name.
+- Releases are not sealed from this one on. They rely on GitHub's immutable releases, `SHA256SUMS`
+  and the build attestation, so installing one needs no key and no login; see the README. v0.2.0
+  keeps its seal, the tag `seal/v0.2.0`.
 
 ### Fixed
 
-- A replay suspended with Ctrl+Z and sent to the background with `bg` could stop again right
-  after `fg`, so that a second `fg` was needed. It now goes on after one `fg`. A replay started
-  with SIGTTOU ignored or blocked now ignores Ctrl+Z, as one with SIGTSTP ignored does.
-- `kill %1`, or `kill -HUP %1`, on a replay suspended with Ctrl+Z left the job stopped until
-  `fg`. It now ends the replay at once, without touching the terminal, which the shell owns.
+- A replay suspended with Ctrl+Z and sent to the background with `bg` could stop again right after
+  `fg`, so that a second `fg` was needed. It now goes on after one `fg`. A replay started with
+  SIGTTOU ignored or blocked now ignores Ctrl+Z, as one with SIGTSTP ignored does.
+- `kill %1`, or `kill -HUP %1`, on a replay suspended with Ctrl+Z left the job stopped until `fg`.
+  It now ends the replay at once, without touching the terminal, which the shell owns.
 
 ## [0.2.0] - 2026-11-26
 
@@ -138,6 +151,7 @@ for penetration tests.
 - `docs/guide.md`, an engagement from start to end.
 - Each release is a tar archive with `SHA256SUMS` and a GitHub build attestation.
 
-[Unreleased]: https://github.com/Ochsyp/terminal-logger/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/Ochsyp/terminal-logger/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/Ochsyp/terminal-logger/compare/v0.2.0...v1.0.0
 [0.2.0]: https://github.com/Ochsyp/terminal-logger/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/Ochsyp/terminal-logger/releases/tag/v0.1.0
