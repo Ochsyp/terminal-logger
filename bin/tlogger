@@ -3975,14 +3975,34 @@ positive_decimal() {
 
 # Put back the terminal settings that replay changed, if any, then discard the keys still queued:
 # scriptreplay leaves those it has not read, and the shell would run them as a command. Ignores
-# every failure, so that cleanup can call it at any time.
+# every failure, so that cleanup can call it at any time. Touches the terminal only while this
+# process group owns it (see owns_tty). A replay that Ctrl+Z suspended and kill ended runs this
+# in the background: there stty and the flush would make SIGTTOU stop this shell until fg, the
+# shell above owns the terminal and its keys, and the filter put its settings back at Ctrl+Z.
 restore_tty() {
     if [[ -n $TTY_SAVED ]]; then
-        stty "$TTY_SAVED" < /dev/tty > /dev/null 2>&1 || true
-        "$PYTHON" -I -c 'import termios; termios.tcflush(0, termios.TCIFLUSH)' \
-            2> /dev/null < /dev/tty > /dev/null || true
+        if owns_tty; then
+            stty "$TTY_SAVED" < /dev/tty > /dev/null 2>&1 || true
+            "$PYTHON" -I -c 'import termios; termios.tcflush(0, termios.TCIFLUSH)' \
+                2> /dev/null < /dev/tty > /dev/null || true
+        fi
         TTY_SAVED=
     fi
+}
+
+# Succeed while this shell's process group is the foreground group of its controlling terminal,
+# as /proc/<pid>/stat gives them: its fields after the name are state, ppid, pgrp, session,
+# tty_nr and tpgid. A terminal that hung up has no foreground group, so it fails then. Succeeds
+# when the file cannot be read, so that a system without /proc does as before.
+owns_tty() {
+    local stat=''
+    local -a field
+    { stat=$(< "/proc/$$/stat"); } 2> /dev/null || return 0
+    read -r -a field <<< "${stat##*)}" || return 0
+    if [[ ! ${field[2]-} =~ ^[0-9]+$ || ! ${field[5]-} =~ ^-?[0-9]+$ ]]; then
+        return 0
+    fi
+    [[ ${field[5]} == "${field[2]}" ]]
 }
 
 # Run SCRIPTREPLAY with the arguments given, its stdout piped through the filter of
