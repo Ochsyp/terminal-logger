@@ -564,6 +564,37 @@ pty_close
 EOF
 }
 
+@test "one fg resumes a replay that bg woke and SIGTTIN stopped before it could stop itself" {
+    suspend_session
+    # A scriptreplay that prints the session's lines and never reads the terminal, so that no
+    # background read stops the job by chance; TLOGGER_TEST_TTIN_AFTER_WAKE makes the filter
+    # stop the job with SIGTTIN, as such a read would, at the point where it acts after bg woke
+    # it. A filter that decided there to stop again stops the job after fg too.
+    cat > "$HOME/bin/plain-replay" << 'STAND_IN'
+#!/bin/sh
+printf 'sus-one\r\n'
+sleep 5
+printf 'sus-two\r\n'
+sleep 1
+printf 'sus-three\r\n'
+STAND_IN
+    chmod 755 "$HOME/bin/plain-replay"
+    drive << 'EOF'
+term_shell "TLOGGER_SCRIPTREPLAY=$HOME/bin/plain-replay" TLOGGER_TEST_TTIN_AFTER_WAKE=1
+start_replay
+pty_expect sus-one
+press_ctrl_z
+pty_send bg
+pty_expect 'suspended (tty input)'
+type_fg
+pty_expect sus-two
+pty_expect sus-three
+pty_expect '<fg:0>'
+shell_works
+pty_close
+EOF
+}
+
 @test "a replay with no job-control shell above it ignores Ctrl+Z and never hangs" {
     suspend_session
     # exec replaces the shell, so that no process in this session could resume a stopped group.

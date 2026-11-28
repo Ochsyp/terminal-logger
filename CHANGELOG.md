@@ -55,6 +55,11 @@ Each version is the GitHub release `vX.Y.Z`.
   commit line, with `gh attestation verify` as an optional extra. They rely on GitHub's immutable
   releases and the build attestation. v0.2.0 keeps its seal, the tag `seal/v0.2.0`.
 
+### Fixed
+
+- A replay suspended with Ctrl+Z and sent to the background with `bg` could stop again right
+  after `fg`, so that a second `fg` was needed. It now goes on after one `fg`.
+
 ## [0.2.0] - 2026-11-26
 
 Sealed sessions, the older logger's prompt, and the first sealed release.

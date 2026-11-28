@@ -517,6 +517,17 @@ def _job_shell_above():
     return False
 
 
+def _test_ttin(suspend):
+    """For tests only: stop the group with SIGTTIN where a suspended replay acts after bg woke it.
+
+    When TLOGGER_TEST_TTIN_AFTER_WAKE is 1 and the group is in the background, send SIGTTIN to
+    it, as a background read of the terminal would, at exactly the point where that read once
+    made fg wake a stop the filter had already decided on. Production never sets it.
+    """
+    if os.environ.get("TLOGGER_TEST_TTIN_AFTER_WAKE") == "1" and not suspend.foreground():
+        os.kill(0, signal.SIGTTIN)
+
+
 class _Suspend:
     """Act on Ctrl+Z during a replay: restore the terminal, stop the group, carry on after fg.
 
@@ -594,6 +605,7 @@ class _Suspend:
                 pass
             os.kill(0, signal.SIGSTOP)
             while not self.foreground() and _job_shell_above():
+                _test_ttin(self)
                 os.kill(0, signal.SIGSTOP)
             if self.foreground():
                 try:
