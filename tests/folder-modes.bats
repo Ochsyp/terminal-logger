@@ -132,7 +132,7 @@ assert_every_command_refuses() {
     [ "$status" -eq 0 ]
     run_tlogger verify --all
     [ "$status" -eq 0 ]
-    [ "$output" = "$A  ok" ]
+    [ "$output" = "$A  ok  $SHOWN" ]
 }
 
 @test "the sticky bit lets a log folder and an engagement folder that others write in pass" {
@@ -146,7 +146,7 @@ assert_every_command_refuses() {
     [ "${#stderr_lines[@]}" -eq 2 ]
     run_tlogger verify --all
     [ "$status" -eq 0 ]
-    [ "$output" = "$A  ok"$'\n'"$B  ok" ]
+    [ "$output" = "$A  ok  $SHOWN"$'\n'"$B  ok  $SHOWN/acme" ]
     run_tlogger list
     [ "$status" -eq 0 ]
     [ "${#lines[@]}" -eq 3 ]
@@ -167,7 +167,7 @@ assert_every_command_refuses() {
     [[ ${lines[2]} == "$B  sealed "* ]]
     run_tlogger verify --all
     [ "$status" -eq 0 ]
-    [ "$output" = "$A  ok"$'\n'"$B  ok" ]
+    [ "$output" = "$A  ok  $SHOWN"$'\n'"$B  ok  $SHOWN/acme" ]
     run_tlogger verify "$B"
     [ "$status" -eq 0 ]
     [ "$output" = "$B  ok" ]

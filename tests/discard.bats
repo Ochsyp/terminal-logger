@@ -552,8 +552,8 @@ assert_discard_refused() {
     [ -z "$(ls -A "$TMPDIR")" ]
     # verify --all names the other sessions and nothing of the discarded one.
     run_tlogger verify --all
-    grep -Fxq "$B  ok" <<< "$output"
-    grep -Fxq "$C  unsealed" <<< "$output"
+    grep -Fxq "$B  ok  $SHOWN" <<< "$output"
+    grep -Fxq "$C  unsealed  $SHOWN/acme" <<< "$output"
     [[ $output != *"$A"* && $stderr != *"$A"* ]]
 }
 
@@ -1382,17 +1382,17 @@ STAND_IN
     [ "$status" -eq 0 ]
     run_tlogger verify --all
     [ "$status" -eq 0 ]
-    [ "$output" = "$A  ok" ]
+    [ "$output" = "$A  ok  $SHOWN" ]
     chmod 600 "$LOGS/$A/timing"
     run_tlogger verify --all
     [ "$status" -eq 1 ]
-    [ "$output" = "$A  changed" ]
+    [ "$output" = "$A  changed  $SHOWN" ]
     [[ $stderr != *'a prune was cut short'* ]]
     rm -f -- "$LOGS/$A"/*
     rmdir -- "$LOGS/$A"
     run_tlogger verify --all
     [ "$status" -eq 1 ]
-    [ "$output" = "$A  missing" ]
+    [ "$output" = "$A  missing  $SHOWN" ]
 }
 
 @test "on a terminal, discard asks for the session's id, and only that id removes it" {

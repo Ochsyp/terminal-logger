@@ -765,7 +765,7 @@ still write `transcript.txt`, which is derived and not sealed.
 | Command | What it does |
 |---|---|
 | `tlogger seal [SESSION \| --all]` | Seals a session whose recording has ended, by default the newest; `--all` seals every ended session of the log folder and its engagement folders, and names the ones still recorded |
-| `tlogger verify [SESSION \| --all]` | Prints `<session>  <verdict>` for the session, or for every session with `--all`, and names each change on stderr: a log changed, missing or no longer 0400, a file the seal does not cover, or `SHA256SUMS` that matches neither its `SEAL` nor its `MANIFEST` line. The verdicts are below |
+| `tlogger verify [SESSION \| --all]` | Prints `<session>  <verdict>` for the session, or `<session>  <verdict>  <folder>` for every session with `--all`, where `<folder>` is the log folder or the engagement folder that holds it, and names each change on stderr: a log changed, missing or no longer 0400, a file the seal does not cover, or `SHA256SUMS` that matches neither its `SEAL` nor its `MANIFEST` line. The verdicts are below |
 | `tlogger list` | Lists the sessions of the log folder and its engagement folders, oldest first: state (`recording`, `ended`, `sealed`, `changed`, or `unknown` without a recorder file), start in UTC, recorded time, number of commands, whether a transcript exists, and the engagement, or `-` for a session directly in the log folder |
 
 `seal` refuses a session whose recorder still runs, which it tells from the `recorder` file: the
@@ -780,9 +780,16 @@ ended unexpectedly is not sealed by itself; its notice says to run `tlogger seal
 | `unsealed` | The recording has ended, but the session is not sealed yet; `tlogger seal --all` seals it |
 | `unknown` | The session has no readable `recorder` file, so tlogger cannot tell whether its recording ended, and `seal` refuses it. To remove such a session, use `tlogger discard`, as [Discarding a session that cannot be sealed](#discarding-a-session-that-cannot-be-sealed) describes |
 | `recording` | Its recorder still runs; it does not count for the exit status |
-| `pruned` | Only with `--all`: a `MANIFEST` names the session, its folder is gone, and `PRUNED` beside that `MANIFEST` records it with the same sum |
-| `moved` | Only with `--all`: a `MANIFEST` names the session, its folder is gone, and another folder of the walk holds a session folder of that id with the same sum, which gets its own line |
-| `missing` | Only with `--all`: a `MANIFEST` names the session, its folder is gone, and neither of the two above holds |
+| `pruned` | Only with `--all`: a `MANIFEST` names the session, its folder is gone, and `PRUNED` beside that `MANIFEST` records it with the same sum; `<folder>` is the folder of that `MANIFEST` |
+| `moved` | Only with `--all`: a `MANIFEST` names the session, its folder is gone, and another folder of the walk holds a session folder of that id with the same sum, which gets its own line; `<folder>` is the old folder, the one of that `MANIFEST` |
+| `missing` | Only with `--all`: a `MANIFEST` names the session, its folder is gone, and neither of the two above holds; `<folder>` is the folder of that `MANIFEST` |
+
+Each line of `verify --all` holds three fields split by two spaces: the session id, the verdict
+and the folder, written with `~` for your home folder as tlogger's messages write paths. The
+folder comes last and is the only field that may hold spaces, since only the log folder's own
+path may hold them, so split each line at its first two two-space gaps and keep the rest whole.
+`verify SESSION`, and `verify` without an argument, print the first two fields alone. Up to
+0.2.0, `verify --all` printed two fields as well.
 
 `verify` exits 1 when a session is `changed` or `missing`. Otherwise it exits 4 when a session is
 `unsealed` or `unknown`, and names both counts apart on stderr, and 0 when there is none.
@@ -984,9 +991,19 @@ as a missing file; use `sha256sum -c --ignore-missing MANIFEST`.
 
 `tlogger verify --all` also reads the `MANIFEST` of the log folder and of each engagement folder.
 For each session that a `MANIFEST` names and whose folder is gone, it prints `pruned`, `moved` or
-`missing`, as [Sealing and verifying](#sealing-and-verifying) describes. `missing` makes it exit
-1. For each `missing` session, stderr says that its folder is gone and that `PRUNED` does not
-record it, and names the line to append to `PRUNED` if you removed it on purpose, such as:
+`missing`, with the folder of that `MANIFEST` last, as
+[Sealing and verifying](#sealing-and-verifying) describes. After a prune of `acme`, with a session
+deleted by hand from the log folder, it may print:
+
+```text
+20261104T101500Z-a1B2c3  missing  ~/.local/state/tlogger/sessions
+20261112T100000Z-a1B2c3  pruned  ~/.local/state/tlogger/sessions/acme
+20261121T090000Z-d4E5f6  ok  ~/.local/state/tlogger/sessions/acme
+```
+
+`missing` makes it exit 1. For each `missing` session, stderr says that its folder is gone and
+that `PRUNED` does not record it, and names the line to append to `PRUNED` if you removed it on
+purpose, such as:
 
 ```text
 2026-11-28T10:00:00Z  20261104T101500Z-a1B2c3  <sum>  -  -  by hand
