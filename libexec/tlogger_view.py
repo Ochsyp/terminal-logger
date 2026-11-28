@@ -517,6 +517,17 @@ def _job_shell_above():
     return False
 
 
+def _test_ttin(suspend):
+    """For tests only: stop the group with SIGTTIN where a suspended replay acts after bg woke it.
+
+    When TLOGGER_TEST_TTIN_AFTER_WAKE is 1 and the group is in the background, send SIGTTIN to
+    it, as a background read of the terminal would, at exactly the point where that read once
+    made fg wake a stop the filter had already decided on. Production never sets it.
+    """
+    if os.environ.get("TLOGGER_TEST_TTIN_AFTER_WAKE") == "1" and not suspend.foreground():
+        os.kill(0, signal.SIGTTIN)
+
+
 class _Suspend:
     """Act on Ctrl+Z during a replay: restore the terminal, stop the group, carry on after fg.
 
@@ -534,11 +545,25 @@ class _Suspend:
         self.subprocess = subprocess
         self.writing = False
         self.pending = False
+        # True while the screen is as stop left it, RESTORE written and nothing since.
+        self.restored = False
         signal.signal(signal.SIGTSTP, self.on_signal)
 
     @classmethod
     def start(cls, sink, saved):
-        """Return a _Suspend for the controlling terminal, or None when there is none."""
+        """Return a _Suspend for the controlling terminal, or None when there is none.
+
+        None too when SIGTTOU is ignored or blocked, as a parent may leave it: bash and
+        scriptreplay inherit that, so the stop that resume relies on would stop only this
+        process, the job would never show as stopped, and fg could not wake it. Ctrl+Z is then
+        ignored, as it is when SIGTSTP is ignored.
+        """
+        try:
+            if (signal.getsignal(signal.SIGTTOU) == signal.SIG_IGN
+                    or signal.SIGTTOU in signal.pthread_sigmask(signal.SIG_BLOCK, [])):
+                return None
+        except (AttributeError, OSError, ValueError):
+            return None
         try:
             import subprocess
             import termios
@@ -561,6 +586,7 @@ class _Suspend:
     def write(self, data):
         """Write DATA out whole, then act on a Ctrl+Z that came during the write."""
         self.writing = True
+        self.restored = False
         self.sink.write(data)
         self.sink.flush()
         self.writing = False
@@ -578,7 +604,9 @@ class _Suspend:
         """Suspend the replay. Does nothing when no job-control shell could resume it.
 
         bg resumes the group too, so it stops again until it owns the terminal: in the background
-        scriptreplay would read keys that belong to the shell.
+        scriptreplay would read keys that belong to the shell. That second stop is the kernel's
+        (see resume), never a check followed by SIGSTOP: such a check goes stale when the group
+        is stopped, or fg comes, between the two, and fg then woke that SIGSTOP.
         """
         signal.signal(signal.SIGTSTP, signal.SIG_IGN)
         self.pending = False
@@ -586,6 +614,7 @@ class _Suspend:
             if os.isatty(1):
                 self.sink.write(RESTORE)
                 self.sink.flush()
+                self.restored = True
             try:
                 self.subprocess.run(["stty", self.saved], stdin=self.tty, check=False,
                                     stdout=self.subprocess.DEVNULL,
@@ -593,14 +622,37 @@ class _Suspend:
             except OSError:
                 pass
             os.kill(0, signal.SIGSTOP)
-            while not self.foreground() and _job_shell_above():
-                os.kill(0, signal.SIGSTOP)
-            if self.foreground():
-                try:
-                    self.termios.tcsetattr(self.tty, self.termios.TCSANOW, self.replay_mode)
-                except self.termios.error:
-                    pass
+            _test_ttin(self)
+            self.resume()
         signal.signal(signal.SIGTSTP, self.on_signal)
+
+    def resume(self):
+        """Put the replay's terminal mode back once this group owns the terminal again.
+
+        tcsetattr on the controlling terminal is let through only for its foreground group. For a
+        background group the kernel sends SIGTTOU to the whole group in the same call, which
+        stops it, and the call goes on after fg; after another bg it stops the group again. So
+        the group never runs on in the background, and no check can go stale. That needs SIGTTOU
+        at its default and unblocked in the whole group, which start makes sure of: ignored or
+        blocked, the kernel would let the call through in the background. A group whose shell
+        has gone gets EIO instead of a stop, as does a terminal that is gone: the filter then
+        ends through Stop, unless it owns the terminal, so that it never writes the rest of the
+        replay, or RESTORE, over another program's screen.
+        """
+        global _stopping
+        while True:
+            try:
+                self.termios.tcsetattr(self.tty, self.termios.TCSANOW, self.replay_mode)
+                return
+            except self.termios.error as error:
+                # A signal handled while the group was stopped interrupts the call.
+                if error.args and error.args[0] == errno.EINTR:
+                    continue
+                if not self.foreground():
+                    # As _on_signal does, so that a signal during the cleanup raises no second Stop.
+                    _stopping = True
+                    raise Stop(_SIGHUP or signal.SIGTERM)
+                return
 
 
 def _filter_saved_settings(args):
@@ -653,13 +705,16 @@ def cmd_filter(args):
         _ignore_signals()
         # A signal can come after a short write, before flush has dropped what was written. Sent
         # again, the chunk would start in the middle of whatever the cut left open. RESTORE
-        # starts with ESC, which ends that.
+        # starts with ESC, which ends that. With --suspend, a filter that does not own the
+        # terminal, as when its shell has gone, writes nothing when stop has written RESTORE and
+        # nothing came since: the terminal may be another program's by then.
         del sink.buf[:]
-        try:
-            sink.write(RESTORE)
-            sink.flush()
-        except OSError:
-            pass
+        if suspend is None or suspend.foreground() or not suspend.restored:
+            try:
+                sink.write(RESTORE)
+                sink.flush()
+            except OSError:
+                pass
     return 0
 
 
