@@ -249,9 +249,11 @@ SEAL_EXTRAS_RE='^(transcript\.txt(\.part)?|(SHA256SUMS|SEAL)(\.part\.[A-Za-z0-9]
 # missing MANIFEST line added), already, live, mismatch or refused, SEAL_SUM, the SHA-256 of
 # SHA256SUMS, and WHY, the reason of a refusal; by manifest_add: MANIFEST_ADDED, 1 when it
 # appended. Set by verify_session: VERDICT, ok, changed, unsealed, recording or unknown, and by
-# gone_verdict pruned, moved or missing. Set by manifest_sums: MANIFEST_SUMS, the sum of the last
-# MANIFEST line of each session id. Set by parse_session_args: ARG_SESSION, the SESSION argument,
-# and ARG_ALL, 1 for --all.
+# gone_verdict pruned, moved or missing. Set by cmd_verify for verify --all alone: VERIFY_FOLDER,
+# the folder of the line, shown with ~, which verify_session and gone_verdict add as a third
+# field while it is set. Set by manifest_sums: MANIFEST_SUMS, the sum of the last MANIFEST line
+# of each session id. Set by parse_session_args: ARG_SESSION, the SESSION argument, and ARG_ALL,
+# 1 for --all.
 declare -gA MANIFEST_SUMS=()
 LIVE=
 MANIFEST_ADDED=0
@@ -261,6 +263,7 @@ SEAL_RESULT=
 SEAL_SUM=
 WHY=
 VERDICT=
+VERIFY_FOLDER=
 
 # What doctor found. read_mountinfo fills MI_POINT, MI_TYPE, MI_DEV and MI_SOURCE, one entry per
 # row of mountinfo; mount_row_of sets ROW, a row or -1; doctor_place sets PLACE_REAL, PLACE_ROW,
@@ -415,7 +418,9 @@ or an engagement folder in it.
                        recording for each; keep the SHA-256 that seal prints, or the MANIFEST,
                        apart from the logs.
   verify --all         Also print pruned, moved or missing for each session that a MANIFEST
-                       names and whose folder is gone; missing counts as changed.
+                       names and whose folder is gone; missing counts as changed. Each line
+                       is '<session>  <verdict>  <folder>': the log folder or the engagement
+                       folder, the only field that may hold spaces.
 
 archive and prune take one folder, never the engagement in the config: ENGAGEMENT, an
 engagement folder of the log folder, or --none for the sessions directly in the log folder.
@@ -4534,12 +4539,14 @@ manifest_add() {
     sync -- "$manifest" 2> /dev/null || true
 }
 
-# Check the session folder DIR and print '<id>  <verdict>' on stdout, setting VERDICT. An
-# unsealed session is recording, unsealed or unknown, as recorder_state finds its recorder. A
-# sealed one is ok, or changed when a file SHA256SUMS names is missing, not a regular file, not
-# 0400 or of another sum; when SHA256SUMS or SEAL is not 0400; when the folder holds an entry the
-# seal does not cover; when SHA256SUMS does not have the sum SEAL names, or else the sum of its
-# MANIFEST line, or has no MANIFEST line. Each finding goes to stderr as '<id>: ...'.
+# Check the session folder DIR and print '<id>  <verdict>' on stdout, setting VERDICT; while
+# VERIFY_FOLDER is set, as verify --all sets it, '<id>  <verdict>  <folder>'. Every other caller,
+# prune and discard among them, reads the two fields. An unsealed session is recording, unsealed
+# or unknown, as recorder_state finds its recorder. A sealed one is ok, or changed when a file
+# SHA256SUMS names is missing, not a regular file, not 0400 or of another sum; when SHA256SUMS or
+# SEAL is not 0400; when the folder holds an entry the seal does not cover; when SHA256SUMS does
+# not have the sum SEAL names, or else the sum of its MANIFEST line, or has no MANIFEST line.
+# Each finding goes to stderr as '<id>: ...'.
 verify_session() {
     local dir=$1 id=${1##*/} line name want got mode e sum sealed='' mline='' manifest
     local -A listed=()
@@ -4551,7 +4558,7 @@ verify_session() {
             no) VERDICT=unsealed ;;
             *) VERDICT=unknown ;;
         esac
-        printf '%s  %s\n' "$id" "$VERDICT"
+        printf '%s  %s%s\n' "$id" "$VERDICT" "${VERIFY_FOLDER:+  $VERIFY_FOLDER}"
         return 0
     fi
     if [[ -L $dir/SHA256SUMS || ! -f $dir/SHA256SUMS ]]; then
@@ -4631,7 +4638,7 @@ verify_session() {
     else
         VERDICT=ok
     fi
-    printf '%s  %s\n' "$id" "$VERDICT"
+    printf '%s  %s%s\n' "$id" "$VERDICT" "${VERIFY_FOLDER:+  $VERIFY_FOLDER}"
 }
 
 # Print the state that list shows for the session folder DIR: recording, ended or unknown for an
@@ -4794,7 +4801,7 @@ manifest_sums() {
 # there holds SUM, '<id>  pruned' when DIR/PRUNED records it with that sum, '<id>  moved' when
 # another folder of FOLDERS holds a session folder ID whose SHA256SUMS has that sum, or else
 # '<id>  missing' with the line to append to DIR/PRUNED, stamped NOW, if it was removed on
-# purpose. Sets VERDICT.
+# purpose; each line ends in '  <folder>' while VERIFY_FOLDER is set. Sets VERDICT.
 gone_verdict() {
     local id=$1 sum=$2 dir=$3 now=$4 other copy got
     shift 4
@@ -4814,7 +4821,7 @@ gone_verdict() {
             fi
         done
     fi
-    printf '%s  %s\n' "$id" "$VERDICT"
+    printf '%s  %s%s\n' "$id" "$VERDICT" "${VERIFY_FOLDER:+  $VERIFY_FOLDER}"
     if [[ $VERDICT == missing ]]; then
         msg "$id: its folder is gone from $(shown "$dir") and $(shown "$dir/PRUNED") does not" \
             "record it; if it was removed on purpose, append this line to" \
@@ -4845,10 +4852,13 @@ cut_short_hint() {
 
 # tlogger verify [SESSION | --all]: check one session, by default the newest, or every session of
 # the log folder and its engagement folders with --all, and print '<id>  <verdict>' for each (see
-# verify_session). --all also reads the MANIFEST of each of these folders and gives each id it
-# names whose folder is gone a line of its own (see gone_verdict): by id, the session folders'
-# lines first, then those of the MANIFESTs, the log folder's first. A session that is not ok and
-# that PRUNED records is a prune cut short, and verify says so; it counts as changed.
+# verify_session); --all adds the folder, '<id>  <verdict>  <folder>': the folder that holds the
+# session, or whose MANIFEST names a gone one, shown with ~. Only the log folder's path may hold
+# spaces, so the folder is all after the second two-space gap. --all also reads the MANIFEST of
+# each of these folders and gives each id it names whose folder is gone a line of its own (see
+# gone_verdict): by id, the session folders' lines first, then those of the MANIFESTs, the log
+# folder's first. A session that is not ok and that PRUNED records is a prune cut short, and
+# verify says so; it counts as changed.
 # Exits 0 when no sealed session changed or is missing and every finished one is sealed; 1 when
 # one changed or is missing; 4 when none did but a finished session is unsealed or has no
 # recorder file, naming both counts apart; 3 when there is neither a session nor a MANIFEST line
@@ -4891,8 +4901,14 @@ cmd_verify() {
         rest=${rest#*$'\t'}
         if [[ $kind == 1 ]]; then
             sum=${rest%%$'\t'*}
-            gone_verdict "$id" "$sum" "${rest#*$'\t'}" "$now" "$LOGDIR" "${ENGAGEMENT_DIRS[@]}"
+            rest=${rest#*$'\t'}
+            # Only --all gives a gone id a row.
+            VERIFY_FOLDER=$(shown "$rest")
+            gone_verdict "$id" "$sum" "$rest" "$now" "$LOGDIR" "${ENGAGEMENT_DIRS[@]}"
         else
+            if (( ARG_ALL )); then
+                VERIFY_FOLDER=$(shown "${rest%/*}")
+            fi
             verify_session "$rest"
             # A prune cut short counts as changed, whatever its files say now. A whole session
             # that PRUNED records is ok and gets no hint: it may have been put back on purpose.

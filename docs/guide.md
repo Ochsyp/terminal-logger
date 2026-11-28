@@ -104,10 +104,10 @@ engagement folder. Leave it out to use the newest session.
 **Check the seals.** Each session was sealed as its recording ended, and the terminal printed
 its sum. `tlogger list` shows every session and its state. In the new terminal,
 `tlogger seal --all` seals the ones that ended unexpectedly, and `tlogger verify --all` checks
-every sealed session; it must print `ok` for each. Keep a copy of `MANIFEST` from the engagement
-folder, or the sums the terminal printed, with the engagement's records, apart from the logs:
-only that copy shows a later change. Sessions recorded without an engagement have their lines in
-the `MANIFEST` of the log folder.
+every sealed session; it must print `ok` for each, between the session id and its folder. Keep
+a copy of `MANIFEST` from the engagement folder, or the sums the terminal printed, with the
+engagement's records, apart from the logs: only that copy shows a later change. Sessions
+recorded without an engagement have their lines in the `MANIFEST` of the log folder.
 
 **Keep the evidence.** `output.raw` with `timing` and `input.raw`, and `commands.tsv`, are the
 evidence. The transcript is derived from them, and its first line says so. Do not edit the
@@ -147,7 +147,8 @@ removes none by itself. When the time comes:
    [Keeping and removing logs](../README.md#keeping-and-removing-logs) describes.
 
 The `MANIFEST` keeps the lines of the removed sessions, and `tlogger verify --all` then prints
-`pruned` for each of them.
+`pruned` for each of them, with the engagement folder last, as in
+`20261112T100000Z-a1B2c3  pruned  ~/.local/state/tlogger/sessions/acme`.
 
 **Remove the recorder when you are done.** `tlogger uninstall` takes the block out of your
 `.zshrc` and removes the plugin. Your logs and the backups of your `.zshrc` stay.
