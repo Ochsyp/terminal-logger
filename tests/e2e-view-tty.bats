@@ -766,8 +766,10 @@ EOF
 }
 
 # Run the driver that suspends a replay with Ctrl+Z, then sends it the signal SIG with kill %1,
-# and fails unless zsh reports the job WORD (terminated or hangup) and none is left, nothing
-# more reaches the terminal, and the shell's settings and the shell are as before.
+# and fails unless zsh reports the job ended with WORD and none is left, nothing reached the
+# terminal before or after that, and the shell's settings and the shell are as before. bash
+# traps TERM and HUP and exits 143 or 129, so zsh reports 'exit 143' or 'exit 129'; a bash
+# stopped again by its cleanup's stty in the background leaves the job suspended instead.
 kill_suspended() {
     suspend_session
     export SIG=$1 WORD=$2
@@ -780,6 +782,9 @@ pty_expect sus-one
 press_ctrl_z
 pty_send "kill -$SIG %1"
 pty_expect "$WORD"
+# The filter ends before bash, so whatever it wrote comes before zsh's job line.
+[[ $PTY_BEFORE != *"$FILTER_RESTORE"* ]] || pty_fail "the filter wrote on the shell's terminal"
+[[ $PTY_BEFORE != *suspended* ]] || pty_fail "the job was suspended again: ${(V)PTY_BEFORE}"
 pty_absent "$FILTER_RESTORE" 2
 pty_run jobs
 [[ -z ${PTY_OUT//[[:space:]]/} ]] || pty_fail "a job is left: ${(V)PTY_OUT}"
@@ -792,9 +797,9 @@ EOF
 }
 
 @test "kill on a suspended replay ends it at once, and writes nothing on the shell's terminal" {
-    kill_suspended TERM terminated
+    kill_suspended TERM 'exit 143'
 }
 
 @test "kill -HUP on a suspended replay ends it at once, and writes nothing on the terminal" {
-    kill_suspended HUP hangup
+    kill_suspended HUP 'exit 129'
 }
