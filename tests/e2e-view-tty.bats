@@ -728,3 +728,73 @@ pty_close
 EOF
     refute_temp_left
 }
+
+@test "bg through the plugin's tlogger function leaves the replay waiting, and one fg resumes it" {
+    need script
+    need proc
+    need symlinks
+    # install creates the state folders itself, with their private modes.
+    rmdir "$LOGS" "$HOME/.local/state/tlogger" "$HOME/.local/state" "$HOME/.local"
+    run_tlogger install --mode manual --yes
+    [ "$status" -eq 0 ]
+    suspend_session
+    # zsh suspends a command inside a function through other code than a plain command, and
+    # resumes it with bg as a job of its own.
+    drive << 'EOF'
+term_shell
+pty_stty
+saved=$REPLY
+pty_send "tlogger replay $ID"
+pty_expect sus-one
+press_ctrl_z
+pty_send bg
+pty_absent sus-two 7
+pty_stty
+[[ $REPLY == "$saved" ]] || pty_fail "the settings after bg are $REPLY, not $saved"
+shell_works
+type_fg
+pty_expect sus-two
+pty_expect sus-three
+pty_expect "$FILTER_RESTORE"
+pty_expect '<fg:0>'
+pty_stty
+[[ $REPLY == "$saved" ]] || pty_fail "the settings after the replay are $REPLY, not $saved"
+shell_works
+pty_close
+EOF
+    refute_temp_left
+}
+
+# Run the driver that suspends a replay with Ctrl+Z, then sends it the signal SIG with kill %1,
+# and fails unless zsh reports the job WORD (terminated or hangup) and none is left, nothing
+# more reaches the terminal, and the shell's settings and the shell are as before.
+kill_suspended() {
+    suspend_session
+    export SIG=$1 WORD=$2
+    drive << 'EOF'
+term_shell
+pty_stty
+saved=$REPLY
+start_replay
+pty_expect sus-one
+press_ctrl_z
+pty_send "kill -$SIG %1"
+pty_expect "$WORD"
+pty_absent "$FILTER_RESTORE" 2
+pty_run jobs
+[[ -z ${PTY_OUT//[[:space:]]/} ]] || pty_fail "a job is left: ${(V)PTY_OUT}"
+pty_stty
+[[ $REPLY == "$saved" ]] || pty_fail "the settings after kill are $REPLY, not $saved"
+shell_works
+pty_close
+EOF
+    refute_temp_left
+}
+
+@test "kill on a suspended replay ends it at once, and writes nothing on the shell's terminal" {
+    kill_suspended TERM terminated
+}
+
+@test "kill -HUP on a suspended replay ends it at once, and writes nothing on the terminal" {
+    kill_suspended HUP hangup
+}
