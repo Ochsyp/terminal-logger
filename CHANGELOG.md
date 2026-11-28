@@ -60,6 +60,8 @@ Each version is the GitHub release `vX.Y.Z`.
 - A replay suspended with Ctrl+Z and sent to the background with `bg` could stop again right
   after `fg`, so that a second `fg` was needed. It now goes on after one `fg`. A replay started
   with SIGTTOU ignored or blocked now ignores Ctrl+Z, as one with SIGTSTP ignored does.
+- `kill %1`, or `kill -HUP %1`, on a replay suspended with Ctrl+Z left the job stopped until
+  `fg`. It now ends the replay at once, without touching the terminal, which the shell owns.
 
 ## [0.2.0] - 2026-11-26
 
