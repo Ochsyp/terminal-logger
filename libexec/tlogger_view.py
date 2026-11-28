@@ -589,7 +589,9 @@ class _Suspend:
         """Suspend the replay. Does nothing when no job-control shell could resume it.
 
         bg resumes the group too, so it stops again until it owns the terminal: in the background
-        scriptreplay would read keys that belong to the shell.
+        scriptreplay would read keys that belong to the shell. That second stop is the kernel's
+        (see resume), never a check followed by SIGSTOP: such a check goes stale when the group
+        is stopped, or fg comes, between the two, and fg then woke that SIGSTOP.
         """
         signal.signal(signal.SIGTSTP, signal.SIG_IGN)
         self.pending = False
@@ -604,15 +606,36 @@ class _Suspend:
             except OSError:
                 pass
             os.kill(0, signal.SIGSTOP)
-            while not self.foreground() and _job_shell_above():
-                _test_ttin(self)
-                os.kill(0, signal.SIGSTOP)
-            if self.foreground():
+            _test_ttin(self)
+            self.resume()
+        signal.signal(signal.SIGTSTP, self.on_signal)
+
+    def resume(self):
+        """Put the replay's terminal mode back once this group owns the terminal again.
+
+        tcsetattr on the controlling terminal is let through only for its foreground group. For a
+        background group the kernel sends SIGTTOU to the whole group in the same call, which
+        stops it, and the call goes on after fg; after another bg it stops the group again. So
+        the group never runs on in the background, and no check can go stale. SIGTTOU is at its
+        default and unblocked for the call: ignored or blocked, as a parent may leave it, the
+        kernel would let the call through in the background and set the replay's mode on the
+        shell's terminal. A group whose shell has gone gets EIO instead of a stop, as does a
+        terminal that is gone; the filter then goes on without the replay's mode, as before.
+        """
+        previous = signal.signal(signal.SIGTTOU, signal.SIG_DFL)
+        blocked = signal.pthread_sigmask(signal.SIG_UNBLOCK, [signal.SIGTTOU])
+        try:
+            while True:
                 try:
                     self.termios.tcsetattr(self.tty, self.termios.TCSANOW, self.replay_mode)
-                except self.termios.error:
-                    pass
-        signal.signal(signal.SIGTSTP, self.on_signal)
+                    return
+                except self.termios.error as error:
+                    # A signal handled while the group was stopped interrupts the call.
+                    if not error.args or error.args[0] != errno.EINTR:
+                        return
+        finally:
+            signal.pthread_sigmask(signal.SIG_SETMASK, blocked)
+            signal.signal(signal.SIGTTOU, previous)
 
 
 def _filter_saved_settings(args):

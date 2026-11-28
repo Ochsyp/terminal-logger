@@ -1205,9 +1205,9 @@ The logs hold everything typed and shown in a recorded terminal, passwords inclu
   recorded: not bash, not a graphical program, not another user, and not a terminal opened
   while the recording is paused or refused.
 - **Its own environment.** tlogger trusts the environment it runs in: `PATH`, the config, and
-  the variables that exist for the tests, such as `TLOGGER_PYTHON`, `TLOGGER_PROC`, `TLOGGER_NOW`
-  and `TLOGGER_LOCK_WAIT`. Whoever can set them in your shell can change what tlogger runs and
-  reads.
+  the variables that exist for the tests, such as `TLOGGER_PYTHON`, `TLOGGER_PROC`, `TLOGGER_NOW`,
+  `TLOGGER_LOCK_WAIT` and `TLOGGER_TEST_TTIN_AFTER_WAKE`. Whoever can set them in your shell can
+  change what tlogger runs and reads.
 - **Forged stamps.** A stamp line in a transcript comes from the recorded output, which any
   program in the terminal could imitate; `commands.tsv` is the record of when each command
   started.

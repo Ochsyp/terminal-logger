@@ -377,6 +377,12 @@ signal it first drops what it had not finished writing, so that a write the sign
 never sent again from its start; the restore sequence begins with ESC, which ends a sequence that
 the cut left open. With `--suspend`, which `bin/tlogger` passes on a terminal, it also writes the
 restore sequence on Ctrl+Z, after any write in progress, before it stops the process group.
+After `fg` or `bg` it puts the replay's terminal mode back with `tcsetattr`, SIGTTOU at its
+default and unblocked: the kernel stops a background group in that same call, so a `bg` never
+lets the replay run on, and no check of the foreground can go stale before a stop. Never stop
+the group again with a check followed by SIGSTOP. `TLOGGER_TEST_TTIN_AFTER_WAKE`, for tests
+only, sends SIGTTIN at that point, where a background read of the terminal once made `fg` wake
+a stale SIGSTOP; `tests/e2e-view-tty.bats` uses it with a scriptreplay that never reads.
 
 ### Moving the Kali image
 
