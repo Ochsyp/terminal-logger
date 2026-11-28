@@ -36,7 +36,8 @@ setup() {
 # replay and saves, inside the job, the terminal settings and O_NONBLOCK as replay left them: zsh
 # clears that flag before it reads its next line. Its trap is not an ignore, because bash cannot
 # trap a signal that was ignored when it started. no-tstp-replay starts a replay with SIGTSTP
-# ignored. The Ctrl+Z tests start bash directly, since a wrapper would stop at once on Ctrl+Z.
+# ignored, and no-ttou-replay one with SIGTTOU ignored. The Ctrl+Z tests start bash directly,
+# since a wrapper would stop at once on Ctrl+Z.
 # slow-flush-python stands in for python3 and holds the key flush at the end of a replay open
 # for 3 seconds, so that a second Ctrl+C lands inside cleanup.
 make_tools() {
@@ -59,6 +60,11 @@ EOF
 trap '' TSTP
 exec bash "$TLOGGER" replay "$@"
 EOF
+    cat > "$HOME/bin/no-ttou-replay" << 'EOF'
+#!/bin/sh
+trap '' TTOU
+exec bash "$TLOGGER" replay "$@"
+EOF
     cat > "$HOME/bin/slow-flush-python" << 'EOF'
 #!/bin/sh
 case "$*" in
@@ -67,7 +73,7 @@ esac
 exec /usr/bin/python3 "$@"
 EOF
     chmod 755 "$HOME/bin/jj" "$HOME/bin/tty-replay" "$HOME/bin/no-tstp-replay" \
-        "$HOME/bin/slow-flush-python"
+        "$HOME/bin/no-ttou-replay" "$HOME/bin/slow-flush-python"
 }
 
 # Create the session ID with 200 numbered lines, more than one screen of the pager holds.
@@ -623,6 +629,55 @@ pty_expect sus-two
 pty_expect sus-three
 pty_end $n
 (( PTY_STATUS == 0 )) || pty_fail "replay returned $PTY_STATUS"
+shell_works
+pty_close
+EOF
+}
+
+@test "a replay started with SIGTTOU ignored ignores Ctrl+Z, so that it can never hang" {
+    suspend_session
+    # With SIGTTOU ignored in the whole job, bg could not stop it again, so the filter takes no
+    # Ctrl+Z at all, as with SIGTSTP ignored.
+    drive << 'EOF'
+term_shell
+pty_begin "no-ttou-replay $ID"
+n=$REPLY
+pty_expect sus-one
+pty_type $'\x1a'
+pty_expect sus-two
+pty_expect sus-three
+pty_end $n
+(( PTY_STATUS == 0 )) || pty_fail "replay returned $PTY_STATUS"
+shell_works
+pty_close
+EOF
+}
+
+@test "after bg the kernel stops the replay at once, and one fg resumes it" {
+    suspend_session
+    # The scriptreplay of the race test, which never reads the terminal: only the filter's own
+    # stop can make the job suspended after bg, and its message says tty output.
+    cat > "$HOME/bin/plain-replay" << 'STAND_IN'
+#!/bin/sh
+printf 'sus-one\r\n'
+sleep 5
+printf 'sus-two\r\n'
+sleep 1
+printf 'sus-three\r\n'
+STAND_IN
+    chmod 755 "$HOME/bin/plain-replay"
+    drive << 'EOF'
+term_shell "TLOGGER_SCRIPTREPLAY=$HOME/bin/plain-replay"
+start_replay
+pty_expect sus-one
+press_ctrl_z
+pty_send bg
+pty_expect 'suspended (tty output)'
+pty_absent sus-two 7
+type_fg
+pty_expect sus-two
+pty_expect sus-three
+pty_expect '<fg:0>'
 shell_works
 pty_close
 EOF

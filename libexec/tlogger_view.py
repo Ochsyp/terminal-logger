@@ -549,7 +549,19 @@ class _Suspend:
 
     @classmethod
     def start(cls, sink, saved):
-        """Return a _Suspend for the controlling terminal, or None when there is none."""
+        """Return a _Suspend for the controlling terminal, or None when there is none.
+
+        None too when SIGTTOU is ignored or blocked, as a parent may leave it: bash and
+        scriptreplay inherit that, so the stop that resume relies on would stop only this
+        process, the job would never show as stopped, and fg could not wake it. Ctrl+Z is then
+        ignored, as it is when SIGTSTP is ignored.
+        """
+        try:
+            if (signal.getsignal(signal.SIGTTOU) == signal.SIG_IGN
+                    or signal.SIGTTOU in signal.pthread_sigmask(signal.SIG_BLOCK, [])):
+                return None
+        except (AttributeError, OSError, ValueError):
+            return None
         try:
             import subprocess
             import termios
@@ -616,26 +628,24 @@ class _Suspend:
         tcsetattr on the controlling terminal is let through only for its foreground group. For a
         background group the kernel sends SIGTTOU to the whole group in the same call, which
         stops it, and the call goes on after fg; after another bg it stops the group again. So
-        the group never runs on in the background, and no check can go stale. SIGTTOU is at its
-        default and unblocked for the call: ignored or blocked, as a parent may leave it, the
-        kernel would let the call through in the background and set the replay's mode on the
-        shell's terminal. A group whose shell has gone gets EIO instead of a stop, as does a
-        terminal that is gone; the filter then goes on without the replay's mode, as before.
+        the group never runs on in the background, and no check can go stale. That needs SIGTTOU
+        at its default and unblocked in the whole group, which start makes sure of: ignored or
+        blocked, the kernel would let the call through in the background. A group whose shell
+        has gone gets EIO instead of a stop, as does a terminal that is gone: the filter then
+        ends through Stop, unless it owns the terminal, so that it never writes the rest of the
+        replay, or RESTORE, over another program's screen.
         """
-        previous = signal.signal(signal.SIGTTOU, signal.SIG_DFL)
-        blocked = signal.pthread_sigmask(signal.SIG_UNBLOCK, [signal.SIGTTOU])
-        try:
-            while True:
-                try:
-                    self.termios.tcsetattr(self.tty, self.termios.TCSANOW, self.replay_mode)
-                    return
-                except self.termios.error as error:
-                    # A signal handled while the group was stopped interrupts the call.
-                    if not error.args or error.args[0] != errno.EINTR:
-                        return
-        finally:
-            signal.pthread_sigmask(signal.SIG_SETMASK, blocked)
-            signal.signal(signal.SIGTTOU, previous)
+        while True:
+            try:
+                self.termios.tcsetattr(self.tty, self.termios.TCSANOW, self.replay_mode)
+                return
+            except self.termios.error as error:
+                # A signal handled while the group was stopped interrupts the call.
+                if error.args and error.args[0] == errno.EINTR:
+                    continue
+                if not self.foreground():
+                    raise Stop(_SIGHUP or signal.SIGTERM)
+                return
 
 
 def _filter_saved_settings(args):
@@ -688,13 +698,16 @@ def cmd_filter(args):
         _ignore_signals()
         # A signal can come after a short write, before flush has dropped what was written. Sent
         # again, the chunk would start in the middle of whatever the cut left open. RESTORE
-        # starts with ESC, which ends that.
+        # starts with ESC, which ends that. With --suspend, a filter that does not own the
+        # terminal, as when its shell has gone, writes nothing: the terminal may be another
+        # program's by then, and stop wrote RESTORE before the group last stopped.
         del sink.buf[:]
-        try:
-            sink.write(RESTORE)
-            sink.flush()
-        except OSError:
-            pass
+        if suspend is None or suspend.foreground():
+            try:
+                sink.write(RESTORE)
+                sink.flush()
+            except OSError:
+                pass
     return 0
 
 
