@@ -43,6 +43,11 @@ Each version is the GitHub release `vX.Y.Z`.
   is not a valid name; the terminal stays usable. `list` has an engagement column. `seal --all`,
   `verify --all`, session ids and the newest session also cover engagement folders. Sessions
   recorded before stay where they are, and keep verifying `ok`.
+- The output of `verify --all` changes from 0.2.0: each line gains the folder as a third field,
+  `<id>  <verdict>  <folder>`, the log folder or the engagement folder that holds the session,
+  or whose `MANIFEST` names a gone one, shown with `~` for the home folder. Only the log folder's
+  path may hold spaces, so a reader splits each line into three fields at the first two
+  two-space gaps. `verify SESSION` keeps its two fields, `<id>  <verdict>`.
 - `VERSION` is `0.2.1-dev` after the release of 0.2.0, so an install from a checkout of `main`
   names a development version again.
 - Repository standard 1.3.1, with seals off: releases from the next one on are not sealed, and

@@ -9,18 +9,28 @@
 # a path under HOME with ~; <log folder> is ~/.local/state/tlogger/sessions here, and <folder> is
 # the log folder or an engagement folder in it.
 #
+# verify --all prints one line on stdout per verdict, its fields split by two spaces:
+#   <id>  <verdict>  <folder>
+# for every verdict: ok, changed, unsealed, unknown and recording for a session folder, pruned,
+# moved and missing for a gone id. <folder> is the folder that holds the session folder, or whose
+# MANIFEST names the gone id, shown with ~ as the messages show paths. Only the log folder's own
+# path may hold spaces; engagement names and ids cannot. So <folder> is everything after the
+# second two-space gap, and a reader splits each line at its first two two-space gaps into the
+# id, the verdict and the whole folder. verify SESSION, by id, by path or the newest without
+# one, prints '<id>  <verdict>' alone, two fields, as before; prune and discard read that line.
+#
 # verify --all, besides each session folder, reads the MANIFEST of the log folder and of each
 # engagement folder:
 # - Only lines '<sum>  <id>/SHA256SUMS' whose <id> is named like a session count; a line that a
 #   seal by path wrote for a folder of another name never does. The last line for an id in a
 #   MANIFEST gives its sum.
 # - An id of a MANIFEST is gone when <folder> holds no entry of that name at all, of any type.
-#   Each gone id gets one of these lines on stdout:
-#     <id>  pruned   <folder>/PRUNED holds a line for <id> with that sum
-#     <id>  moved    another folder, the log folder or an engagement folder, holds a session
-#                    folder <id> whose SHA256SUMS has that sum; that folder gets its own line
-#     <id>  missing  anything else, a copy with another sum and a PRUNED line with another sum
-#                    included
+#   Each gone id gets a line '<id>  <verdict>  <folder>' on stdout, with one of these verdicts:
+#     pruned   <folder>/PRUNED holds a line for <id> with that sum
+#     moved    another folder, the log folder or an engagement folder, holds a session folder
+#              <id> whose SHA256SUMS has that sum; that folder gets its own line
+#     missing  anything else, a copy with another sum and a PRUNED line with another sum
+#              included
 # - A PRUNED line has its fields split by two spaces: a UTC time, the id, the SHA-256 of the
 #   session's SHA256SUMS, the archive's file name, the archive's SHA-256 and 'tlogger <version>';
 #   a line written by hand has '-' for both archive fields and 'by hand' last. A PRUNED line
@@ -517,12 +527,163 @@ STAND_IN
     printf '4343 2000 %s 34818\n' "$BOOT" > "$LOGS/$b/recorder"
     run_tlogger verify --all
     [ "$status" -eq 4 ]
-    [ "$output" = "$a  ok"$'\n'"$b  unsealed"$'\n'"$c  recording" ]
+    [ "$output" = "$(printf '%s  %s  %s\n' "$a" ok "$SHOWN" "$b" unsealed "$SHOWN" \
+        "$c" recording "$SHOWN")" ]
     [ "$stderr" = "tlogger: 1 finished session is not sealed; tlogger seal --all seals it" ]
     # A session that is still recorded does not count against the result.
     run_tlogger seal "$b"
     run_tlogger verify --all
     [ "$status" -eq 0 ]
+}
+
+@test "verify --all names the folder of every line" {
+    local a=20261112T100000Z-aaaaaa b=20261112T110000Z-bbbbbb c=20261112T120000Z-cccccc
+    local d=20261112T130000Z-dddddd e=20261112T140000Z-eeeeee f=20261112T150000Z-ffffff
+    local g=20261112T160000Z-gggggg h=20261112T170000Z-hhhhhh sum_h line re
+    local unsealed1='tlogger: 1 finished session is not sealed; tlogger seal --all seals it'
+    local unknown1='tlogger: 1 session has no recorder file, so tlogger cannot tell whether it'
+    unknown1+=' ended, and seal refuses it'
+    mkdir -m 700 "$LOGS/acme" "$LOGS/demo"
+    # Sealed: a and f in the log folder, e and g in acme, h in demo.
+    make_session "$a"
+    make_session "$f"
+    make_session "acme/$e"
+    make_session "acme/$g"
+    make_session "demo/$h"
+    run_tlogger seal --all
+    [ "$status" -eq 0 ]
+    # e moved by hand to demo and sealed there again: ok in demo, moved in acme.
+    mv "$LOGS/acme/$e" "$LOGS/demo/$e"
+    run_tlogger seal "$e"
+    [ "$status" -eq 0 ]
+    # f removed as prune removes it: pruned in the log folder.
+    record_pruned "$LOGS" "$f" "$(sha_of "$LOGS/$f/SHA256SUMS")"
+    remove_by_hand "$f"
+    # Not sealed: b still recorded in acme, c ended in the log folder, d without a recorder file
+    # in demo.
+    make_session "acme/$b"
+    chmod 600 "$LOGS/acme/$b/recorder"
+    printf '4343 2000 %s 34818\n' "$BOOT" > "$LOGS/acme/$b/recorder"
+    fake_process 4343 2000
+    make_session "$c"
+    make_session "demo/$d"
+    rm -- "${LOGS:?}/demo/$d/recorder"
+    run_tlogger verify --all
+    [ "$status" -eq 4 ]
+    [ "$output" = "$(printf '%s  %s  %s\n' "$a" ok "$SHOWN" "$b" recording "$SHOWN/acme" \
+        "$c" unsealed "$SHOWN" "$d" unknown "$SHOWN/demo" "$e" ok "$SHOWN/demo" \
+        "$e" moved "$SHOWN/acme" "$f" pruned "$SHOWN" "$g" ok "$SHOWN/acme" \
+        "$h" ok "$SHOWN/demo")" ]
+    [ "$stderr" = "$unsealed1"$'\n'"$unknown1" ]
+    refute_home_shown
+    # g changed in acme and h deleted by hand from demo: exit 1, and no count on stderr.
+    chmod 600 "$LOGS/acme/$g/timing"
+    sum_h=$(sha_of "$LOGS/demo/$h/SHA256SUMS")
+    remove_by_hand "demo/$h"
+    run_tlogger verify --all
+    [ "$status" -eq 1 ]
+    [ "$output" = "$(printf '%s  %s  %s\n' "$a" ok "$SHOWN" "$b" recording "$SHOWN/acme" \
+        "$c" unsealed "$SHOWN" "$d" unknown "$SHOWN/demo" "$e" ok "$SHOWN/demo" \
+        "$e" moved "$SHOWN/acme" "$f" pruned "$SHOWN" "$g" changed "$SHOWN/acme" \
+        "$h" missing "$SHOWN/demo")" ]
+    [ "${#stderr_lines[@]}" -eq 2 ]
+    [ "${stderr_lines[0]}" = "tlogger: $g: timing has mode 600, not 400" ]
+    assert_missing "${stderr_lines[1]}" "$h" "$SHOWN/demo" "$sum_h"
+    refute_home_shown
+    # Every line has three fields, the last a folder shown with ~.
+    re='^[^ ]+  [a-z]+  ~/[^ ]+$'
+    for line in "${lines[@]}"; do
+        [[ $line =~ $re ]]
+    done
+}
+
+@test "verify SESSION keeps two fields, by id, by path and the newest without one" {
+    local a=20261112T100000Z-aaaaaa b=20261112T110000Z-bbbbbb c=20261112T120000Z-cccccc
+    mkdir -m 700 "$LOGS/acme"
+    make_session "$a"
+    make_session "acme/$b"
+    run_tlogger seal --all
+    [ "$status" -eq 0 ]
+    run_tlogger verify "$a"
+    [ "$status" -eq 0 ]
+    [ "$output" = "$a  ok" ]
+    run_tlogger verify "$b"
+    [ "$status" -eq 0 ]
+    [ "$output" = "$b  ok" ]
+    run_tlogger verify "$LOGS/acme/$b"
+    [ "$status" -eq 0 ]
+    [ "$output" = "$b  ok" ]
+    run_tlogger verify "$LOGS/$a"
+    [ "$status" -eq 0 ]
+    [ "$output" = "$a  ok" ]
+    # Without a SESSION, the newest, which lies in acme.
+    run_tlogger verify
+    [ "$status" -eq 0 ]
+    [ "$output" = "$b  ok" ]
+    # An unsealed one, the newest now, and a changed one.
+    make_session "$c"
+    run_tlogger verify
+    [ "$status" -eq 4 ]
+    [ "$output" = "$c  unsealed" ]
+    [ "$stderr" = "tlogger: 1 finished session is not sealed; tlogger seal --all seals it" ]
+    chmod 600 "$LOGS/acme/$b/timing"
+    run_tlogger verify "$b"
+    [ "$status" -eq 1 ]
+    [ "$output" = "$b  changed" ]
+    # --all, run on the same sessions, gives the third field.
+    run_tlogger verify --all
+    [ "$status" -eq 1 ]
+    [ "$output" = "$(printf '%s  %s  %s\n' "$a" ok "$SHOWN" "$b" changed "$SHOWN/acme" \
+        "$c" unsealed "$SHOWN")" ]
+}
+
+@test "a log folder whose path holds a space is the whole third field of verify --all" {
+    local a=20261112T100000Z-aaaaaa b=20261112T110000Z-bbbbbb c=20261112T120000Z-cccccc
+    local d=20261112T130000Z-dddddd logs="$HOME/case logs" sum_c sum_d line id rest verdict
+    local folder
+    local -A verdicts=() folders=()
+    # shellcheck disable=SC2088 # The ~ is the text tlogger prints, not a path to expand.
+    local shown='~/case logs'
+    mkdir -m 700 "$logs" "$logs/acme"
+    mkdir -p "$HOME/.config/tlogger"
+    chmod 700 "$HOME/.config/tlogger"
+    printf 'logdir=%s\n' "$logs" > "$HOME/.config/tlogger/config"
+    chmod 600 "$HOME/.config/tlogger/config"
+    # a ok and d missing in the log folder, b ok and c pruned in acme.
+    make_session "$logs/$a"
+    make_session "$logs/acme/$b"
+    make_session "$logs/acme/$c"
+    make_session "$logs/$d"
+    run_tlogger seal --all
+    [ "$status" -eq 0 ]
+    sum_c=$(sha_of "$logs/acme/$c/SHA256SUMS")
+    sum_d=$(sha_of "$logs/$d/SHA256SUMS")
+    record_pruned "$logs/acme" "$c" "$sum_c"
+    rm -rf -- "${logs:?}/acme/$c" "${logs:?}/$d"
+    run_tlogger verify --all
+    [ "$status" -eq 1 ]
+    [ "$output" = "$(printf '%s  %s  %s\n' "$a" ok "$shown" "$b" ok "$shown/acme" \
+        "$c" pruned "$shown/acme" "$d" missing "$shown")" ]
+    assert_missing "$stderr" "$d" "$shown" "$sum_d"
+    refute_home_shown
+    # A reader that splits each line at its first two two-space gaps gets the id, the verdict
+    # and the whole folder, space and all.
+    verdicts=([$a]=ok [$b]=ok [$c]=pruned [$d]=missing)
+    folders=([$a]=$shown [$b]=$shown/acme [$c]=$shown/acme [$d]=$shown)
+    [ "${#lines[@]}" -eq 4 ]
+    for line in "${lines[@]}"; do
+        id=${line%%  *}
+        rest=${line#*  }
+        verdict=${rest%%  *}
+        folder=${rest#*  }
+        [ -n "${verdicts[$id]-}" ]
+        [ "$verdict" = "${verdicts[$id]}" ]
+        [ "$folder" = "${folders[$id]}" ]
+    done
+    # verify SESSION keeps two fields here too.
+    run_tlogger verify "$a"
+    [ "$status" -eq 0 ]
+    [ "$output" = "$a  ok" ]
 }
 
 @test "list shows each session's state, start, duration, commands, transcript and engagement" {
@@ -603,7 +764,8 @@ STAND_IN
     [ "$output" = "$e  ok" ]
     run_tlogger verify --all
     [ "$status" -eq 0 ]
-    [ "$output" = "$a  ok"$'\n'"$b  ok"$'\n'"$c  ok"$'\n'"$d  ok"$'\n'"$e  ok" ]
+    [ "$output" = "$(printf '%s  ok  %s\n' "$a" "$SHOWN" "$b" "$SHOWN/acme" "$c" "$SHOWN" \
+        "$d" "$SHOWN/demo" "$e" "$SHOWN/acme")" ]
     [ -z "$stderr" ]
 }
 
@@ -630,7 +792,8 @@ STAND_IN
     [ "$output" = "$old  ok" ]
     run_tlogger verify --all
     [ "$status" -eq 0 ]
-    [ "$output" = "$old  ok"$'\n'"$x  ok"$'\n'"$y  ok" ]
+    [ "$output" = "$(printf '%s  ok  %s\n' "$old" "$SHOWN" "$x" "$SHOWN/acme" \
+        "$y" "$SHOWN/acme")" ]
 }
 
 @test "seal --all reaches a hand-made folder named like an engagement, and no other subfolder" {
@@ -658,7 +821,7 @@ STAND_IN
     done
     run_tlogger verify --all
     [ "$status" -eq 0 ]
-    [ "$output" = "$f  ok" ]
+    [ "$output" = "$f  ok  $SHOWN/Case_2026.x" ]
 }
 
 @test "verify --all reads each MANIFEST: a session that PRUNED records with its sum is pruned" {
@@ -681,7 +844,8 @@ STAND_IN
     cp "$LOGS/PRUNED" "$BATS_TEST_TMPDIR/pruned"
     run_tlogger verify --all
     [ "$status" -eq 0 ]
-    [ "$output" = "$a  pruned"$'\n'"$b  ok"$'\n'"$c  pruned" ]
+    [ "$output" = "$(printf '%s  %s  %s\n' "$a" pruned "$SHOWN" "$b" ok "$SHOWN" \
+        "$c" pruned "$SHOWN/acme")" ]
     [ -z "$stderr" ]
     # verify reads the MANIFEST and PRUNED, and changes neither.
     cmp "$LOGS/MANIFEST" "$BATS_TEST_TMPDIR/manifest"
@@ -710,8 +874,8 @@ STAND_IN
     run_tlogger verify --all
     [ "$status" -eq 1 ]
     [ "${#lines[@]}" -eq 2 ]
-    [[ ${lines[0]} == "$b  "* && ${lines[0]} != "$b  ok" ]]
-    [ "${lines[1]}" = "$c  ok" ]
+    [[ ${lines[0]} == "$b  "*"  $SHOWN" && ${lines[0]} != "$b  ok  $SHOWN" ]]
+    [ "${lines[1]}" = "$c  ok  $SHOWN" ]
     grep -Fxq "tlogger: $b: a prune was cut short; run the same prune again" <<< "$stderr"
     [ "$(grep -c 'a prune was cut short' <<< "$stderr")" -eq 1 ]
     # Neither count names b: it is no session for seal --all.
@@ -733,7 +897,8 @@ STAND_IN
     remove_by_hand "acme/$c"
     run_tlogger verify --all
     [ "$status" -eq 1 ]
-    [ "$output" = "$a  missing"$'\n'"$b  ok"$'\n'"$c  missing" ]
+    [ "$output" = "$(printf '%s  %s  %s\n' "$a" missing "$SHOWN" "$b" ok "$SHOWN" \
+        "$c" missing "$SHOWN/acme")" ]
     [ "${#stderr_lines[@]}" -eq 2 ]
     assert_missing "${stderr_lines[0]}" "$a" "$SHOWN" "$sum_a"
     assert_missing "${stderr_lines[1]}" "$c" "$SHOWN/acme" "$sum_c"
@@ -744,12 +909,14 @@ STAND_IN
     (umask 077 && printf '%s\n' "$HAND_LINE" >> "$LOGS/acme/PRUNED")
     run_tlogger verify --all
     [ "$status" -eq 1 ]
-    [ "$output" = "$a  missing"$'\n'"$b  ok"$'\n'"$c  pruned" ]
+    [ "$output" = "$(printf '%s  %s  %s\n' "$a" missing "$SHOWN" "$b" ok "$SHOWN" \
+        "$c" pruned "$SHOWN/acme")" ]
     assert_missing "$stderr" "$a" "$SHOWN" "$sum_a"
     (umask 077 && printf '%s\n' "$HAND_LINE" >> "$LOGS/PRUNED")
     run_tlogger verify --all
     [ "$status" -eq 0 ]
-    [ "$output" = "$a  pruned"$'\n'"$b  ok"$'\n'"$c  pruned" ]
+    [ "$output" = "$(printf '%s  %s  %s\n' "$a" pruned "$SHOWN" "$b" ok "$SHOWN" \
+        "$c" pruned "$SHOWN/acme")" ]
     [ -z "$stderr" ]
 }
 
@@ -764,13 +931,15 @@ STAND_IN
     # In its new folder it lacks a MANIFEST line, so that copy is changed until seal adds it.
     run_tlogger verify --all
     [ "$status" -eq 1 ]
-    [ "$output" = "$a  changed"$'\n'"$a  moved"$'\n'"$b  ok" ]
+    [ "$output" = "$(printf '%s  %s  %s\n' "$a" changed "$SHOWN/acme" "$a" moved "$SHOWN" \
+        "$b" ok "$SHOWN")" ]
     [ "$stderr" = "tlogger: $a: no line in the MANIFEST names this session" ]
     run_tlogger seal "$a"
     [ "$status" -eq 0 ]
     run_tlogger verify --all
     [ "$status" -eq 0 ]
-    [ "$output" = "$a  ok"$'\n'"$a  moved"$'\n'"$b  ok" ]
+    [ "$output" = "$(printf '%s  %s  %s\n' "$a" ok "$SHOWN/acme" "$a" moved "$SHOWN" \
+        "$b" ok "$SHOWN")" ]
     [ -z "$stderr" ]
 }
 
@@ -798,7 +967,8 @@ STAND_IN
     run_tlogger verify --all
     [ "$status" -eq 1 ]
     # A PRUNED line alone, as for c, gives no line.
-    [ "$output" = "$a  ok"$'\n'"$a  missing"$'\n'"$b  missing" ]
+    [ "$output" = "$(printf '%s  %s  %s\n' "$a" ok "$SHOWN/acme" "$a" missing "$SHOWN" \
+        "$b" missing "$SHOWN")" ]
     [ "${#stderr_lines[@]}" -eq 2 ]
     assert_missing "${stderr_lines[0]}" "$a" "$SHOWN" "$sum_a"
     assert_missing "${stderr_lines[1]}" "$b" "$SHOWN" "$sum_b"
@@ -821,7 +991,7 @@ STAND_IN
     [ "$status" -eq 0 ]
     run_tlogger verify --all
     [ "$status" -eq 0 ]
-    [ "$output" = "$a  ok" ]
+    [ "$output" = "$a  ok  $SHOWN" ]
     [ -z "$stderr" ]
 }
 
@@ -844,7 +1014,7 @@ STAND_IN
     record_pruned "$LOGS/acme" "$b" "$sum_b"
     run_tlogger verify --all
     [ "$status" -eq 0 ]
-    [ "$output" = "$a  pruned"$'\n'"$b  pruned" ]
+    [ "$output" = "$(printf '%s  pruned  %s\n' "$a" "$SHOWN/acme" "$b" "$SHOWN/acme")" ]
     [ -z "$stderr" ]
     # list and seal --all walk the session folders alone, and find none, as before.
     run_tlogger list
@@ -870,7 +1040,8 @@ STAND_IN
     rm -- "${LOGS:?}/$b/recorder" "${LOGS:?}/$c/recorder"
     run_tlogger verify --all
     [ "$status" -eq 4 ]
-    [ "$output" = "$a  unsealed"$'\n'"$b  unknown"$'\n'"$c  unknown" ]
+    [ "$output" = "$(printf '%s  %s  %s\n' "$a" unsealed "$SHOWN" "$b" unknown "$SHOWN" \
+        "$c" unknown "$SHOWN")" ]
     [ "$stderr" = "$unsealed1"$'\n'"$unknown2" ]
     # Sealed, a no longer counts, and one unknown session is named alone.
     run_tlogger seal "$a"
@@ -878,7 +1049,7 @@ STAND_IN
     remove_by_hand "$b"
     run_tlogger verify --all
     [ "$status" -eq 4 ]
-    [ "$output" = "$a  ok"$'\n'"$c  unknown" ]
+    [ "$output" = "$a  ok  $SHOWN"$'\n'"$c  unknown  $SHOWN" ]
     [ "$stderr" = "$unknown1" ]
     run_tlogger verify "$c"
     [ "$status" -eq 4 ]
@@ -932,7 +1103,7 @@ STAND_IN
     [ "$status" -eq 0 ]
     run_tlogger verify --all
     [ "$status" -eq 0 ]
-    [ "$output" = "$a  ok" ]
+    [ "$output" = "$a  ok  $SHOWN" ]
     # A regular file PRUNED in the log folder is prune's record, not a folder to refuse.
     remove_by_hand PRUNED
     record_pruned "$LOGS" 20261112T090000Z-gggggg "$ZERO_SUM"
@@ -940,7 +1111,7 @@ STAND_IN
     [ "$status" -eq 0 ]
     run_tlogger verify --all
     [ "$status" -eq 0 ]
-    [ "$output" = "$a  ok" ]
+    [ "$output" = "$a  ok  $SHOWN" ]
     [ -z "$stderr" ]
 }
 

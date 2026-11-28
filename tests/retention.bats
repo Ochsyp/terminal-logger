@@ -224,7 +224,7 @@
 # - A removal that fails: exit 1, the sessions after it stay, and this last line on stderr:
 #     tlogger: cannot remove <file>; session <id> is cut short and the sessions after it stay;
 #     run the same prune again once that is fixed
-#   (one line). verify --all then gives '<id>  changed' with, on stderr, the line
+#   (one line). verify --all then gives '<id>  changed  <folder>' with, on stderr, the line
 #     tlogger: <id>: a prune was cut short; run the same prune again
 #   and the same prune with the same archive finishes it. verify gives that line for a session
 #   that is changed, unsealed or unknown and that PRUNED records with its MANIFEST line's sum,
@@ -234,7 +234,8 @@
 #     <UTC time as YYYY-MM-DDTHH:MM:SSZ>  <id>  <SHA-256 of its SHA256SUMS>  <file name of FILE>
 #     <SHA-256 of FILE>  tlogger <version>
 #   (one line). The MANIFEST, <folder> even when empty, the log folder, .archive and every
-#   archive stay as they are; once the folders are gone, verify --all gives '<id>  pruned'.
+#   archive stay as they are; once the folders are gone, verify --all gives
+#   '<id>  pruned  <folder>'.
 # - Exit codes: 0 done, or a dry run that --delete would carry out; 1 a refusal, a failure or a
 #   wrong name; 2 a usage error, no folder, or --delete without --confirm off a terminal; 3 no
 #   session selected, or no log folder.
@@ -1525,8 +1526,8 @@ assert_kept() {
     # A can never look unsealed: verify --all calls it changed, and says how to finish it.
     run_tlogger verify --all
     [ "$status" -eq 1 ]
-    grep -Fxq "$A  changed" <<< "$output"
-    grep -Fxq "$B  ok" <<< "$output"
+    grep -Fxq "$A  changed  $SHOWN/acme" <<< "$output"
+    grep -Fxq "$B  ok  $SHOWN/acme" <<< "$output"
     assert_stderr_line "tlogger: $A: a prune was cut short; run the same prune again"
     # The same prune again shows A to finish, then finishes it and removes B.
     UNLINK_FAIL=
@@ -1555,7 +1556,8 @@ assert_kept() {
     refute_rm
     run_tlogger verify --all
     [ "$status" -eq 0 ]
-    [ "$(LC_ALL=C sort <<< "$output")" = "$A  pruned"$'\n'"$B  pruned" ]
+    [ "$(LC_ALL=C sort <<< "$output")" = \
+        "$A  pruned  $SHOWN/acme"$'\n'"$B  pruned  $SHOWN/acme" ]
 }
 
 @test "a prune stopped before its first removal leaves the session ok for the next one" {
@@ -1589,7 +1591,7 @@ assert_kept() {
     # A whole session is ok, with no hint: it may as well have been put back on purpose.
     run_tlogger verify --all
     [ "$status" -eq 0 ]
-    [ "$output" = "$A  ok" ]
+    [ "$output" = "$A  ok  $SHOWN/acme" ]
     [ -z "$stderr" ]
     # The next prune removes it as any other, and records it once more.
     UNLINK_FAIL=
@@ -1603,7 +1605,7 @@ assert_kept() {
     refute_rm
     run_tlogger verify --all
     [ "$status" -eq 0 ]
-    [ "$output" = "$A  pruned" ]
+    [ "$output" = "$A  pruned  $SHOWN/acme" ]
 }
 
 @test "a reader of stdout that goes away after the plan never stops prune between its steps" {
@@ -1636,7 +1638,8 @@ assert_kept() {
     done
     run_tlogger verify --all
     [ "$status" -eq 0 ]
-    [ "$output" = "$(printf '%s  pruned\n' "$A" "$B" "$C")" ]
+    [ "$output" = "$(printf '%s  pruned  %s\n' "$A" "$SHOWN/acme" "$B" "$SHOWN/acme" \
+        "$C" "$SHOWN/acme")" ]
 }
 
 @test "prune refuses an archive file name with a space, and archive never makes one" {
