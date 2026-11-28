@@ -731,9 +731,9 @@ wrong after `fg` until it next redraws. With no job-control shell above the repl
 `exec`, Ctrl+Z does nothing, since nothing could resume it. Nor does it in a replay started with
 SIGTSTP ignored or blocked, or with SIGTTOU ignored or blocked, since `bg` could then not stop
 the whole replay again. A stop sent from outside with `kill -STOP` cannot be caught, so it leaves
-the terminal as the replay had it. The clean prompt needs a replay started from your shell with its output on the
-terminal: a script around it stops first, and a replay piped into another program gets no
-restore sequence.
+the terminal as the replay had it. The clean prompt needs a replay started from your shell with
+its output on the terminal: a script around it stops first, and a replay piped into another
+program gets no restore sequence.
 
 `scriptreplay` reads a copy of the timing file, in a private temp folder, without its header
 lines: under a locale such as `de_DE`, `script` writes their delays with a comma, and
