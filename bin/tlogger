@@ -255,6 +255,8 @@ SEAL_EXTRAS_RE='^(transcript\.txt(\.part)?|(SHA256SUMS|SEAL)(\.part\.[A-Za-z0-9]
 # of each session id. Set by parse_session_args: ARG_SESSION, the SESSION argument, and ARG_ALL,
 # 1 for --all.
 declare -gA MANIFEST_SUMS=()
+# Set by dir_entries: the entries of a folder, as full paths.
+DIR_ENTRIES=()
 LIVE=
 MANIFEST_ADDED=0
 ARG_SESSION=
@@ -343,6 +345,18 @@ shown() {
         printf '~%s\n' "${p#"$home"}"
     else
         printf '%s\n' "$p"
+    fi
+}
+
+# Print NAME, a file name or text from a folder that may come from elsewhere, as messages show
+# it: as it is when it holds only printable ASCII, else as printf %q quotes it in the C locale, so
+# that no escape sequence or control byte of it reaches the terminal.
+shown_name() {
+    local LC_ALL=C
+    if [[ $1 == *[![:print:]]* ]]; then
+        printf '%q\n' "$1"
+    else
+        printf '%s\n' "$1"
     fi
 }
 
@@ -3745,6 +3759,8 @@ resolve_session() {
         fi
         case ${dir##*/} in
             . | ..) die 1 "name the session folder itself in the path, not . or .." ;;
+            # The name goes into messages and into the MANIFEST, one line per session.
+            *[[:cntrl:]]*) die 1 "the name of the session folder holds a control character" ;;
         esac
         # The folder that holds it may also be root's, as the root of a mounted disk is.
         parent=${dir%/*}
@@ -4241,14 +4257,28 @@ recorder_state() {
     fi
 }
 
-# Print the entries of the folder DIR, dot entries included, one full path per line.
+# Set DIR_ENTRIES to the entries of the folder DIR, dot entries included, as full paths. An array
+# and not lines, so that no name with a line end can pass for two names. It is empty for a folder
+# that cannot be listed, which callers check for themselves.
 dir_entries() {
     local e
+    DIR_ENTRIES=()
     for e in "$1"/* "$1"/.[!.]* "$1"/..?*; do
         if [[ -e $e || -L $e ]]; then
-            printf '%s\n' "$e"
+            DIR_ENTRIES+=("$e")
         fi
     done
+}
+
+# Succeed when NAME is one of SEAL_FILES, compared as a whole.
+is_seal_file() {
+    local name
+    for name in "${SEAL_FILES[@]}"; do
+        if [[ $name == "$1" ]]; then
+            return 0
+        fi
+    done
+    return 1
 }
 
 # Succeed when the session folder DIR may be sealed as it is: a real folder of this user's whose
@@ -4260,11 +4290,17 @@ seal_check() {
         WHY="$(shown "$dir") is a symlink, not a folder or another user's"
         return 1
     fi
-    while IFS= read -r e; do
+    if [[ ! -r $dir || ! -x $dir ]]; then
+        WHY="cannot read $(shown "$dir")"
+        return 1
+    fi
+    dir_entries "$dir"
+    for e in "${DIR_ENTRIES[@]}"; do
         name=${e##*/}
-        if [[ " ${SEAL_FILES[*]} " != *" $name "* ]]; then
+        if ! is_seal_file "$name"; then
             if [[ ! $name =~ $SEAL_EXTRAS_RE ]]; then
-                WHY="session $id holds $name, which no session holds; seal refuses it"
+                WHY="session $id holds $(shown_name "$name"), which no session holds;"
+                WHY+=" seal refuses it"
                 return 1
             fi
             continue
@@ -4281,7 +4317,7 @@ seal_check() {
         if [[ -n $WHY ]]; then
             return 1
         fi
-    done < <(dir_entries "$dir")
+    done
     for name in output.raw timing; do
         if [[ ! -f $dir/$name ]]; then
             WHY="$(shown "$dir") holds no $name, so it is not a session folder"
@@ -4290,10 +4326,11 @@ seal_check() {
     done
 }
 
-# Print the SHA-256 of FILE.
+# Print the SHA-256 of FILE, or fail in silence when it cannot be read: the shell's own message
+# would name the full path.
 sha256_of() {
     local sum
-    sum=$(sha256sum < "$1") || return 1
+    { sum=$(sha256sum < "$1"); } 2> /dev/null || return 1
     printf '%s\n' "${sum%% *}"
 }
 
@@ -4362,9 +4399,12 @@ seal_session() {
 # Seal the session folder DIR. Refuses a session whose recorder still runs or has no recorder
 # file, and one that seal_check refuses. Writes SHA256SUMS over the SEAL_FILES the session holds,
 # in their order, through a temp file and a rename; makes them and SHA256SUMS 0400; writes SEAL,
-# 0400, with the tlogger version, the UTC time and the SHA-256 of SHA256SUMS; flushes them to
-# disk with sync; and appends '<sum>  <id>/SHA256SUMS' to the MANIFEST of the folder that holds
-# DIR with manifest_add. A session sealed already only gets its missing MANIFEST line, as long as
+# 0400, with the tlogger version, the UTC time and the SHA-256 of SHA256SUMS, as a temp file;
+# flushes them all to the disk with sync before SEAL gets its name; and appends
+# '<sum>  <id>/SHA256SUMS' to the MANIFEST of the folder that holds DIR with manifest_add. A
+# session without SEAL that the MANIFEST names was sealed: it is refused as a mismatch, before any
+# file of it changes, unless the sums of its files are still those of that line, which give it its
+# SEAL again. A session sealed already only gets its missing MANIFEST line, as long as
 # SHA256SUMS still has the sum SEAL names; else it is refused as a mismatch. Sets SEAL_RESULT,
 # SEAL_SUM and, on a refusal, WHY; returns 1 on a refusal or a failure. Only seal_session runs it.
 seal_run() {
@@ -4444,6 +4484,19 @@ seal_run() {
         WHY="cannot read the logs of session $id"
         return 1
     }
+    # A line in the MANIFEST shows that the session was sealed before, and SHA256SUMS, when it is
+    # still there, what changed since: neither it nor a log may be touched then.
+    line=$(manifest_line "$manifest" "$id")
+    if [[ -n $line ]]; then
+        sum=$(sha256_of "$tmp") || sum=
+        if [[ ${line%% *} != "$sum" ]]; then
+            rm -f -- "$tmp" 2> /dev/null || true
+            SEAL_RESULT=mismatch
+            WHY="session $id was sealed, but its SEAL is missing and its logs do not match its line"
+            WHY+=" in the MANIFEST; tlogger verify $id names what changed"
+            return 1
+        fi
+    fi
     if ! { chmod 400 -- "$tmp" && mv -f -T -- "$tmp" "$dir/SHA256SUMS"; }; then
         WHY="cannot write $(shown "$dir/SHA256SUMS")"
         return 1
@@ -4466,13 +4519,19 @@ seal_run() {
     }
     TEMP_PATHS+=("$tmp")
     if ! { printf 'tlogger %s\nsealed %s\nsha256 %s\n' "$VERSION_STR" "$stamp" "$sum" > "$tmp" &&
-        chmod 400 -- "$tmp" && mv -f -T -- "$tmp" "$dir/SEAL"; }; then
+        chmod 400 -- "$tmp"; }; then
         WHY="cannot write $(shown "$dir/SEAL")"
         return 1
     fi
     # script -f flushes to the kernel only; sync -d writes the data to the disk, and sync on the
-    # folder its entries. An older sync without -d syncs everything.
-    sync -d -- "${paths[@]}" "$dir/SHA256SUMS" "$dir/SEAL" 2> /dev/null || sync
+    # folder its entries. An older sync without -d syncs everything. The flush of large logs takes
+    # time, so it comes before the rename that makes the session count as sealed, and SEAL can
+    # never be empty after a power cut.
+    sync -d -- "${paths[@]}" "$dir/SHA256SUMS" "$tmp" 2> /dev/null || sync
+    if ! mv -f -T -- "$tmp" "$dir/SEAL"; then
+        WHY="cannot write $(shown "$dir/SEAL")"
+        return 1
+    fi
     sync -- "$dir" 2> /dev/null || true
     manifest_add "$manifest" "$id" "$sum" 1 || return 1
     # A line there already, from an earlier seal of the same session, must have this sum.
@@ -4487,15 +4546,25 @@ seal_run() {
     SEAL_RESULT=sealed SEAL_SUM=$sum
 }
 
-# Print the SHA-256 that the 'sha256 ' line of DIR/SEAL names, or nothing.
+# Print the SHA-256 that the 'sha256 ' line of DIR/SEAL names, or an empty line when there is none
+# or SEAL cannot be read.
 seal_sum() {
     local line sealed=''
-    while IFS= read -r line || [[ -n $line ]]; do
-        if [[ $line == 'sha256 '* ]]; then
-            sealed=${line#sha256 }
-        fi
-    done < "$1/SEAL"
+    {
+        while IFS= read -r line || [[ -n $line ]]; do
+            if [[ $line == 'sha256 '* ]]; then
+                sealed=${line#sha256 }
+            fi
+        done < "$1/SEAL"
+    } 2> /dev/null || true
     printf '%s\n' "$sealed"
+}
+
+# Succeed when the file MANIFEST is there but cannot be read as one: a symlink, not a regular file
+# or unreadable. manifest_line and manifest_sums name nothing then, which must not pass for a
+# MANIFEST without lines.
+manifest_bad() {
+    [[ -L $1 || ( -e $1 && ( ! -f $1 || ! -r $1 ) ) ]]
 }
 
 # Print the last line of the file MANIFEST for the session ID, '<sum>  ID/SHA256SUMS', or
@@ -4561,28 +4630,44 @@ manifest_add() {
 
 # Check the session folder DIR and print '<id>  <verdict>' on stdout, setting VERDICT; while
 # VERIFY_FOLDER is set, as verify --all sets it, '<id>  <verdict>  <folder>'. Every other caller,
-# prune and discard among them, reads the two fields. An unsealed session is recording, unsealed
-# or unknown, as recorder_state finds its recorder. A sealed one is ok, or changed when a file
-# SHA256SUMS names is missing, not a regular file, not 0400 or of another sum; when SHA256SUMS or
-# SEAL is not 0400; when the folder holds an entry the seal does not cover; when SHA256SUMS does
-# not have the sum SEAL names, or else the sum of its MANIFEST line, or has no MANIFEST line.
-# Each finding goes to stderr as '<id>: ...'.
+# prune and discard among them, reads the two fields. A session without SEAL that no line of the
+# MANIFEST beside it names is recording, unsealed or unknown, as recorder_state finds its recorder.
+# Any other is sealed: ok, or changed when its SEAL is missing; when a file SHA256SUMS names is
+# missing, not a regular file, not 0400 or of another sum; when SHA256SUMS or SEAL is not 0400;
+# when the folder cannot be read or holds an entry the seal does not cover; when SHA256SUMS cannot
+# be read, or does not have the sum SEAL names, or else the sum of its MANIFEST line, or has no
+# MANIFEST line. Each finding goes to stderr as '<id>: ...'.
 verify_session() {
-    local dir=$1 id=${1##*/} line name want got mode e sum sealed='' mline='' manifest
+    local dir=$1 id=${1##*/} line name want got mode e sum sealed='' mline manifest
     local -A listed=()
+    local -a own=(SHA256SUMS SEAL)
     local changed=0
+    manifest=${dir%/*}/MANIFEST
+    mline=$(manifest_line "$manifest" "$id")
     if [[ -L $dir/SEAL || ! -f $dir/SEAL ]]; then
-        recorder_state "$dir"
-        case $LIVE in
-            yes) VERDICT=recording ;;
-            no) VERDICT=unsealed ;;
-            *) VERDICT=unknown ;;
-        esac
-        printf '%s  %s%s\n' "$id" "$VERDICT" "${VERIFY_FOLDER:+  $VERIFY_FOLDER}"
-        return 0
+        if [[ -z $mline ]]; then
+            recorder_state "$dir"
+            case $LIVE in
+                yes) VERDICT=recording ;;
+                no) VERDICT=unsealed ;;
+                *) VERDICT=unknown ;;
+            esac
+            printf '%s  %s%s\n' "$id" "$VERDICT" "${VERIFY_FOLDER:+  $VERIFY_FOLDER}"
+            return 0
+        fi
+        msg "$id: SEAL is missing, but the MANIFEST names this session"
+        own=(SHA256SUMS)
+        changed=1
+    fi
+    if [[ ! -r $dir || ! -x $dir ]]; then
+        msg "$id: cannot read its folder"
+        changed=1
     fi
     if [[ -L $dir/SHA256SUMS || ! -f $dir/SHA256SUMS ]]; then
         msg "$id: SHA256SUMS is missing"
+        changed=1
+    elif [[ ! -r $dir/SHA256SUMS ]]; then
+        msg "$id: cannot read SHA256SUMS"
         changed=1
     else
         while IFS= read -r line || [[ -n $line ]]; do
@@ -4592,8 +4677,8 @@ verify_session() {
                 continue
             fi
             want=${BASH_REMATCH[1]} name=${BASH_REMATCH[2]}
-            if [[ " ${SEAL_FILES[*]} " != *" $name "* ]]; then
-                msg "$id: SHA256SUMS names $name, which no session holds"
+            if ! is_seal_file "$name"; then
+                msg "$id: SHA256SUMS names $(shown_name "$name"), which no session holds"
                 changed=1
                 continue
             fi
@@ -4609,7 +4694,7 @@ verify_session() {
                 msg "$id: $name is not a regular file"
                 changed=1
             else
-                mode=$(stat -c %a -- "$e")
+                mode=$(stat -c %a -- "$e" 2> /dev/null) || mode=unknown
                 if [[ $mode != 400 ]]; then
                     msg "$id: $name has mode $mode, not 400"
                     changed=1
@@ -4621,29 +4706,31 @@ verify_session() {
                 fi
             fi
         done < "$dir/SHA256SUMS"
-        for name in SHA256SUMS SEAL; do
-            mode=$(stat -c %a -- "$dir/$name")
+        for name in "${own[@]}"; do
+            mode=$(stat -c %a -- "$dir/$name" 2> /dev/null) || mode=unknown
             if [[ $mode != 400 ]]; then
                 msg "$id: $name has mode $mode, not 400"
                 changed=1
             fi
         done
     fi
-    while IFS= read -r e; do
+    dir_entries "$dir"
+    for e in "${DIR_ENTRIES[@]}"; do
         name=${e##*/}
         if [[ -z ${listed[$name]-} && ! $name =~ $SEAL_EXTRAS_RE ]]; then
-            msg "$id: $name is not covered by the seal"
+            msg "$id: $(shown_name "$name") is not covered by the seal"
             changed=1
         fi
-    done < <(dir_entries "$dir")
+    done
     # The chain of sums: SHA256SUMS against SEAL, and against the copy in the MANIFEST.
-    if [[ -f $dir/SHA256SUMS && ! -L $dir/SHA256SUMS ]]; then
+    if [[ -f $dir/SHA256SUMS && ! -L $dir/SHA256SUMS && -r $dir/SHA256SUMS ]]; then
         sum=$(sha256_of "$dir/SHA256SUMS") || sum=
         sealed=$(seal_sum "$dir")
-        manifest=${dir%/*}/MANIFEST
-        mline=$(manifest_line "$manifest" "$id")
-        if [[ $sum != "$sealed" ]]; then
+        if [[ ${#own[@]} -eq 2 && ( -z $sum || $sum != "$sealed" ) ]]; then
             msg "$id: SHA256SUMS does not match its SEAL"
+            changed=1
+        elif manifest_bad "$manifest"; then
+            msg "$id: cannot read the MANIFEST"
             changed=1
         elif [[ -z $mline ]]; then
             msg "$id: no line in the MANIFEST names this session"
@@ -4661,13 +4748,18 @@ verify_session() {
     printf '%s  %s%s\n' "$id" "$VERDICT" "${VERIFY_FOLDER:+  $VERIFY_FOLDER}"
 }
 
-# Print the state that list shows for the session folder DIR: recording, ended or unknown for an
-# unsealed one, as recorder_state finds its recorder; for a sealed one sealed, or changed when a
-# quick look finds a file of SHA256SUMS missing or not 0400, or SHA256SUMS without the sum that
-# SEAL names. verify checks every sum.
+# Print the state that list shows for the session folder DIR: recording, ended or unknown for one
+# that was never sealed, as recorder_state finds its recorder; changed for one whose SEAL is gone,
+# which its MANIFEST line shows; for a sealed one sealed, or changed when a quick look finds a file
+# of SHA256SUMS missing or not 0400, or SHA256SUMS unreadable or without the sum that SEAL names.
+# verify checks every sum.
 list_state() {
     local dir=$1 line name sealed='' sum
     if [[ -L $dir/SEAL || ! -f $dir/SEAL ]]; then
+        if [[ -n $(manifest_line "${dir%/*}/MANIFEST" "${dir##*/}") ]]; then
+            printf 'changed\n'
+            return 0
+        fi
         recorder_state "$dir"
         case $LIVE in
             yes) printf 'recording\n' ;;
@@ -4676,7 +4768,7 @@ list_state() {
         esac
         return 0
     fi
-    if [[ -L $dir/SHA256SUMS || ! -f $dir/SHA256SUMS ]]; then
+    if [[ -L $dir/SHA256SUMS || ! -f $dir/SHA256SUMS || ! -r $dir/SHA256SUMS ]]; then
         printf 'changed\n'
         return 0
     fi
@@ -4690,7 +4782,7 @@ list_state() {
     done < "$dir/SHA256SUMS"
     sealed=$(seal_sum "$dir")
     sum=$(sha256_of "$dir/SHA256SUMS") || sum=
-    if [[ $sum != "$sealed" ]]; then
+    if [[ -z $sum || $sum != "$sealed" ]]; then
         printf 'changed\n'
     else
         printf 'sealed\n'
@@ -4817,11 +4909,12 @@ manifest_sums() {
         END { for (id in s) print id "\t" s[id] }' "$manifest" 2> /dev/null)
 }
 
-# Print, for the session ID whose folder is gone from the folder DIR and whose last MANIFEST line
-# there holds SUM, '<id>  pruned' when DIR/PRUNED records it with that sum, '<id>  moved' when
-# another folder of FOLDERS holds a session folder ID whose SHA256SUMS has that sum, or else
-# '<id>  missing' with the line to append to DIR/PRUNED, stamped NOW, if it was removed on
-# purpose; each line ends in '  <folder>' while VERIFY_FOLDER is set. Sets VERDICT.
+# Print, for the session ID of which the folder DIR holds no real folder any more and whose last
+# MANIFEST line there holds SUM, '<id>  pruned' when DIR/PRUNED records it with that sum,
+# '<id>  moved' when another folder of FOLDERS holds a session folder ID whose SHA256SUMS has that
+# sum, or else '<id>  missing' with the line to append to DIR/PRUNED, stamped NOW, if it was
+# removed on purpose, or with what lies there instead, a symlink or another file; each line ends
+# in '  <folder>' while VERIFY_FOLDER is set. Sets VERDICT.
 gone_verdict() {
     local id=$1 sum=$2 dir=$3 now=$4 other copy got
     shift 4
@@ -4842,7 +4935,11 @@ gone_verdict() {
         done
     fi
     printf '%s  %s%s\n' "$id" "$VERDICT" "${VERIFY_FOLDER:+  $VERIFY_FOLDER}"
-    if [[ $VERDICT == missing ]]; then
+    if [[ $VERDICT == missing && -L $dir/$id ]]; then
+        msg "$id: $(shown "$dir/$id") is a symlink, not the session folder that the MANIFEST names"
+    elif [[ $VERDICT == missing && -e $dir/$id ]]; then
+        msg "$id: $(shown "$dir/$id") is not the session folder that the MANIFEST names"
+    elif [[ $VERDICT == missing ]]; then
         msg "$id: its folder is gone from $(shown "$dir") and $(shown "$dir/PRUNED") does not" \
             "record it; if it was removed on purpose, append this line to" \
             "$(shown "$dir/PRUNED"): $now  $id  $sum  -  -  by hand"
@@ -4875,18 +4972,20 @@ cut_short_hint() {
 # verify_session); --all adds the folder, '<id>  <verdict>  <folder>': the folder that holds the
 # session, or whose MANIFEST names a gone one, shown with ~. Only the log folder's path may hold
 # spaces, so the folder is all after the second two-space gap. --all also reads the MANIFEST of
-# each of these folders and gives each id it names whose folder is gone a line of its own (see
-# gone_verdict): by id, the session folders' lines first, then those of the MANIFESTs, the log
-# folder's first. A session that is not ok and that PRUNED records is a prune cut short, and
+# each of these folders and gives each id it names that has no real folder there any more a line
+# of its own (see gone_verdict): by id, the session folders' lines first, then those of the
+# MANIFESTs, the log folder's first. A MANIFEST that is there but cannot be read is named, and
+# counts as changed. A session that is not ok and that PRUNED records is a prune cut short, and
 # verify says so; it counts as changed.
 # Exits 0 when no sealed session changed or is missing and every finished one is sealed; 1 when
-# one changed or is missing; 4 when none did but a finished session is unsealed or has no
+# one changed or is missing, a MANIFEST cannot be read or the sessions cannot be sorted; 4 when
+# none of these but a finished session is unsealed or has no
 # recorder file, naming both counts apart; 3 when there is neither a session nor a MANIFEST line
 # for a gone one. A session still recorded does not count.
 cmd_verify() {
     local dir id kind rest sum folder now changed=0
-    local -i unsealed=0 unknown=0
-    local -a rows=()
+    local -i unsealed=0 unknown=0 count
+    local -a rows=() folders=()
     # The shown form of each folder, made once per folder rather than once per line.
     local -A shown_of=()
     parse_session_args verify "$@"
@@ -4897,24 +4996,38 @@ cmd_verify() {
         for dir in "${SESSIONS[@]}"; do
             rows+=("${dir##*/}"$'\t'0$'\t'"$dir")
         done
-        for folder in "$LOGDIR" "${ENGAGEMENT_DIRS[@]}"; do
+        folders=("$LOGDIR" "${ENGAGEMENT_DIRS[@]}")
+        for folder in "${folders[@]}"; do
             manifest_sums "$folder"
             for id in "${!MANIFEST_SUMS[@]}"; do
-                if [[ ! -e $folder/$id && ! -L $folder/$id ]]; then
+                if [[ -L $folder/$id || ! -d $folder/$id ]]; then
                     rows+=("$id"$'\t'1$'\t'"${MANIFEST_SUMS[$id]}"$'\t'"$folder")
                 fi
             done
         done
-        if (( ${#rows[@]} == 0 )); then
-            die 3 "no sessions in $(shown "$LOGDIR")"
+        count=${#rows[@]}
+        if (( count )); then
+            # By id in byte order; sort -s keeps the order of the folders for one id and kind.
+            mapfile -t rows < <(printf '%s\n' "${rows[@]}" |
+                LC_ALL=C sort -s -t $'\t' -k 1,1 -k 2,2)
+            if (( ${#rows[@]} != count )); then
+                die 1 "cannot sort the sessions of $(shown "$LOGDIR")"
+            fi
         fi
-        # By id in byte order; sort -s keeps the order of the folders for one id and kind.
-        mapfile -t rows < <(printf '%s\n' "${rows[@]}" |
-            LC_ALL=C sort -s -t $'\t' -k 1,1 -k 2,2)
         now=$(date -u +%Y-%m-%dT%H:%M:%SZ) || die 1 "cannot read the clock"
     else
         resolve_session "$ARG_SESSION"
         rows=("$SESSION_ID"$'\t'0$'\t'"$SESSION_DIR")
+        folders=("${SESSION_DIR%/*}")
+    fi
+    for folder in "${folders[@]}"; do
+        if manifest_bad "$folder/MANIFEST"; then
+            msg "cannot read $(shown "$folder/MANIFEST"), so verify cannot tell what it names"
+            changed=1
+        fi
+    done
+    if (( ${#rows[@]} == 0 && ! changed )); then
+        die 3 "no sessions in $(shown "$LOGDIR")"
     fi
     for rest in "${rows[@]}"; do
         id=${rest%%$'\t'*}
@@ -5427,7 +5540,8 @@ prune_archive() {
 # regular file of this user's, not a symlink, with one hard link, so that its removal removes
 # the data, and nothing outside the folder.
 prune_entry_reason() {
-    local e=$1 name=${1##*/} links
+    local e=$1 name links
+    name=$(shown_name "${1##*/}")
     REASON=
     if [[ -L $e ]]; then
         REASON="$name is a symlink, which tlogger does not follow"
@@ -5459,7 +5573,8 @@ prune_finish_ok() {
     if [[ -z $FINISH_LINE ]]; then
         return 1
     fi
-    while IFS= read -r e; do
+    dir_entries "$dir"
+    for e in "${DIR_ENTRIES[@]}"; do
         name=${e##*/}
         prune_entry_reason "$e"
         if [[ -n $REASON ]]; then
@@ -5475,7 +5590,7 @@ prune_finish_ok() {
         if [[ -z $want || $mode != 400 || $got != "$want" ]]; then
             return 1
         fi
-    done < <(dir_entries "$dir")
+    done
     return 0
 }
 
@@ -5555,7 +5670,8 @@ prune_session() {
     fi
     read -r -a allowed <<< "${ARCH_LISTED[$id]-}"
     allowed+=(SHA256SUMS SEAL transcript.txt)
-    while IFS= read -r e; do
+    dir_entries "$dir"
+    for e in "${DIR_ENTRIES[@]}"; do
         name=${e##*/} ok=0
         for a in "${allowed[@]}"; do
             if [[ $name == "$a" ]]; then
@@ -5563,16 +5679,16 @@ prune_session() {
             fi
         done
         if (( ! ok )); then
-            REASON="it holds $name, which the seal does not cover"
+            REASON="it holds $(shown_name "$name"), which the seal does not cover"
             return 0
         fi
-    done < <(dir_entries "$dir")
-    while IFS= read -r e; do
+    done
+    for e in "${DIR_ENTRIES[@]}"; do
         prune_entry_reason "$e"
         if [[ -n $REASON ]]; then
             return 0
         fi
-    done < <(dir_entries "$dir")
+    done
     ACTION=remove
 }
 

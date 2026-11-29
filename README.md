@@ -767,24 +767,29 @@ still write `transcript.txt`, which is derived and not sealed.
 | Command | What it does |
 |---|---|
 | `tlogger seal [SESSION \| --all]` | Seals a session whose recording has ended, by default the newest; `--all` seals every ended session of the log folder and its engagement folders, and names the ones still recorded |
-| `tlogger verify [SESSION \| --all]` | Prints `<session>  <verdict>` for the session, or `<session>  <verdict>  <folder>` for every session with `--all`, where `<folder>` is the log folder or the engagement folder that holds it, and names each change on stderr: a log changed, missing or no longer 0400, a file the seal does not cover, or `SHA256SUMS` that matches neither its `SEAL` nor its `MANIFEST` line. The verdicts are below |
+| `tlogger verify [SESSION \| --all]` | Prints `<session>  <verdict>` for the session, or `<session>  <verdict>  <folder>` for every session with `--all`, where `<folder>` is the log folder or the engagement folder that holds it, and names each change on stderr: a log changed, missing or no longer 0400, a file the seal does not cover, or `SHA256SUMS` that does not match its `SEAL` or its `MANIFEST` line, or has no `MANIFEST` line. The verdicts are below |
 | `tlogger list` | Lists the sessions of the log folder and its engagement folders, oldest first: state (`recording`, `ended`, `sealed`, `changed`, or `unknown` without a recorder file), start in UTC, recorded time, number of commands, whether a transcript exists, and the engagement, or `-` for a session directly in the log folder |
 
 `seal` refuses a session whose recorder still runs, which it tells from the `recorder` file: the
-process, its start time and the boot it ran in. It refuses one without that file, and a folder
-that holds a symlink, another user's file or an entry that no session holds. A recording that
-ended unexpectedly is not sealed by itself; its notice says to run `tlogger seal`.
+process, its start time and the boot it ran in. So a log folder that two machines share must be
+sealed only from the machine that records into it: from another one, a live recorder counts as
+gone. `seal` refuses a session without that file, and a folder that cannot be read, holds an entry
+that no session holds, or a log that is a symlink or another user's file; `transcript.txt`, which
+is not sealed, does not count. It also refuses a session that was sealed before, as its `MANIFEST`
+line shows, whose `SEAL` is gone and whose logs no longer match that line, before it changes any
+file of it; when they match, the session gets its `SEAL` again. A recording that ended unexpectedly
+is not sealed by itself; its notice says to run `tlogger seal`.
 
 | Verdict | Meaning |
 |---|---|
 | `ok` | Sealed, and every file is as sealed |
-| `changed` | Sealed, but a log changed, is missing or is no longer 0400, the folder holds a file the seal does not cover, or the sums disagree; stderr names what |
-| `unsealed` | The recording has ended, but the session is not sealed yet; `tlogger seal --all` seals it |
+| `changed` | Sealed, but `SEAL` is gone, a log changed, is missing or is no longer 0400, the folder or `SHA256SUMS` cannot be read, the folder holds a file the seal does not cover, or the sums disagree; stderr names what. A `MANIFEST` line beside it shows that a session without `SEAL` was sealed |
+| `unsealed` | The recording has ended, but the session is not sealed yet: no `SEAL` and no `MANIFEST` line; `tlogger seal --all` seals it |
 | `unknown` | The session has no readable `recorder` file, so tlogger cannot tell whether its recording ended, and `seal` refuses it. To remove such a session, use `tlogger discard`, as [Discarding a session that cannot be sealed](#discarding-a-session-that-cannot-be-sealed) describes |
 | `recording` | Its recorder still runs; it does not count for the exit status |
 | `pruned` | Only with `--all`: a `MANIFEST` names the session, its folder is gone, and `PRUNED` beside that `MANIFEST` records it with the same sum; `<folder>` is the folder of that `MANIFEST` |
 | `moved` | Only with `--all`: a `MANIFEST` names the session, its folder is gone, and another folder of the walk holds a session folder of that id with the same sum, which gets its own line; `<folder>` is the old folder, the one of that `MANIFEST` |
-| `missing` | Only with `--all`: a `MANIFEST` names the session, its folder is gone, and neither of the two above holds; `<folder>` is the folder of that `MANIFEST` |
+| `missing` | Only with `--all`: a `MANIFEST` names the session, its folder is gone, and neither of the two above holds; `<folder>` is the folder of that `MANIFEST`. A symlink or a file in its place counts as gone, also for the two above |
 
 Each line of `verify --all` holds three fields split by two spaces: the session id, the verdict
 and the folder, written with `~` for your home folder as tlogger's messages write paths. The
@@ -793,8 +798,9 @@ path may hold them, so split each line at its first two two-space gaps and keep 
 `verify SESSION`, and `verify` without an argument, print the first two fields alone. Up to
 0.2.0, `verify --all` printed two fields as well.
 
-`verify` exits 1 when a session is `changed` or `missing`. Otherwise it exits 4 when a session is
-`unsealed` or `unknown`, and names both counts apart on stderr, and 0 when there is none.
+`verify` exits 1 when a session is `changed` or `missing`, or when a `MANIFEST` is there but cannot
+be read, which it names on stderr. Otherwise it exits 4 when a session is `unsealed` or `unknown`,
+and names both counts apart on stderr, and 0 when there is none.
 `verify --all` exits 3, with `no sessions in <log folder>`, only when it finds neither a session
 folder nor a `MANIFEST` line that names a session, so a log folder that prune emptied still
 verifies, with exit 0.
