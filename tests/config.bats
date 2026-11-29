@@ -487,7 +487,18 @@ bash_config_error() {
     printf '%s\n' 'logdir_mount=' 'logdir_mount=/srv/work' > "$CONFIG"
     load_error
     [ "$output" = "$conf line 2 sets logdir_mount again, to another value; keep one line" ]
+    printf '%s
+' 'logdir=' 'logdir=/' > "$CONFIG"
+    load_error
+    [[ $output == *'line 2 sets logdir again, to another value; keep one line' ]]
+    # The hint names the key that the line may have meant.
+    printf '%s
+' 'logdir = /srv/mount/x' > "$CONFIG"
+    load_error
+    [[ $output == *'write it as logdir=VALUE, '* ]]
     # A preset does not make a faulty file good.
+    printf '%s
+' 'logdir_mount=' 'logdir_mount=/srv/work' > "$CONFIG"
     TLOGGER_LOGDIR_MOUNT=/srv/work load_error
     [[ $output == *'sets logdir_mount again'* ]]
     # A file that was not read.
@@ -517,6 +528,15 @@ bash_config_error() {
         load_error
         [ "$output" = none ]
     done
+    # A folder that is a symlink to nothing may hide one as well.
+    mv "$CONF_DIR" "$HOME/real-config-dir"
+    ln -s "$HOME/elsewhere/gone" "$CONF_DIR"
+    load_error
+    [ "$output" = "$conf lies in a folder that you cannot search; $want" ]
+    # A missing folder hides nothing.
+    rm "$CONF_DIR"
+    load_error
+    [ "$output" = none ]
 }
 
 @test "a working config, other faults and no config at all are no error" {

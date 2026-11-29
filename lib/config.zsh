@@ -83,12 +83,13 @@ _tlogger_load_config() {
         err='is not readable'
         print -ru2 -- "tlogger: warning: $shown_file is not readable; using the defaults"
     elif [[ ! -e $file ]]; then
-        # A missing config is fine, but a folder on the way that cannot be searched may hide one.
+        # A missing config is fine, but a folder on the way that cannot be searched, or a symlink to
+        # nothing that can be, may hide one.
         dir=$cfg_dir
-        while [[ ! -e $dir && $dir == ?*/* ]]; do
+        while [[ ! -e $dir && ! -L $dir && $dir == ?*/* ]]; do
             dir=${dir:h}
         done
-        if [[ -d $dir && ! -x $dir ]]; then
+        if [[ ( -d $dir && ! -x $dir ) || ( -L $dir && ! -e $dir ) ]]; then
             err='lies in a folder that you cannot search'
             print -ru2 -- "tlogger: warning: $shown_file $err; using the defaults"
         fi
@@ -106,7 +107,7 @@ _tlogger_load_config() {
             print -ru2 -- "tlogger: warning: $shown_file line $n is not a key=value line; ignored"
             # The longest name first; logdir is part of logdir_mount.
             key=
-            if [[ $line == *${~ld}*${~mt}* ]]; then
+            if [[ $line == *${~ld}[_-]${~mt}* ]]; then
                 key=logdir_mount
             elif [[ $line == *${~ld}* ]]; then
                 key=logdir
@@ -126,9 +127,16 @@ _tlogger_load_config() {
         if (( ${+raw[$key]} )); then
             print -ru2 -- "tlogger: warning: $shown_file line $n repeats the key $key; ignored"
             value=${${${line#*=}##[[:space:]]#}%%[[:space:]]#}
-            # Trailing slashes make no other value of a folder.
-            if [[ $key == (logdir|logdir_mount|engagement) && -z $err &&
-                ${value%%/##} != "${raw[$key]%%/##}" ]]
+            # Trailing slashes make no other value of a folder; / alone is one.
+            if [[ $key == (logdir|logdir_mount) ]]; then
+                while [[ $value == ?*/ ]]; do
+                    value=${value%/}
+                done
+                while [[ $raw[$key] == ?*/ ]]; do
+                    raw[$key]=${raw[$key]%/}
+                done
+            fi
+            if [[ $key == (logdir|logdir_mount|engagement) && -z $err && $value != "$raw[$key]" ]]
             then
                 err="$shown_file line $n sets $key again, to another value; keep one line"
             fi

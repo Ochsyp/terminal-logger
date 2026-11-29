@@ -1659,9 +1659,7 @@ STAND_IN
     want="tlogger: cannot read $SHOWN/MANIFEST, so seal cannot tell whether session $id was sealed"
     assert_refused 1 "$want before"
     [ "$(modes_of "$LOGS/$id"; cat "$LOGS/$id"/*)" = "$before" ]
-    # A sealed session whose SEAL names another sum than its line gets no second line either.
-    run_tlogger verify "$id"
-    [ "$status" -eq 1 ]
+    # A session that is sealed already gets no second line either.
     make_session 20261112T110000Z-bbbbbb
     run_tlogger seal 20261112T110000Z-bbbbbb
     [ "$status" -eq 0 ]

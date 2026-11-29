@@ -1899,12 +1899,13 @@ read_config() {
     CONFIG_MODE='' CONFIG_LOGDIR='' CONFIG_RECORDER='' CONFIG_RECORDER_LINE=0 CONFIG_ERROR=''
     CONFIG_ENGAGEMENT='' CONFIG_LOGDIR_MOUNT='' CONFIG_ENGAGEMENT_BAD=0
     if [[ ! -e $CONFIG_FILE && ! -L $CONFIG_FILE ]]; then
-        # A folder on the way that cannot be searched may hide a config.
+        # A folder on the way that cannot be searched, or a symlink to nothing that can be, may hide
+        # a config.
         dir=${CONFIG_FILE%/*}
-        while [[ ! -e $dir && $dir == ?*/* ]]; do
+        while [[ ! -e $dir && ! -L $dir && $dir == ?*/* ]]; do
             dir=${dir%/*}
         done
-        if [[ -d $dir && ! -x $dir ]]; then
+        if [[ ( -d $dir && ! -x $dir ) || ( -L $dir && ! -e $dir ) ]]; then
             CONFIG_ERROR="lies in a folder that you cannot search"
         fi
         return 0
@@ -4631,7 +4632,10 @@ seal_run() {
     manifest_add "$manifest" "$id" "$sum" 1 || return 1
     # A line added meanwhile, by a seal of the same session without the lock, must have this sum.
     if (( ! MANIFEST_ADDED )); then
-        line=$(manifest_line "$manifest" "$id")
+        line=$(manifest_line "$manifest" "$id") || {
+            WHY="session $id is sealed, but cannot read $(shown "$manifest")"
+            return 1
+        }
         if [[ ${line%% *} != "$sum" ]]; then
             WHY="session $id is sealed, but the MANIFEST holds another sum for it from an earlier"
             WHY+=" seal; tlogger verify $id names what changed"
