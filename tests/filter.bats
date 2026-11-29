@@ -85,6 +85,23 @@ wait_for_size() {
     assert_filtered 'a\e[H\e[2J\e[3Jb\e[03Jc\e[3;1Jd\e[3:1Je\e[Jf\e[1J' 'a\e[H\e[2Jbcde\e[Jf\e[1J'
 }
 
+@test "CSI J passes only with the parameters 0, 1 and 2, wherever a 3 stands" {
+    # A terminal may run each parameter, as QTerminal does, or take a large one for another.
+    assert_filtered 'a\e[0;3Jb\e[;3Jc\e[2;3Jd\e[:3Je\e[0:3Jf\e[1;2;003Jg\e[2;3;1Jh' 'abcdefgh'
+    assert_filtered 'a\e[?3Jb\e[4Jc\e[22Jd\e[65539Je\e[4294967299Jf\e[18446744073709551619Jg' 'abcdefg'
+    assert_filtered 'a\e[0Jb\e[00Jc\e[;Jd\e[0;1Je\e[2;2Jf\e[002J' 'a\e[0Jb\e[00Jc\e[;Jd\e[0;1Je\e[2;2Jf\e[002J'
+}
+
+@test "a CSI J with very many parameters is dropped or passed at once" {
+    local zeros
+    # A pattern that tries each 0 in two ways would never end.
+    zeros=$(printf '0;%.0s' {1..1000})
+    assert_filtered "a\\e[${zeros}3Jb" 'ab'
+    assert_filtered "a\\e[${zeros}2Jb" "a\\e[${zeros}2Jb"
+    zeros=$(printf '0%.0s' {1..2000})
+    assert_filtered "a\\e[${zeros}3Jb" 'ab'
+}
+
 @test "CSI h and l keep only the modes 4, ?7, ?12, ?25, ?47, ?1047, ?1048 and ?1049" {
     local mode in=''
     for mode in 4 '?7' '?12' '?25' '?47' '?1047' '?1048' '?1049'; do

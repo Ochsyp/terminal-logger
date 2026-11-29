@@ -268,11 +268,16 @@ WHY=
 VERDICT=
 VERIFY_FOLDER=
 
-# What doctor found. read_mountinfo fills MI_POINT, MI_TYPE, MI_DEV and MI_SOURCE, one entry per
-# row of mountinfo; mount_row_of sets ROW, a row or -1; doctor_place sets PLACE_REAL, PLACE_ROW,
-# PLACE_AUTOFS, PLACE_NET and PLACE_STUCK for a folder; doctor_volume sets MOUNT_OK; walk_device
-# fills WALK_CRYPT, WALK_LAYERS, WALK_PLAIN and WALK_OTHER; doctor_line counts DOCTOR_WARN and
+# What doctor found. read_mountinfo fills MI_POINT, MI_TYPE, MI_DEV, MI_SOURCE, MI_ID, MI_PARENT
+# and MI_RO, one entry per row of mountinfo, and MI_KNOWN with the ids; mount_row_of sets ROW, a
+# row or -1; doctor_place sets PLACE_REAL, PLACE_ROW, PLACE_AUTOFS, PLACE_NET and PLACE_STUCK for a
+# folder; doctor_volume sets MOUNT_OK; walk_device fills WALK_CRYPT, WALK_LAYERS, WALK_PLAIN and
+# WALK_OTHER; btrfs_devices sets BTRFS_DEVICES and BTRFS_ALL; doctor_line counts DOCTOR_WARN and
 # DOCTOR_UNKNOWN.
+declare -gA MI_KNOWN=()
+MI_ID=()
+MI_PARENT=()
+MI_RO=()
 MI_POINT=()
 MI_TYPE=()
 MI_DEV=()
@@ -284,6 +289,8 @@ PLACE_AUTOFS=0
 PLACE_NET=0
 PLACE_STUCK=
 MOUNT_OK=0
+BTRFS_DEVICES=()
+BTRFS_ALL=0
 WALK_CRYPT=()
 WALK_LAYERS=()
 WALK_PLAIN=()
@@ -3034,13 +3041,15 @@ unescape_mount() {
     REPLY=${s//\\134/\\}
 }
 
-# Fill MI_POINT, MI_TYPE, MI_DEV and MI_SOURCE, one entry per row of TLOGGER_PROC/self/mountinfo
-# (default /proc), in its order: the mount point and the source decoded, the file system type and
-# the MAJ:MIN of the device. Only reads that file. Returns 1 when it cannot be read.
+# Fill MI_POINT, MI_TYPE, MI_DEV, MI_SOURCE, MI_ID, MI_PARENT and MI_RO, one entry per row of
+# TLOGGER_PROC/self/mountinfo (default /proc), in its order: the mount point and the source
+# decoded, the file system type, the MAJ:MIN of the device, the ids of the mount and of its parent,
+# and 1 when the mount or its file system is read-only; and MI_KNOWN with each id. Only reads that
+# file. Returns 1 when it cannot be read.
 read_mountinfo() {
-    local file=${TLOGGER_PROC:-/proc}/self/mountinfo line left type source
+    local file=${TLOGGER_PROC:-/proc}/self/mountinfo line left type source super
     local -a f
-    MI_POINT=() MI_TYPE=() MI_DEV=() MI_SOURCE=()
+    MI_POINT=() MI_TYPE=() MI_DEV=() MI_SOURCE=() MI_ID=() MI_PARENT=() MI_RO=() MI_KNOWN=()
     if [[ ! -f $file || ! -r $file ]]; then
         return 1
     fi
@@ -3049,9 +3058,11 @@ read_mountinfo() {
         if [[ $left == "$line" ]]; then
             continue
         fi
-        type='' source=''
+        type='' source='' super=''
         read -r -a f <<< "$left" || true
         read -r type source _ <<< "${line#* - }" || true
+        # The last field, also behind an empty source.
+        super=${line##* }
         if (( ${#f[@]} < 5 )) || [[ -z $type ]]; then
             continue
         fi
@@ -3059,24 +3070,89 @@ read_mountinfo() {
         MI_POINT+=("$REPLY")
         MI_TYPE+=("$type")
         MI_DEV+=("${f[2]}")
+        MI_ID+=("${f[0]}")
+        MI_PARENT+=("${f[1]}")
+        MI_KNOWN[${f[0]}]=1
+        if [[ ,${f[5]-}, == *,ro,* || ,$super, == *,ro,* ]]; then
+            MI_RO+=(1)
+        else
+            MI_RO+=(0)
+        fi
         unescape_mount "$source"
         MI_SOURCE+=("$REPLY")
     done < "$file"
 }
 
-# Set ROW to the mountinfo row whose mount point is the longest prefix of PATH, ending at a /;
-# the last one when two tie, as the later mount covers the earlier. -1 when none is.
+# Set ROW to the mountinfo row that holds PATH, as the kernel walks to it: from the root mount,
+# whose parent is no row, down to the mounts on it, each time the one whose mount point comes first
+# on the way to PATH, the last of two at one point. A deeper mount that a later one hides is never
+# reached, and neither is one stacked on / itself, as a process keeps the root it has. Without a
+# root mount among the rows, as in a chroot, the walk starts with the mounts whose parent is no
+# row. -1 when no row holds PATH, when there are two root mounts, or when a mount whose parent is no
+# row may hold PATH beside a root mount.
 mount_row_of() {
     local path=$1 point i
-    local -i len=-1
+    local -i len next cur=-1 steps=0 roots=0
     ROW=-1
     for i in "${!MI_POINT[@]}"; do
-        point=${MI_POINT[i]}
-        if [[ $point == / || $path == "$point" || $path == "$point"/* ]] &&
-            (( ${#point} >= len )); then
-            ROW=$i len=${#point}
+        if [[ ${MI_POINT[i]} == / ]] && mount_is_top "$i"; then
+            cur=$i
+            roots+=1
         fi
     done
+    if (( roots > 1 )); then
+        return 0
+    fi
+    while (( steps++ <= ${#MI_POINT[@]} )); do
+        next=-1 len=-1
+        for i in "${!MI_POINT[@]}"; do
+            point=${MI_POINT[i]}
+            if [[ $point == / || ( $path != "$point" && $path != "$point"/* ) ]]; then
+                continue
+            fi
+            # Below the mount found so far, or at the top without one.
+            if (( cur >= 0 )); then
+                [[ ${MI_PARENT[i]} == "${MI_ID[cur]}" && $i != "$cur" ]] || continue
+            else
+                mount_is_top "$i" || continue
+            fi
+            if (( next < 0 || ${#point} <= len )); then
+                next=$i len=${#point}
+            fi
+        done
+        if (( next < 0 )); then
+            break
+        fi
+        cur=$next
+    done
+    if (( roots && cur >= 0 )); then
+        for i in "${!MI_POINT[@]}"; do
+            point=${MI_POINT[i]}
+            if [[ $point != / && ( $path == "$point" || $path == "$point"/* ) ]] &&
+                mount_is_top "$i"; then
+                return 0
+            fi
+        done
+    fi
+    ROW=$cur
+}
+
+# Succeed when the parent of the mountinfo row I is no row, or the row itself.
+mount_is_top() {
+    [[ ${MI_PARENT[$1]} == "${MI_ID[$1]}" || -z ${MI_KNOWN[${MI_PARENT[$1]}]-} ]]
+}
+
+# Succeed when an automount point among the rows, other than /, is at or above PATH, for a PATH
+# whose row is not known: a look at it might mount one.
+autofs_above() {
+    local i
+    for i in "${!MI_POINT[@]}"; do
+        if [[ ${MI_TYPE[i]} == autofs && ${MI_POINT[i]} != / ]] &&
+            [[ $1 == "${MI_POINT[i]}" || $1 == "${MI_POINT[i]}"/* ]]; then
+            return 0
+        fi
+    done
+    return 1
 }
 
 # Succeed when the file system type TYPE keeps its files on another host.
@@ -3141,7 +3217,8 @@ doctor_place() {
         # The rest as written: a deeper mount that holds it, as a key of an indirect automount
         # map that is mounted, lets doctor look at next.
         mount_row_of "$next${rest:+/$rest}"
-        if (( ROW >= 0 )) && [[ ${MI_TYPE[ROW]} == autofs && ${MI_POINT[ROW]} != / ]]; then
+        if (( ROW >= 0 )) && [[ ${MI_TYPE[ROW]} == autofs && ${MI_POINT[ROW]} != / ]] ||
+            { (( ROW < 0 )) && autofs_above "$next${rest:+/$rest}"; }; then
             tail=$part${rest:+/$rest}
             break
         fi
@@ -3184,7 +3261,8 @@ doctor_place() {
     fi
     mount_row_of "$PLACE_REAL"
     PLACE_ROW=$ROW
-    if (( ROW >= 0 )) && [[ ${MI_TYPE[ROW]} == autofs ]]; then
+    if (( ROW >= 0 )) && [[ ${MI_TYPE[ROW]} == autofs ]] ||
+        { (( ROW < 0 )) && autofs_above "$PLACE_REAL"; }; then
         PLACE_AUTOFS=1
     elif (( ROW >= 0 )) && network_type "${MI_TYPE[ROW]}"; then
         PLACE_NET=1
@@ -3209,10 +3287,10 @@ doctor_line() {
 # holds the PATHs, whatever is not mounted above it. / and entries that are no path, such as
 # swap, do not count.
 fstab_unmounted() {
-    local file=${TLOGGER_FSTAB:-/etc/fstab} spec point path i best=''
+    local file=${TLOGGER_FSTAB:-/etc/fstab} spec point path best=''
     local -i mounted best_mounted=0
     if [[ -f $file && -r $file ]]; then
-        while read -r spec point _; do
+        while read -r spec point _ || [[ -n $spec ]]; do
             if [[ -z $spec || $spec == '#'* ]]; then
                 continue
             fi
@@ -3227,11 +3305,11 @@ fstab_unmounted() {
             for path in "$@"; do
                 if [[ $path == "$point" || $path == "$point"/* ]]; then
                     mounted=0
-                    for i in "${!MI_POINT[@]}"; do
-                        if [[ ${MI_POINT[i]} == "$point" && ${MI_TYPE[i]} != autofs ]]; then
-                            mounted=1
-                        fi
-                    done
+                    mount_row_of "$point"
+                    if (( ROW >= 0 )) &&
+                        [[ ${MI_POINT[ROW]} == "$point" && ${MI_TYPE[ROW]} != autofs ]]; then
+                        mounted=1
+                    fi
                     best=$point best_mounted=$mounted
                     break
                 fi
@@ -3256,7 +3334,7 @@ shadow_note() {
     if (( PLACE_AUTOFS || PLACE_NET )); then
         return 0
     fi
-    if doctor_tool test -d "$1" && ! doctor_tool test -L "$1"; then
+    if doctor_tool test -d "$1" && doctor_test_not -L "$1"; then
         # One dot per entry: a name may hold any byte but a / and a NUL.
         dots=$(doctor_tool find "$1/" -mindepth 1 -maxdepth 1 -printf . 2> /dev/null) || return 0
         n=${#dots}
@@ -3292,6 +3370,11 @@ doctor_volume() {
         if [[ ${MI_TYPE[row]} == autofs ]]; then
             text+=" is an automount point that is not mounted yet; open it, then run tlogger"
             doctor_line warn volume "$text doctor again"
+            return 0
+        fi
+        if [[ $logdir/ == */./* || $logdir/ == */../* ]]; then
+            text="the log folder holds . or .. in its path, so a recording refuses; write its real"
+            doctor_line warn volume "$text path"
             return 0
         fi
         if [[ $logdir != "$mount" && $logdir != "${mount%/}"/* ]]; then
@@ -3384,12 +3467,89 @@ doctor_not_yet() {
     doctor_line unknown "$1" "$text open it, then run tlogger doctor again"
 }
 
+# Print the line of the folder check for a folder on a volume mounted read-only.
+doctor_read_only() {
+    doctor_line warn folder "lies on a volume mounted read-only, so a recording refuses; mount it" \
+        "read-write"
+}
+
+# Run test with the arguments, as doctor_tool does; returns 0 or 1 as test does, 2 when the time ran
+# out and 3 when test could not say.
+doctor_test() {
+    local -i rc=0
+    doctor_tool test "$@" || rc=$?
+    if timed_out "$rc"; then
+        return 2
+    elif (( rc > 1 )); then
+        return 3
+    fi
+    return "$rc"
+}
+
+# Succeed only when test with the arguments says no; a look that failed is no answer.
+doctor_test_not() {
+    local -i rc=0
+    doctor_test "$@" || rc=$?
+    (( rc == 1 ))
+}
+
+# Print the folder check of a look that failed with RC, 2 or 3 of doctor_test, at PATH.
+doctor_no_look() {
+    if (( $1 == 2 )); then
+        doctor_stuck folder "$2"
+    else
+        doctor_line unknown folder "doctor cannot look at it; check its owner and mode by hand"
+    fi
+}
+
+# Print the folder check of the missing folder DIR, which the first recording creates: its deepest
+# part that exists must be a folder that this user can write in, on a volume that is not read-only.
+doctor_create() {
+    local anc=$1 test
+    local -i rc=0
+    while [[ $anc != / ]]; do
+        anc=${anc%/*}
+        anc=${anc:-/}
+        rc=0
+        doctor_test -e "$anc" || rc=$?
+        if (( rc == 1 )); then
+            rc=0
+            doctor_test -L "$anc" || rc=$?
+        fi
+        if (( rc > 1 )); then
+            doctor_no_look "$rc" "$anc"
+            return 0
+        fi
+        if (( rc == 0 )); then
+            break
+        fi
+    done
+    for test in -d -w -x; do
+        rc=0
+        doctor_test "$test" "$anc" || rc=$?
+        if (( rc > 1 )); then
+            doctor_no_look "$rc" "$anc"
+            return 0
+        fi
+        if (( rc )); then
+            doctor_line warn folder "does not exist yet, and a recording cannot create it:" \
+                "$(shown "$anc") is not a folder that you can write in"
+            return 0
+        fi
+    done
+    if (( PLACE_ROW >= 0 && MI_RO[PLACE_ROW] )); then
+        doctor_read_only
+        return 0
+    fi
+    doctor_line ok folder "does not exist yet; the first recording creates it, mode 700"
+}
+
 # Print the folder check of DIR, placed by doctor_place: it must be a real folder of this user's,
-# not a symlink, with no group or other bits in its mode. A missing DIR is ok when CREATE is 1,
-# as the first recording creates it, else a warning. One stat names DIR, under timeout; it
-# changes nothing.
+# not a symlink, with no group or other bits in its mode, that this user can write in. For a missing
+# DIR see doctor_create when CREATE is 1, as the first recording creates it; else it is a warning.
+# Looks at DIR under timeout; it changes nothing.
 doctor_folder() {
-    local dir=$1 info hex uid mode
+    local dir=$1 info hex uid mode test text why
     local -i create=$2 rc=0 kind
     if [[ -n $PLACE_STUCK ]]; then
         doctor_stuck folder "$PLACE_STUCK"
@@ -3408,17 +3568,27 @@ doctor_folder() {
         # Whether DIR is there at all, as stat could not say: a look that runs out of time is no
         # answer, and never a folder that does not exist yet.
         rc=0
-        doctor_tool test -e "$dir" || rc=$?
-        if (( rc != 0 )) && ! timed_out "$rc"; then
+        doctor_test -e "$dir" || rc=$?
+        if (( rc == 1 )); then
             rc=0
-            doctor_tool test -L "$dir" || rc=$?
+            doctor_test -L "$dir" || rc=$?
         fi
-        if timed_out "$rc"; then
-            doctor_stuck folder "$dir"
-        elif (( rc == 0 )); then
+        # Neither is there: the reason of stat tells a missing one from one that cannot be looked at.
+        # In the C locale, set in the subshell, so that restoring the old one warns of nothing. The
+        # reason ends the message, where no path can hold the same words.
+        why=
+        if (( rc == 1 )); then
+            why=$(export LC_ALL=C; doctor_tool stat -c %f -- "$dir" 2>&1 > /dev/null) || rc=$?
+            if timed_out "$rc"; then
+                rc=2
+            fi
+        fi
+        if (( rc > 1 )); then
+            doctor_no_look "$rc" "$dir"
+        elif [[ $why != *': No such file or directory' && $why != *': Not a directory' ]]; then
             doctor_line unknown folder "doctor cannot look at it; check its owner and mode by hand"
         elif (( create )); then
-            doctor_line ok folder "does not exist yet; the first recording creates it, mode 700"
+            doctor_create "$dir"
         else
             doctor_line warn folder "does not exist yet; a recording refuses until you create it" \
                 "or mount its volume"
@@ -3440,7 +3610,27 @@ doctor_folder() {
     elif (( 8#$mode & 8#077 )); then
         doctor_line warn folder "exists, yours, mode $mode: its group or others may enter it;" \
             "chmod 700 $(shown "$dir") makes it private"
+    elif (( PLACE_ROW >= 0 && MI_RO[PLACE_ROW] )); then
+        doctor_read_only
     else
+        for test in -w -x; do
+            rc=0
+            doctor_test "$test" "$dir" || rc=$?
+            if (( rc > 1 )); then
+                doctor_no_look "$rc" "$dir"
+                return 0
+            fi
+            if (( rc )); then
+                text="exists, yours, mode $mode, but you cannot write in it, so a recording"
+                text+=" refuses;"
+                if (( (8#$mode & 8#300) != 8#300 )); then
+                    doctor_line warn folder "$text chmod 700 $(shown "$dir") opens it to you"
+                else
+                    doctor_line warn folder "$text check by hand why"
+                fi
+                return 0
+            fi
+        done
         doctor_line ok folder "exists, yours, mode $mode"
     fi
 }
@@ -3523,7 +3713,8 @@ walk_device() {
         fi
     done
     if (( ${#slaves[@]} == 0 )); then
-        if [[ $real == */devices/virtual/* ]]; then
+        # An NVMe namespace with native multipath lies under the virtual devices, and is a disk.
+        if [[ $real == */devices/virtual/* && $real != */devices/virtual/nvme-subsystem/* ]]; then
             WALK_OTHER+=("${real##*/}")
         else
             WALK_PLAIN+=("${real##*/}")
@@ -3533,6 +3724,40 @@ walk_device() {
     for slave in "${slaves[@]}"; do
         walk_device "$slave" "$(( depth + 1 ))"
     done
+}
+
+# Set BTRFS_DEVICES to the sysfs folders, below SYSFS, of the devices of the btrfs file system that
+# lies on the block device MAJMIN, as fs/btrfs/<uuid>/devices lists them, and BTRFS_ALL to 1 when it
+# lists that device and each one listed is there. Only reads sysfs.
+btrfs_devices() {
+    local sysfs=$1 own entry list missing
+    BTRFS_DEVICES=() BTRFS_ALL=0
+    own=$(readlink -f -- "$sysfs/dev/block/$2" 2> /dev/null) || own=
+    for list in "$sysfs"/fs/btrfs/*/devices; do
+        if [[ -n $own && -e $list/${own##*/} ]]; then
+            BTRFS_ALL=1
+            # A degraded file system has no link for a device that is gone, but says so here.
+            for entry in "${list%/*}"/devinfo/*/missing; do
+                missing=0
+                if [[ -e $entry ]]; then
+                    { IFS= read -r missing < "$entry"; } 2> /dev/null || missing=1
+                fi
+                if [[ $missing != 0 ]]; then
+                    BTRFS_ALL=0
+                fi
+            done
+            for entry in "$list"/*; do
+                if [[ -e $entry ]]; then
+                    BTRFS_DEVICES+=("$entry")
+                else
+                    BTRFS_ALL=0
+                fi
+            done
+        fi
+    done
+    if (( ${#BTRFS_DEVICES[@]} == 0 )); then
+        BTRFS_DEVICES=("$sysfs/dev/block/$2")
+    fi
 }
 
 # Print the words given, each once, in their order, joined by ', '.
@@ -3614,8 +3839,19 @@ doctor_encryption() {
         return 0
     fi
     WALK_CRYPT=() WALK_LAYERS=() WALK_PLAIN=() WALK_OTHER=()
-    walk_device "$sysfs/dev/block/$majmin" 0
-    if (( ${#WALK_PLAIN[@]} )); then
+    if [[ $type == btrfs ]]; then
+        # One file system may lie on several devices, of which the mount names one.
+        btrfs_devices "$sysfs" "$majmin"
+        for dev in "${BTRFS_DEVICES[@]}"; do
+            walk_device "$dev" 0
+        done
+    else
+        walk_device "$sysfs/dev/block/$majmin" 0
+    fi
+    if (( ${#WALK_PLAIN[@]} == 0 )) && [[ $type == btrfs ]] && (( ! BTRFS_ALL )); then
+        doctor_line unknown encryption "doctor cannot see every device of this btrfs; check by" \
+            "hand that each one is encrypted"
+    elif (( ${#WALK_PLAIN[@]} )); then
         text="no encryption found above $(join_unique "${WALK_PLAIN[@]}"); doctor cannot see"
         text+=" the host's disk encryption when Kali runs in a virtual machine, a self-encrypting"
         doctor_line warn encryption "$text drive, or fscrypt (check by hand with lsattr -d" \
@@ -3691,7 +3927,7 @@ cmd_doctor() {
     # already, without logdir_mount, or that it creates itself.
     eng_create=$create
     if [[ -z $mount && -z $PLACE_STUCK ]] && (( ! create && ! PLACE_AUTOFS )) &&
-        doctor_tool test -d "$logdir" && ! doctor_tool test -L "$logdir"
+        doctor_tool test -d "$logdir" && doctor_test_not -L "$logdir"
     then
         eng_create=1
     fi

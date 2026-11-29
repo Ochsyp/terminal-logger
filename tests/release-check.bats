@@ -84,16 +84,63 @@ run_check() {
 @test "release-check refuses an archive that holds a development file or an unknown entry" {
     local extra
     build_archive "$VERSION_TEXT"
-    for extra in tests/x.bats .github/x ci/x CONTRIBUTING.md notes.txt docs/notes.md; do
+    cp "$ARCHIVE" "$BUILD/whole.tar.gz"
+    for extra in tests/x.bats .github/x ci/x CONTRIBUTING.md notes.txt docs/notes.md bin/x lib/x \
+        libexec/x lib/x/y docs/guide.md/x .hidden lib/.hidden 'README.md CHANGELOG.md'; do
         rm -rf "$BUILD/tree"
+        # The whole archive again: the one of the last round holds its extra entry.
+        cp "$BUILD/whole.tar.gz" "$ARCHIVE"
         unpack
+        if [[ $extra == docs/guide.md/x ]]; then
+            rm "$TREE/docs/guide.md"
+        fi
         mkdir -p "$TREE/$(dirname "$extra")"
         : > "$TREE/$extra"
         repack
         run_check
         [ "$status" -eq 1 ]
-        [[ $stderr == *"${extra%%/*}"* ]]
+        [[ $stderr == *"the archive holds $extra, which no release holds"* ]]
     done
+}
+
+@test "release-check refuses an entry that is there twice, and a hard link" {
+    local again
+    build_archive "$VERSION_TEXT"
+    unpack
+    # In three spellings of its path: as it is, and with a . in it or before it.
+    for again in "${TREE##*/}/LICENSE" "${TREE##*/}/./LICENSE" "./${TREE##*/}/LICENSE"; do
+        tar --force-local -cf "$BUILD/twice.tar" -C "${TREE%/*}" "${TREE##*/}"
+        tar --force-local -rf "$BUILD/twice.tar" -C "${TREE%/*}" "$again"
+        gzip -c "$BUILD/twice.tar" > "$ARCHIVE"
+        run_check
+        [ "$status" -eq 1 ]
+        [[ $stderr == *'the archive holds an entry twice'* ]]
+    done
+    need hardlinks
+    rm "$TREE/LICENSE"
+    ln "$TREE/README.md" "$TREE/LICENSE"
+    repack
+    run_check
+    [ "$status" -eq 1 ]
+    [[ $stderr == *'the archive holds a hard link'* ]]
+}
+
+@test "release-check refuses an empty folder, and a listed file that is a symlink" {
+    need symlinks
+    build_archive "$VERSION_TEXT"
+    unpack
+    mkdir "$TREE/lib/empty"
+    repack
+    run_check
+    [ "$status" -eq 1 ]
+    [[ $stderr == *'the archive holds lib/empty, which no release holds'* ]]
+    rmdir "$TREE/lib/empty"
+    mv "$TREE/lib/config.zsh" "$BUILD/config.zsh"
+    ln -s tlogger.zsh "$TREE/lib/config.zsh"
+    repack
+    run_check
+    [ "$status" -eq 1 ]
+    [[ $stderr == *'lib/config.zsh is not a regular file'* ]]
 }
 
 @test "release-check refuses a manifest, a VERSION or a folder that names another version" {

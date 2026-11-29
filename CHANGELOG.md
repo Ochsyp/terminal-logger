@@ -25,6 +25,15 @@ Each version is the GitHub release `vX.Y.Z`.
 
 ### Fixed
 
+- `tlogger doctor` no longer says ok where it does not know. It reads the last fstab entry without a
+  final newline, follows every device of a btrfs file system, takes the mount that the kernel
+  reaches and not one that a later mount hides, calls an NVMe drive with native multipath a disk,
+  and warns of a log folder that cannot be written in, that lies on a read-only volume, that the
+  first recording cannot create, or whose path holds `.` or `..` while `logdir_mount` is set.
+- `tlogger replay` passes `CSI J` only with the parameters 0, 1 and 2, so that no target can clear
+  the scrollback with a 3 among other parameters, as QTerminal would take it.
+- `ci/release-check` refuses an archive with any file or folder that the release contract does not
+  list, also in `bin/`, `lib/` and `libexec/`, and a listed file that is no regular file.
 - A terminal whose release is gone, as after two upgrades, seals its session with the current one.
   `install` says that open terminals keep the release before, and `uninstall` that a terminal still
   recorded cannot seal after it.

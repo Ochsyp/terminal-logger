@@ -365,9 +365,9 @@ to it needs a test there and a line in the changelog. The filter passes:
 - text, valid UTF-8 above ASCII included, and the controls BS, HT, LF and CR;
 - CSI with the final `@`, `A` to `H`, `J`, `K`, `L`, `M`, `P`, `S`, `T`, `X`, `d`, `f`, `m`, `r`,
   `s`, `u` or `` ` ``, parameters of digits, `;` and `:` only, no private marker and no
-  intermediate byte; but not ED 3, `CSI 3 J`, which erases the scrollback of the terminal that
-  replays, and `S` and `T` only with one number or none: `CSI T` with five parameters is
-  xterm's highlight mouse tracking;
+  intermediate byte; but `J` only with the parameters 0, 1 and 2, since ED 3 erases the scrollback
+  of the terminal that replays, and `S` and `T` only with one number or none: `CSI T` with five
+  parameters is xterm's highlight mouse tracking;
 - CSI `h` and `l` for the mode 4 and the private modes 7, 12, 25, 47, 1047, 1048 and 1049, with
   every other mode taken out of the list;
 - `ESC 7`, `ESC 8`, `ESC D`, `ESC E`, `ESC M`, and `ESC (` or `ESC )` with `B` or `0`.
