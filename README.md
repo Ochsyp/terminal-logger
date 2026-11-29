@@ -503,17 +503,18 @@ For a recording, an invalid value gets its default and one warning, except for `
 `engagement`: there an invalid value makes a recording refuse, since a check that turned itself off,
 or a session in the wrong folder, would go unnoticed. For the same reason, these refuse a recording,
 with the red notice that names the file, and the line if there is one: a config that is a symlink,
-not a regular file, another user's or unreadable, or that lies in a folder you cannot search; a line that is not `key=value` and names `logdir`,
-`logdir_mount` or `engagement` in any case, such as `logdir_mount = /srv/work`; and a second line of
-one of these three keys with another value. Any other line that is not `key=value`, and any other
-second line of a key, is ignored with a warning. A config that cannot be read counts as empty for
-everything else, so in auto mode a new terminal then records nothing, with a warning. For `install`,
-`mode`, `engagement`, `list`, `archive`, `archive --verify`, `prune`, `discard`, and `seal`,
-`verify`, `render`, `show` and `replay` with a session id, with `--all` or with neither, and
-`status` outside a plugin shell, an invalid `mode`, `logdir`, `logdir_mount` or `engagement`, a line
-that is not `key=value`, a repeated key and such a config are an error instead: they exit 1 and name
-it until you fix it. `tlogger engagement NAME` and `--none` still replace an invalid `engagement`
-line. The config also takes `recorder`, the path of the `script` binary, which exists for the tests.
+not a regular file, another user's or unreadable, or that lies in a folder you cannot search; a line
+that is not `key=value` and names `logdir`, `logdir_mount` or `engagement` in any case, such as
+`logdir_mount = /srv/work`; and a second line of one of these three keys with another value. Any
+other line that is not `key=value`, and any other second line of a key, is ignored with a warning. A
+config that cannot be read counts as empty for everything else, so in auto mode a new terminal then
+records nothing, with a warning. For `install`, `mode`, `engagement`, `list`, `archive`,
+`archive --verify`, `prune`, `discard`, and `seal`, `verify`, `render`, `show` and `replay` with a session
+id, with `--all` or with neither, and `status` outside a plugin shell, an invalid `mode`, `logdir`,
+`logdir_mount` or `engagement`, a line that is not `key=value`, a repeated key and such a config are
+an error instead: they exit 1 and name it until you fix it. `tlogger engagement NAME` and `--none`
+still replace an invalid `engagement` line. The config also takes `recorder`, the path of the
+`script` binary, which exists for the tests.
 
 These variables give a terminal profile a policy of its own: set them in the environment that the
 profile, or the launcher that opens it, gives the shell. `TLOGGER_MODE=manual` makes the

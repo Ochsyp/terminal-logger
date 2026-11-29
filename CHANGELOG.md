@@ -10,11 +10,12 @@ Each version is the GitHub release `vX.Y.Z`.
 ### Changed
 
 - A recording now refuses a faulty config, where it only warned: a config that is a symlink, not a
-  regular file, another user's or unreadable, or in a folder you cannot search; a line that is not `key=value` and names `logdir`,
-  `logdir_mount` or `engagement` in any case, such as `logdir_mount = /srv/work`; and a second line
-  of one of these three keys with another value. The red notice names the file, and the line if there is one: write
-  the line as `key=value`, with no space before the key or the `=`, keep one line per key, and make
-  the config a regular file of yours in a folder that you can search. A correct config records as before.
+  regular file, another user's or unreadable, or in a folder you cannot search; a line that is not
+  `key=value` and names `logdir`, `logdir_mount` or `engagement` in any case, such as
+  `logdir_mount = /srv/work`; and a second line of one of these three keys with another value. The
+  red notice names the file, and the line if there is one: write the line as `key=value`, with no
+  space before the key or the `=`, keep one line per key, and make the config a regular file of
+  yours in a folder that you can search. A correct config records as before.
 - In auto mode, a terminal whose recording ended but could not be sealed stays open and is not
   recorded, so that the reason can be read. It used to close.
 - With `logdir_mount` set, a log folder with `.` or `..` in its path, or one that a symlink leads
