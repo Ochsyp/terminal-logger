@@ -9,7 +9,11 @@
 # Lines are key=value, blank or '#' comments; whitespace around a value is trimmed, a repeated key
 # keeps its first value and an unknown key is ignored. An exported TLOGGER_<KEY in upper case>
 # that is not empty wins over the file. An invalid value, or a line that is not key=value, gets
-# one warning on stderr, and the key keeps its default. vpn_ifaces is kept as its patterns joined
+# one warning on stderr, and the key keeps its default. The key error holds, for _tlogger_preflight
+# to refuse a recording with, the first fault that may have turned off a check or sent a session
+# into the wrong folder: a file that was not read, a line that is not key=value and names logdir,
+# logdir_mount or engagement in any case, or a second line of one of them with another value; it
+# is empty otherwise. vpn_ifaces is kept as its patterns joined
 # by single spaces. engagement and logdir_mount are empty by default, which means no engagement
 # and no mount check, and an empty value means the same; logdir_mount drops its trailing slashes,
 # but / stays. An invalid value of either is kept as it is, without a warning, so that
@@ -20,10 +24,10 @@ _tlogger_load_config() {
     emulate -L zsh
     setopt extendedglob
     local home=${${HOME-}%%/##} base cfg_dir state_dir file shown_file content line key value why
-    local shown_default name
+    local shown_default name err=
     local -i n
     local -a lines keys pats bad
-    local -A def raw origin
+    local -A def raw origin presets
 
     # XDG base folders: unset, empty or relative values fall back to the defaults under HOME.
     base=${XDG_CONFIG_HOME-}
@@ -49,6 +53,13 @@ _tlogger_load_config() {
         record_input yes min_free_mb 200 recorder /usr/bin/script record_ssh yes record_tmux yes
         prompt on prompt_time readable stamp hidden stamp_vpn on vpn_ifaces 'tun* wg* tap*'
         history_timestamps no)
+    # The exported name of each key, listed: the case of a locale may map i to another capital.
+    presets=(mode TLOGGER_MODE logdir TLOGGER_LOGDIR engagement TLOGGER_ENGAGEMENT
+        logdir_mount TLOGGER_LOGDIR_MOUNT record_input TLOGGER_RECORD_INPUT
+        min_free_mb TLOGGER_MIN_FREE_MB recorder TLOGGER_RECORDER record_ssh TLOGGER_RECORD_SSH
+        record_tmux TLOGGER_RECORD_TMUX prompt TLOGGER_PROMPT prompt_time TLOGGER_PROMPT_TIME
+        stamp TLOGGER_STAMP stamp_vpn TLOGGER_STAMP_VPN vpn_ifaces TLOGGER_VPN_IFACES
+        history_timestamps TLOGGER_HISTORY_TIMESTAMPS)
 
     file=$cfg_dir/config
     shown_file=$file
@@ -59,12 +70,18 @@ _tlogger_load_config() {
     # without a fork.
     content=
     if [[ -L $file || ( -e $file && ! -f $file ) ]]; then
+        err='is a symlink or not a regular file'
         print -ru2 -- "tlogger: warning: $shown_file is a symlink or not a regular file; using the defaults"
     elif [[ -e $file && ! -O $file ]]; then
+        err='belongs to another user'
         print -ru2 -- "tlogger: warning: $shown_file belongs to another user; using the defaults"
     elif [[ -e $file ]] && ! { content=$(<$file); } 2> /dev/null; then
         content=
+        err='is not readable'
         print -ru2 -- "tlogger: warning: $shown_file is not readable; using the defaults"
+    fi
+    if [[ -n $err ]]; then
+        err="$shown_file $err; no setting of it counts until that is fixed"
     fi
     lines=("${(@f)content}")
     for (( n = 1; n <= $#lines; n++ )); do
@@ -74,6 +91,19 @@ _tlogger_load_config() {
         fi
         if [[ $line != [a-z][a-z0-9_]#=* ]]; then
             print -ru2 -- "tlogger: warning: $shown_file line $n is not a key=value line; ignored"
+            # The longest name first; logdir is part of logdir_mount.
+            key=
+            if [[ $line == (#i)*logdir_mount* ]]; then
+                key=logdir_mount
+            elif [[ $line == (#i)*logdir* ]]; then
+                key=logdir
+            elif [[ $line == (#i)*engagement* ]]; then
+                key=engagement
+            fi
+            if [[ -n $key && -z $err ]]; then
+                err="$shown_file line $n is not a key=value line; write it as $key=VALUE,"
+                err+=' with no space before the key or the ='
+            fi
             continue
         fi
         key=${line%%=*}
@@ -82,6 +112,11 @@ _tlogger_load_config() {
         fi
         if (( ${+raw[$key]} )); then
             print -ru2 -- "tlogger: warning: $shown_file line $n repeats the key $key; ignored"
+            value=${${${line#*=}##[[:space:]]#}%%[[:space:]]#}
+            if [[ $key == (logdir|logdir_mount|engagement) && $value != "$raw[$key]" && -z $err ]]
+            then
+                err="$shown_file line $n sets $key again, to another value; keep one line"
+            fi
             continue
         fi
         value=${line#*=}
@@ -91,7 +126,7 @@ _tlogger_load_config() {
 
     # Only an exported variable counts, so that this shell and the shells it starts agree.
     for key in $keys; do
-        name=TLOGGER_${(U)key}
+        name=$presets[$key]
         if [[ ${(tP)name} == *export* && -n ${(P)name} ]]; then
             value=${(P)name}
             raw[$key]=${${value##[[:space:]]#}%%[[:space:]]#}
@@ -100,7 +135,7 @@ _tlogger_load_config() {
     done
 
     typeset -gA _tlogger_cfg
-    _tlogger_cfg=(config_dir "$cfg_dir" default_logdir "$def[logdir]")
+    _tlogger_cfg=(config_dir "$cfg_dir" default_logdir "$def[logdir]" error "$err")
     for key in $keys; do
         if (( ! ${+raw[$key]} )); then
             _tlogger_cfg[$key]=$def[$key]

@@ -321,6 +321,12 @@ _tlogger_mount_ok() {
         REPLY='logdir_mount in the config is not an absolute path'
         return 1
     fi
+    # The comparison below is one of text, which . and .. would lead off the volume.
+    if [[ $logdir/ == */(.|..)/* ]]; then
+        _tlogger_shown $logdir
+        REPLY="the log folder $REPLY holds . or ..; write its real path"
+        return 1
+    fi
     { content=$(<${TLOGGER_PROC:-/proc}/self/mountinfo); } 2> /dev/null || content=
     # A row is 'ID PARENT MAJOR:MINOR ROOT MOUNT-POINT OPTIONS [OPTIONAL...] - TYPE SOURCE
     # SUPER-OPTIONS'. The kernel writes a space, a tab, a newline and a backslash in a path as
@@ -356,6 +362,14 @@ _tlogger_mount_ok() {
         point=$REPLY
         _tlogger_shown $logdir
         REPLY="the log folder $REPLY does not lie on the volume $point that logdir_mount names"
+        return 1
+    fi
+    # Nor may a symlink on the volume lead off it. The volume is mounted by now, and what does not
+    # exist yet is taken as written.
+    if [[ $mount != / && ${logdir:P} != "${mount:P}" && ${logdir:P} != "${mount:P}"/* ]]; then
+        point=$REPLY
+        _tlogger_shown $logdir
+        REPLY="the log folder $REPLY leads off the volume $point that logdir_mount names"
         return 1
     fi
     return 0
@@ -404,8 +418,8 @@ _tlogger_check_dir() {
 }
 
 # Make the checks tlogger start runs before it records, in this order: the kill switches, this
-# terminal's state, a terminal, the recorder, the volume of logdir_mount, the engagement name,
-# logdir (created when missing only if it is the default or logdir_mount is set) and who else
+# terminal's state, a terminal, the recorder, a config that cannot be trusted, the volume of
+# logdir_mount, the engagement name, logdir (created when missing only if it is the default or logdir_mount is set) and who else
 # may write in it, the engagement folder (created when missing) and who else may write in it,
 # and the free space and inodes where the session goes; then create the session folder and its
 # empty log files, and check that their modes keep them private. Sets REPLY to the new folder, or
@@ -452,6 +466,12 @@ _tlogger_preflight() {
     help=$($recorder --help < /dev/null 2> /dev/null)
     if [[ $help != *--logging-format* ]]; then
         REPLY="the recorder $shown_rec lacks --logging-format, which util-linux 2.35 and newer have"
+        return 1
+    fi
+    # A config that was not read, or a line that may have meant the log folder, may have turned the
+    # guard off or name another folder than the one meant.
+    if [[ -n ${_tlogger_cfg[error]-} ]]; then
+        REPLY=$_tlogger_cfg[error]
         return 1
     fi
     # The volume guard comes before anything touches logdir, so that nothing is created on the
@@ -540,14 +560,34 @@ _tlogger_preflight() {
     REPLY=$dir
 }
 
+# Set REPLY to the bin/tlogger of this shell's release, or, when that release is gone, as after two
+# upgrades, to the one of the current release beside it. Returns 1 when neither can run; REPLY then
+# names the first. Forks nothing.
+_tlogger_cli() {
+    emulate -L zsh
+    REPLY=$_tlogger_release/bin/tlogger
+    if [[ -n $_tlogger_release && ! -x $REPLY && ${_tlogger_release:h:t} == releases &&
+        -x ${_tlogger_release:h:h}/current/bin/tlogger ]]; then
+        REPLY=${_tlogger_release:h:h}/current/bin/tlogger
+    fi
+    [[ -n $_tlogger_release && -x $REPLY ]]
+}
+
 # Seal the session folder DIR, whose recording has just ended or paused, with the seal command
-# of this shell's release, which prints the session's sum, or why it could not. Says in yellow
-# when the session is not fully sealed, and that tlogger seal tries again.
+# that _tlogger_cli finds, which prints the session's sum, or why it could not. Says in yellow
+# when the session is not fully sealed, and what tries again, and returns 1 then.
 _tlogger_seal() {
     emulate -L zsh
-    if ! $_tlogger_release/bin/tlogger seal -- $1 < /dev/null; then
+    local REPLY
+    if ! _tlogger_cli; then
+        _tlogger_say yellow "session ${1:t} is not sealed: the tlogger release of this terminal is"\
+" gone; install tlogger again, then run tlogger seal ${1:t}"
+        return 1
+    fi
+    if ! $REPLY seal -- $1 < /dev/null; then
         _tlogger_say yellow "session ${1:t} is not fully sealed, for the reason above;"\
 " tlogger seal ${1:t} tries again"
+        return 1
     fi
 }
 
@@ -556,11 +596,12 @@ _tlogger_seal() {
 # names one, and run the recorder in the foreground, with TZ=UTC0 for its timestamps and SHELL
 # set to that binary; then tell how the recording ended from the markers in the session folder,
 # never from the exit status or script's own messages, and seal a session that ended or paused
-# with _tlogger_seal. Prints the notice of each outcome, but none for a recording that ended in
-# KIND auto, and the line of the seal. Sets REPLY to ended, paused, unexpected, failed or
-# refused, and reply to the recorder's exit status, empty unless it ran; callers declare both
-# local. Returns 0 when the recording ended or was paused, 1 when a check refused it, it failed to
-# start or it ended unexpectedly. Needs _tlogger_cfg filled.
+# with _tlogger_seal. Prints the notice of each outcome, but none for a recording that ended and
+# was sealed in KIND auto, and the line of the seal. Sets REPLY to ended, unsealed (an end in KIND
+# auto whose seal failed), paused, unexpected, failed or refused, and reply to the recorder's exit
+# status, empty unless it ran; callers declare both local. Returns 0 when the recording ended or
+# was paused, 1 when a check refused it, it failed to start, it ended unexpectedly or it is
+# unsealed. Needs _tlogger_cfg filled.
 _tlogger_record() {
     emulate -L zsh
     local kind=$1 dir id zsh_bin tzset=0 tzval= eng
@@ -614,7 +655,13 @@ _tlogger_record() {
             if [[ $kind != auto ]]; then
                 _tlogger_say plain 'recording ended; this terminal is NOT recorded'
             fi
-            _tlogger_seal $dir
+            # The window of an auto terminal would close before its reason can be read.
+            if ! _tlogger_seal $dir && [[ $kind == auto ]]; then
+                _tlogger_say yellow 'recording ended, and its seal failed;'\
+' this terminal stays open and is NOT recorded'
+                REPLY=unsealed
+                return 1
+            fi
             REPLY=ended
             return 0
         fi
@@ -653,7 +700,7 @@ _tlogger_stop() {
     local stamp
     local -a live
     if (( ZSH_SUBSHELL )); then
-        _tlogger_say plain 'tlogger stop does not work in a subshell'
+        _tlogger_say plain 'tlogger stop does not work in a subshell; run it outside the ( ), in the main shell'
         return 1
     fi
     _tlogger_tty_state
@@ -1104,7 +1151,7 @@ _tlogger_autostart_why() {
 # _tlogger_autostart_why finds a reason not to, in which case it does nothing and prints nothing.
 # A recording that ended, started and exited without stop-requested, exits this shell with the
 # recorder's exit status, so that the window closes, and prints only the line of the seal. After a
-# pause or a failure, whose notices _tlogger_record prints, it returns 0, and the rest of the rc
+# pause or a failure, a failed seal among them, whose notices _tlogger_record prints, it returns 0, and the rest of the rc
 # loads in an ordinary NOREC shell. The exit runs here, one function deep, for the reason tlogger
 # gives for its own. Called once, by the plugin's last lines, after _tlogger_init succeeded.
 _tlogger_autostart() {
@@ -1122,7 +1169,7 @@ _tlogger_autostart() {
 }
 
 # tlogger: start, stop and status run in this shell and take no arguments; every other
-# subcommand runs <release>/bin/tlogger with the same arguments and returns its exit status.
+# subcommand runs the bin/tlogger of _tlogger_cli with the same arguments and returns its status.
 # The function keyword keeps an alias named tlogger from changing this definition.
 function tlogger {
     # Confines option changes to this function; the shell's own options stay as they are.
@@ -1149,12 +1196,12 @@ function tlogger {
             return
             ;;
     esac
-    if [[ -z $_tlogger_release || ! -x $_tlogger_release/bin/tlogger ]]; then
+    if ! _tlogger_cli; then
         _tlogger_shown ${_tlogger_release:-the release folder}
         _tlogger_say plain "$REPLY/bin/tlogger is missing; run tlogger install from a checkout"
         return 1
     fi
-    "$_tlogger_release/bin/tlogger" "$@"
+    "$REPLY" "$@"
 }
 
 # Loading never ends the rc early: an error inside _tlogger_init or the autostart is caught here

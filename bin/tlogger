@@ -134,6 +134,7 @@ BLOCK=
 MODE=
 BACKUP=
 CODE_NOTE=
+SWITCHED_FROM=
 
 # The rc as found: RC_STATE is regular, missing or foreign (a symlink, a non-regular file or
 # another user's file), RC_WHY says why it is foreign, OLD_RC is a private copy of its bytes,
@@ -1697,13 +1698,16 @@ code_present() {
 
 # Install this source tree's release, point current at it and prune old releases. Skips the
 # copy when the source tree is that release or the release already matches its MANIFEST. Sets
-# CODE_NOTE for the summary.
+# CODE_NOTE for the summary, and SWITCHED_FROM when current pointed at another release.
 install_code() {
     local dest=$RELEASES_DIR/$VERSION_STR previous
     make_parent "$DATA_HOME"
     ensure_dir "$DATA_DIR" 755
     ensure_dir "$RELEASES_DIR" 755
     previous=$(current_release)
+    if [[ $previous =~ $VERSION_RE && $previous != "$VERSION_STR" ]]; then
+        SWITCHED_FROM=$previous
+    fi
     if [[ -d $dest && ! -L $dest && $(readlink -f -- "$dest") == "$SRC_ROOT" ]]; then
         CODE_NOTE="kept: tlogger runs from this release"
     elif release_matches "$dest"; then
@@ -2499,6 +2503,9 @@ print_install_summary() {
         logdir: "$(shown "${CONFIG_LOGDIR:-$SESSIONS_DIR}")" \
         backup: "$backup_note" \
         uninstall: "tlogger uninstall, in a new terminal; or $(shown "$CURRENT_LINK/bin/tlogger") uninstall"
+    if [[ -n $SWITCHED_FROM ]]; then
+        printf '  %-10s %s\n' open: "terminals already open keep tlogger $SWITCHED_FROM until you close them"
+    fi
     if [[ -n $STALE_MOVED ]]; then
         printf '  %-10s %s\n' moved: "$(shown "$OPT_QUARANTINE") to $(shown "$STALE_MOVED"), mode 0600; its mode was 0$STALE_MODE"
     fi
@@ -2672,6 +2679,8 @@ print_uninstall_plan() {
     fi
     printf '  %-8s %s\n' keep: \
         "$(shown "$STATE_DIR") (logs and rc backups; uninstall deletes none of them)"
+    printf '  %-8s %s\n' open: \
+        "a terminal still recorded cannot seal its session after this; end it first with exit, Ctrl+D or tlogger stop"
     if (( SCAN_START )); then
         show_diff strip "$(shown "$RC")" "$(shown "$RC") (new)"
     fi
@@ -3828,10 +3837,23 @@ resolve_logdir() {
         die 1 "the config $(shown "$CONFIG_FILE") $CONFIG_ERROR; fix it by hand"
     fi
     LOGDIR=${CONFIG_LOGDIR:-$SESSIONS_DIR}
+    note_other_logdir
     if [[ ! -e $LOGDIR && ! -L $LOGDIR ]]; then
         die 3 "no sessions: the log folder $(shown "$LOGDIR") does not exist"
     fi
     check_holder_dir "$LOGDIR" 'the log folder'
+}
+
+# Print a note on stderr when an exported TLOGGER_LOGDIR names another folder than LOGDIR, which the
+# plugin records into in this terminal. The value counts as lib/config.zsh reads it, trimmed and
+# without trailing slashes.
+note_other_logdir() {
+    local value=${TLOGGER_LOGDIR-}
+    value=${value#"${value%%[![:space:]]*}"}
+    value=${value%"${value##*[![:space:]]}"}
+    if [[ -n $value && $(strip_slashes "$value") != "$(strip_slashes "$LOGDIR")" ]]; then
+        note_preset TLOGGER_LOGDIR "this command reads $(shown "$LOGDIR"), the config's log folder"
+    fi
 }
 
 # Set ENGAGEMENT_DIRS to the engagement folders of LOGDIR: its entries with a valid engagement
@@ -4481,8 +4503,13 @@ seal_run() {
         return 1
     fi
     # A line in the MANIFEST shows that the session was sealed before. Its recorder file is one of
-    # the sealed files, so the sums below decide, and not what that file says now.
-    line=$(manifest_line "$manifest" "$id")
+    # the sealed files, so the sums below decide, and not what that file says now. A MANIFEST that
+    # turned unreadable since the check above must not pass for one without a line.
+    line=$(manifest_line "$manifest" "$id") || {
+        WHY="cannot read $(shown "$manifest"), so seal cannot tell whether session $id was sealed"
+        WHY+=" before"
+        return 1
+    }
     if [[ -z $line ]]; then
         recorder_state "$dir"
         case $LIVE in
@@ -4564,6 +4591,15 @@ seal_run() {
     # time, so it comes before the rename that makes the session count as sealed, and SEAL can
     # never be empty after a power cut.
     sync -d -- "${paths[@]}" "$dir/SHA256SUMS" "$tmp" 2> /dev/null || sync
+    # The recorded shell may outlive its recorder for a moment and write a last marker, which the
+    # sums do not cover then.
+    for f in "${SEAL_FILES[@]}"; do
+        if [[ ( -e $dir/$f || -L $dir/$f ) && " ${files[*]} " != *" $f "* ]]; then
+            rm -f -- "$tmp" 2> /dev/null || true
+            WHY="session $id changed while it was sealed; run tlogger seal $id again"
+            return 1
+        fi
+    done
     if ! mv -f -T -- "$tmp" "$dir/SEAL"; then
         WHY="cannot write $(shown "$dir/SEAL")"
         return 1
@@ -4610,15 +4646,16 @@ manifest_bad() {
 }
 
 # Print the last line of the file MANIFEST for the session ID, '<sum>  ID/SHA256SUMS', or
-# nothing. ID is compared as a plain string, never as a pattern, since a session given by a path
-# may have any folder name; ENVIRON, unlike awk -v, keeps its backslashes as they are.
+# nothing. Returns 1, printing nothing, when awk cannot read a MANIFEST that looked readable. ID
+# is compared as a plain string, never as a pattern, since a session given by a path may have any
+# folder name; ENVIRON, unlike awk -v, keeps its backslashes as they are.
 manifest_line() {
     if [[ -f $1 && ! -L $1 && -r $1 ]]; then
         TLOGGER_WANT="$2/SHA256SUMS" awk '
             substr($0, 1, 66) ~ /^[0-9a-f]+  $/ && substr($0, 67) == ENVIRON["TLOGGER_WANT"] {
                 line = $0
             }
-            END { if (line != "") print line }' "$1" 2> /dev/null || true
+            END { if (line != "") print line }' "$1" 2> /dev/null || return 1
     fi
 }
 
@@ -4685,7 +4722,7 @@ verify_session() {
     local -a own=(SHA256SUMS SEAL)
     local changed=0
     manifest=${dir%/*}/MANIFEST
-    mline=$(manifest_line "$manifest" "$id")
+    mline=$(manifest_line "$manifest" "$id") || mline=
     if [[ -L $dir/SEAL || ! -f $dir/SEAL ]]; then
         if [[ -z $mline ]]; then
             recorder_state "$dir"
@@ -5002,7 +5039,7 @@ cut_short_hint() {
     if [[ -L $pruned || ! -f $pruned ]]; then
         return 1
     fi
-    sum=$(manifest_line "${dir%/*}/MANIFEST" "$id")
+    sum=$(manifest_line "${dir%/*}/MANIFEST" "$id") || sum=
     sum=${sum%% *}
     if [[ -z $sum && -f $dir/SHA256SUMS && ! -L $dir/SHA256SUMS ]]; then
         sum=$(sha256_of "$dir/SHA256SUMS" 2> /dev/null) || sum=
@@ -5710,7 +5747,7 @@ prune_session() {
         return 0
     fi
     sealed=$(seal_sum "$dir")
-    mline=$(manifest_line "$FOLDER/MANIFEST" "$id")
+    mline=$(manifest_line "$FOLDER/MANIFEST" "$id") || mline=
     if [[ ${ARCH_SESSION[$id]} != "$sealed" || ${mline%% *} != "$sealed" ]]; then
         REASON='the archive holds it with another sum'
         return 0
@@ -5960,11 +5997,12 @@ cmd_prune() {
 # Exit 1 unless the MANIFEST of the folder FOLDER, when there is one, is a readable regular file
 # without a line for the session ID: a line shows that ID was sealed there.
 discard_manifest() {
-    local f=$1/MANIFEST id=$2
-    if [[ -L $f || ( -e $f && ( ! -f $f || ! -r $f ) ) ]]; then
+    local f=$1/MANIFEST id=$2 line
+    line=$(manifest_line "$f" "$id") || line=unreadable
+    if [[ -L $f || ( -e $f && ( ! -f $f || ! -r $f ) ) || $line == unreadable ]]; then
         die 1 "cannot read $(shown "$f"), so discard cannot tell whether session $id is sealed"
     fi
-    if [[ -n $(manifest_line "$f" "$id") ]]; then
+    if [[ -n $line ]]; then
         die 1 "session $id is sealed; tlogger archive and tlogger prune remove sealed sessions"
     fi
 }

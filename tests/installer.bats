@@ -5,7 +5,8 @@
 #
 # The texts of phase 11 that these tests pin:
 # - The uninstall plan names the state folder in the line KEEP_STATE below, and the result in
-#   the line KEPT_STATE, and the plan names open terminals in OPEN_LINE: uninstall deletes no log; tlogger prune removes the sessions an archive
+#   the line KEPT_STATE, and the plan names open terminals in OPEN_LINE: uninstall deletes no
+#   log; tlogger prune removes the sessions an archive
 #   holds, and tlogger discard one session that is not sealed.
 # - help has a row for archive and one for prune, each starting '  archive' or '  prune' at the
 #   start of a line, names their options --older-than, --verify, --archive, --delete and

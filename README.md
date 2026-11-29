@@ -84,7 +84,11 @@ key; later releases have none.
 `~/.local/share/tlogger/current` at it, so the unpacked folder can go afterwards. It keeps the
 release before it, refuses to put an older release over a newer one, and refuses an unpacked
 release whose `VERSION` and `terminal-logger-release.json` name different versions.
-`tlogger version` names the installed version.
+`tlogger version` names the installed version. A terminal that is already open keeps the release
+it loaded until you close it, for its recording and its commands, and an upgrade says so; close
+the terminals that were open, so that none goes on without what is new. When a terminal's
+release is gone, as after two upgrades, it seals its session, and runs its commands, with the
+current one.
 
 ### Install from a checkout
 
@@ -188,10 +192,11 @@ tlogger uninstall
 Outside zsh, run `~/.local/share/tlogger/current/bin/tlogger uninstall`. It removes the block and
 the code. The config stays unless `--purge-config` is given. The state folder, with the logs and
 the rc backups, always stays: uninstall deletes none of it. To remove sessions when the rules of
-the engagement allow it, run `tlogger prune`, or `tlogger discard` for a session that cannot be
+the engagement allow it, run `tlogger prune`, or `tlogger discard` for a session that is not
 sealed, before you uninstall, as [Keeping and removing logs](#keeping-and-removing-logs)
-describes. `--dry-run` shows the change
-to the rc and what would be removed.
+describes. End the recorded terminals first, with `exit`, Ctrl+D or `tlogger stop`: one that is
+still recorded cannot seal its session once the code is gone, though its logs stay. `--dry-run`
+shows the change to the rc and what would be removed.
 
 ### Exit status
 
@@ -241,8 +246,9 @@ and the rest of the rc then loads in the recorded shell.
 
 - `exit` or Ctrl+D in the recorded shell ends the recording and closes the terminal: the shell
   that started the recording exits too, with the exit status of the recorded shell, and prints
-  only the line of the seal, or why the session is not fully sealed. The window may close before
-  you can read it: `MANIFEST` holds the sum, and `tlogger list` shows the state.
+  only the line of the seal. The window may close before you can read it: `MANIFEST` holds the
+  sum, and `tlogger list` shows the state. When the seal fails, the terminal stays open instead,
+  says why and what seals the session, loads the rest of the rc and is not recorded.
 - `tlogger stop` pauses and keeps the terminal open. The shell that started the recording says
   `tlogger: recording paused; this terminal is NOT recorded; tlogger start resumes in a new session`,
   loads the rest of the rc and is not recorded.
@@ -288,8 +294,8 @@ recorded, with the paused notice. `exit` ends the recording as well, and returns
 `tlogger start` never closes a terminal. It resumes after a pause, in a new session.
 
 `tlogger stop` works only in the shell that the recording started, also after `exec zsh` there,
-and not while that shell has running or suspended jobs; in a nested shell it says what to do
-instead, and in a subshell only that it does not work there.
+and not while that shell has running or suspended jobs; in a nested shell or a subshell it says
+what to do instead.
 
 ### What is recorded
 
@@ -490,13 +496,18 @@ An exported `TLOGGER_<KEY>` variable, such as `TLOGGER_LOGDIR=/home/kali/evidenc
 starts, for what the plugin does there: the recording, the prompt and `tlogger status`. The other
 commands take the log folder and the engagement from the file. With `TLOGGER_LOGDIR` set, `list`,
 `seal --all`, `verify --all`, `archive`, `prune` and `doctor` therefore use the log folder of the
-file, and a session in the other folder is found only by its path.
+file, and say so on stderr when it is another one; a session in the other folder is found only by
+its path.
 
 For a recording, an invalid value gets its default and one warning, except for `logdir_mount` and
 `engagement`: there an invalid value makes a recording refuse, since a check that turned itself off,
-or a session in the wrong folder, would go unnoticed. A line that is not `key=value`, such as one
-with a space before the `=`, and a second line of one key are ignored with a warning, and a config
-that is a symlink, another user's or unreadable counts as empty, also with a warning. For `install`,
+or a session in the wrong folder, would go unnoticed. For the same reason, these refuse a recording,
+with the red notice that names the file and the line: a config that is a symlink, not a regular
+file, another user's or unreadable; a line that is not `key=value` and names `logdir`,
+`logdir_mount` or `engagement` in any case, such as `logdir_mount = /srv/work`; and a second line of
+one of these three keys with another value. Any other line that is not `key=value`, and any other
+second line of a key, is ignored with a warning. A config that cannot be read counts as empty for
+everything else, so in auto mode a new terminal then records nothing, with a warning. For `install`,
 `mode`, `engagement`, `list`, `archive`, `archive --verify`, `prune`, `discard`, and `seal`,
 `verify`, `render`, `show` and `replay` with a session id, with `--all` or with neither, and
 `status` outside a plugin shell, an invalid `mode`, `logdir`, `logdir_mount` or `engagement`, a line
@@ -519,8 +530,11 @@ notice below as it opens. Before it records, a recording also checks:
 
 - that nothing records the terminal already, and that `/usr/bin/script` is util-linux 2.35 or
   newer;
+- that the config has no fault that may have turned off a check or named another log folder, as
+  [Modes and settings](#modes-and-settings) describes;
 - with `logdir_mount` set, that a volume is mounted there, that it is not an automount point
-  that waits to be opened, and that the log folder is that mount point or lies inside it;
+  that waits to be opened, and that the log folder is that mount point or lies inside it, with no
+  `.` or `..` in its path and no symlink that leads off the volume;
 - that the log folder exists. A missing log folder is created, with mode 0700, only when it is
   the default one, or when it lies on the volume of `logdir_mount`, which was just found mounted.
   Any other missing log folder is refused, and so is the default one while `logdir_mount` is set
@@ -534,12 +548,17 @@ notice below as it opens. Before it records, a recording also checks:
 It also refuses when the new session folder or its files do not keep their private modes, as on a
 file system without POSIX modes such as vfat. When a check fails, it prints a red
 `tlogger: NOT recording this terminal: <reason>`, records nothing and leaves the shell as it was.
-The reasons of the checks on the volume and the engagement read:
+The reasons of the checks on the config, the volume and the engagement read:
 
 ```text
+tlogger: NOT recording this terminal: ~/.config/tlogger/config is a symlink or not a regular file; no setting of it counts until that is fixed
+tlogger: NOT recording this terminal: ~/.config/tlogger/config line 4 is not a key=value line; write it as logdir_mount=VALUE, with no space before the key or the =
+tlogger: NOT recording this terminal: ~/.config/tlogger/config line 5 sets logdir_mount again, to another value; keep one line
 tlogger: NOT recording this terminal: the volume /srv/work of the log folder is not mounted
 tlogger: NOT recording this terminal: the volume /srv/work of the log folder is not mounted yet (automount); open it, then run tlogger start
 tlogger: NOT recording this terminal: the log folder ~/evidence does not lie on the volume /srv/work that logdir_mount names
+tlogger: NOT recording this terminal: the log folder /srv/work/../plain holds . or ..; write its real path
+tlogger: NOT recording this terminal: the log folder /srv/work/link/tlogger leads off the volume /srv/work that logdir_mount names
 tlogger: NOT recording this terminal: logdir_mount in the config is not an absolute path
 tlogger: NOT recording this terminal: the log folder /srv/work/tlogger does not exist; mount its volume or create the folder
 tlogger: NOT recording this terminal: engagement in the config is not a valid name
