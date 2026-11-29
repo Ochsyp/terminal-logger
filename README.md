@@ -611,13 +611,14 @@ says `ok`, and 1 otherwise.
 
 | Check | What it looks at |
 |---|---|
-| `volume` | With `logdir_mount` set: that a volume is mounted there, not only an automount point, and that it holds the log folder, with no deeper volume in between, mounted or an unmounted entry of `/etc/fstab`. Without it: that no entry of `/etc/fstab` at or above the log folder is unmounted, and that the log folder lies on `/`. Without `logdir_mount`, a warning prints the line to add to the config, `logdir_mount=<mount point>`; with it, a warning about a deeper volume prints the line to change it to. Under your home folder that line shows `~`, which you write out as the full path. A log folder that exists on the disk beneath an unmounted volume is named, with its number of entries |
-| `folder` | That the folder exists, is a real folder and not a symlink, is yours, and that its group and other users have no access (`mode & 077` is 0). A missing engagement folder is `ok`, since the first recording creates it |
+| `volume` | With `logdir_mount` set: that a volume is mounted there, not only an automount point, and that it holds the log folder, with no deeper volume in between, mounted or an unmounted entry of `/etc/fstab`, and no `.` or `..` in its path. Without it: that no entry of `/etc/fstab` at or above the log folder is unmounted, and that the log folder lies on `/`. Without `logdir_mount`, a warning prints the line to add to the config, `logdir_mount=<mount point>`; with it, a warning about a deeper volume prints the line to change it to. Under your home folder that line shows `~`, which you write out as the full path. A log folder that exists on the disk beneath an unmounted volume is named, with its number of entries |
+| `folder` | That the folder exists, is a real folder and not a symlink, is yours, that its group and other users have no access (`mode & 077` is 0), and that you can write in it, on a volume that is not mounted read-only. A missing folder that the first recording creates, such as an engagement folder, is `ok` when you can write where it goes |
 | `permissions` | That the file system keeps Unix permissions. FAT, exFAT, NTFS, the shared folders of a virtual machine (VMware, VirtualBox, 9p, virtiofs), WSL's Windows drives and SMB do not: there, 0700 and 0600 mean nothing |
-| `encryption` | That every layer under the file system leads through a LUKS or other dm-crypt layer before it reaches a disk, as with the Kali installer's encrypted LVM; or that the file system encrypts itself, as `ecryptfs` and `gocryptfs` do. `tmpfs`, NFS, SMB and `sshfs` are warnings. `overlay`, `zfs` and other types are `unknown` |
+| `encryption` | That every layer under the file system leads through a LUKS or other dm-crypt layer before it reaches a disk, as with the Kali installer's encrypted LVM, on every device of a btrfs file system, which is `unknown` when doctor cannot see them all; or that the file system encrypts itself, as `ecryptfs` and `gocryptfs` do. `tmpfs`, NFS, SMB and `sshfs` are warnings. `overlay`, `zfs` and other types are `unknown` |
 | `config` | Only when the config has an error: doctor names it, and checks the default log folder |
 
-An engagement folder that lies on another mount than the log folder gets the volume,
+The mount that counts is the one the kernel reaches on the way to the folder, not one that a later
+mount hides. An engagement folder that lies on another mount than the log folder gets the volume,
 permissions and encryption checks too. An exported `TLOGGER_LOGDIR`, `TLOGGER_LOGDIR_MOUNT` or
 `TLOGGER_ENGAGEMENT` gets a note on stderr: in that terminal it wins over the config, and doctor
 checked the config's value.
@@ -759,7 +760,8 @@ output through a filter that passes only what draws the screen: text, cursor mov
 inserting and deleting, scroll regions, colours and attributes, the alternate screen and the DEC
 line graphics. It drops the rest: OSC, DCS, SOS, PM and APC strings (up to their end, however
 long, as a terminal shows none of their text), requests and reports, window operations, the
-mouse, focus, bracketed-paste and keypad modes, resets, every C1 control, and `CSI 3 J`, which
+mouse, focus, bracketed-paste and keypad modes, resets, every C1 control, and every `CSI J` with
+another parameter than 0, 1 and 2, such as `CSI 3 J`, which
 would erase the scrollback of the terminal you replay in. It passes `CSI S` and
 `CSI T` (scroll) with one number or none only: with five parameters, `CSI T` is xterm's
 highlight mouse tracking, which makes a terminal wait for a mouse report. When the replay ends,

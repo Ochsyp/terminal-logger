@@ -11,8 +11,7 @@ set -euo pipefail
 
 name=terminal-logger
 manifest=$name-release.json
-# The entries of the release folder, beside the files of bin/tlogger's RELEASE_FILES.
-allowed=(bin lib libexec docs VERSION README.md CHANGELOG.md SECURITY.md LICENSE "$manifest")
+# The documents and the manifest, beside the files of bin/tlogger's RELEASE_FILES.
 documents=(docs/guide.md README.md CHANGELOG.md SECURITY.md LICENSE "$manifest")
 
 usage() {
@@ -56,27 +55,39 @@ if [[ ${#top[@]} -ne 1 || ${top[0]} != "$name-$version" ]]; then
 fi
 tree=$tmp/$name-$version
 
-# Every entry of the folder must be allowed: tests, CI files and tooling stay out.
-for entry in "$tree"/*; do
-    entry=${entry##*/}
-    if [[ " ${allowed[*]} " != *" $entry "* ]]; then
-        fail "the archive holds $entry, which no release holds"
-    fi
-done
-# docs/ holds the guide and nothing else.
-for entry in "$tree"/docs/*; do
-    [[ ${entry##*/} == guide.md ]] ||
-        fail "the archive holds docs/${entry##*/}, which no release holds"
-done
 shopt -u dotglob
 
 # The files that install copies, as bin/tlogger lists them, and the documents.
 mapfile -t files < <(bash -c '. "$1" && printf "%s\n" "${RELEASE_FILES[@]}"' _ "$tree/bin/tlogger" \
     2> /dev/null) || files=()
 (( ${#files[@]} > 0 )) || fail "cannot read RELEASE_FILES from bin/tlogger"
+declare -A allowed=() folders=()
 for file in "${files[@]}" "${documents[@]}"; do
-    [[ -f $tree/$file ]] || fail "the archive lacks $file"
+    allowed[$file]=1
+    folder=$file
+    while [[ $folder == */* ]]; do
+        folder=${folder%/*}
+        folders[$folder]=1
+    done
+    if [[ -L $tree/$file || ( -e $tree/$file && ! -f $tree/$file ) ]]; then
+        fail "$file is not a regular file"
+    elif [[ ! -f $tree/$file ]]; then
+        fail "the archive lacks $file"
+    fi
 done
+# Every entry, at any depth, must be one of these files or a folder that holds one: tests, CI files
+# and tooling stay out.
+while IFS= read -r -d '' entry; do
+    entry=${entry#"$tree/"}
+    if [[ -d $tree/$entry && ! -L $tree/$entry ]]; then
+        [[ -n ${folders[$entry]-} ]] && continue
+        # Its files name it; an empty folder has none.
+        [[ -z $(find "$tree/$entry" -mindepth 1 ! -type d -print -quit) ]] || continue
+    elif [[ -n ${allowed[$entry]-} ]]; then
+        continue
+    fi
+    fail "the archive holds $entry, which no release holds"
+done < <(find "$tree" -mindepth 1 -print0)
 [[ -x $tree/bin/tlogger ]] || fail "bin/tlogger is not executable"
 
 if [[ -f $tree/VERSION && $(< "$tree/VERSION") != "$version" ]]; then

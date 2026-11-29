@@ -411,6 +411,7 @@ class Tokenizer:
 # plain: digits, ';' and ':', with no private marker and no intermediate byte.
 _CSI_FINALS = frozenset("@ABCDEFGHJKLMPSTXdfmrsu`")
 _PLAIN_PARAMS = re.compile("[0-9;:]*")
+_ED_PARAMS = re.compile("0*[012]?(?:[;:]0*[012]?)*")
 
 # The modes that the filter lets CSI h and CSI l set and reset: ANSI and DEC private ones.
 _MODE_PARAMS = re.compile("(\\?)?([0-9;]*)")
@@ -438,8 +439,9 @@ def _filter_csi(params, inter, final, c1):
     """Return the control sequence as the filter passes it, or "" when the filter drops it.
 
     CSI h and CSI l keep only the allowed modes among their parameters, written as plain
-    decimal numbers. ED 3 (CSI 3 J) is dropped: it erases the saved lines, the scrollback of
-    the terminal that replays, which lies beyond the replayed screen. CSI S and CSI T pass
+    decimal numbers. CSI J passes only with the parameters 0, 1 and 2: ED 3 erases the saved
+    lines, the scrollback of the terminal that replays, which lies beyond the replayed screen,
+    and a terminal may run every parameter, or take a large one for another. CSI S and CSI T pass
     with one plain number or none. A sequence that U+009B introduced is dropped, as every C1
     control is.
     """
@@ -448,7 +450,7 @@ def _filter_csi(params, inter, final, c1):
     if final in _CSI_FINALS:
         if not _PLAIN_PARAMS.fullmatch(params):
             return ""
-        if final == "J" and params.split(";", 1)[0].split(":", 1)[0].lstrip("0") == "3":
+        if final == "J" and not _ED_PARAMS.fullmatch(params):
             return ""
         # SU and SD take one parameter; CSI with five and the final T is xterm's highlight
         # mouse tracking, which makes the terminal wait for a mouse report.
