@@ -24,7 +24,8 @@ Each version is the GitHub release `vX.Y.Z`.
 - In auto mode, a terminal whose recording ended but could not be sealed stays open and is not
   recorded, so that the reason can be read. It used to close.
 - README, the other documents and the comments are written plainer, and what was wrong in them is
-  corrected. No code or message changes with that. CONTRIBUTING.md leaves what each test file does to the comment at its top.
+  corrected. No code or message changes with that. CONTRIBUTING.md leaves what each test file does
+  to the comment at its top.
 - Repeated or unused code in `bin/tlogger`, `rcblock.awk` and `tlogger_view.py` is gone, with no
   change in what they do.
 - `VERSION` is `1.0.1-dev` after the release of 1.0.0, so an install from a checkout of `main`
