@@ -155,6 +155,12 @@ pty_expect page-line-001
 pty_type $'\x03'
 pty_type G
 pty_expect page-line-200
+pty_type q
+pty_end $SHOW_FRAME
+# bash notes the Ctrl+C once less has ended, as it does for a transcript that is kept.
+(( PTY_STATUS == 130 )) || pty_fail "show returned $PTY_STATUS after Ctrl+C and q"
+show_begin
+pty_expect page-line-001
 show_quit
 pty_run "TLOGGER_PYTHON=$HOME/bin/failing-python bash \"\$TLOGGER\" show $ID"
 (( PTY_STATUS == 5 )) || pty_fail "show returned $PTY_STATUS for a render that failed"

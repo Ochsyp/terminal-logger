@@ -522,6 +522,22 @@ render_outs() {
     assert_lines x "| $c60" "/ ${c60:0:38}"
     render_outs 'x\r\n'"$b60"'\e[A' WINCH:24:40 '\e[2;1HX'
     assert_lines x "$b60" "X${b60:0:39}"
+    # A spinner and a counter at the edge leave the middle as it was, with an EL or without.
+    render_outs 'x\r\n| '"$c60 TAIL" WINCH:24:40 '\r/' '\e[37G 50%' '\r\nnext'
+    assert_lines x "| $c60 TAIL" "/ ${c60:0:34} 50%" next
+    render_outs 'x\r\n| '"$c60 TAIL" WINCH:24:40 '\r/' '\e[36G\e[K 50%' '\r\nnext'
+    assert_lines x "| $c60 TAIL" "/ ${c60:0:33} 50%" next
+    # An EL where the resize put the cursor erases nothing of the line.
+    render_outs 'x\r\n'"$c60$c60" '\r\n'"$b60" WINCH:24:40 '\e[m\e[K tail\r\nnext'
+    assert_lines x "$c60$c60" "$b60" "${b60:0:39} tail" next
+}
+
+@test "a wrapped line whose end a shorter terminal drops is joined with nothing drawn there later" {
+    need pyte
+    local a80
+    printf -v a80 'a%.0s' {1..80}
+    render_outs "x"'\r\n'"${a80}bbb"'\e[A' WINCH:2:80 WINCH:24:80 '\e[3;1Hnext'
+    assert_lines x "$a80" next
 }
 
 @test "rows that RI, SD and IL move, or that lie outside the region, keep what a resize cut" {
