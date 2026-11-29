@@ -1565,8 +1565,10 @@ def load_screen_class():
                 elif self.cursor.x >= self.columns - 1:
                     # Where the clipping put the cursor: this erases nothing of the text.
                     self._changed(y)
-                else:
+                elif self._cut[y][0]:
                     self._cut[y][1] = None
+                else:
+                    del self._cut[y]
 
         def _full_reset(self):
             """RIS: write out the main screen, as a clear does, then reset everything."""
