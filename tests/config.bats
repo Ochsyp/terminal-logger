@@ -440,6 +440,26 @@ bash_config_error() {
     [ "${stderr_lines[4]}" = 'tlogger: warning: ~/.config/tlogger/config line 11 is not a key=value line; ignored' ]
 }
 
+@test "the warning of a line that refuses a recording says so, and does not call it ignored" {
+    local tilde='~' conf why='no recording starts until it is fixed' line
+    conf="$tilde/.config/tlogger/config"
+    for line in 'logdir_mount = /srv/work' ' logdir=/srv/work' 'ENGAGEMENT=acme'; do
+        printf '%s\n' "$line" > "$CONFIG"
+        load_config
+        [ "$stderr" = "tlogger: warning: $conf line 1 is not a key=value line; $why" ]
+    done
+    # The second fault of two says it as well.
+    printf '%s\n' 'logdir = /a' 'logdir_mount = /b' 'mode = auto' > "$CONFIG"
+    load_config
+    [ "${stderr_lines[1]}" = "tlogger: warning: $conf line 2 is not a key=value line; $why" ]
+    [ "${stderr_lines[2]}" = "tlogger: warning: $conf line 3 is not a key=value line; ignored" ]
+    # A repeated key refuses with another value only.
+    printf '%s\n' 'logdir=/srv/a' 'logdir=/srv/b' 'logdir=/srv/a/' > "$CONFIG"
+    load_config
+    [ "${stderr_lines[0]}" = "tlogger: warning: $conf line 2 repeats the key logdir; $why" ]
+    [ "${stderr_lines[1]}" = "tlogger: warning: $conf line 3 repeats the key logdir; ignored" ]
+}
+
 @test "a config that is a symlink, a folder or unreadable is not read" {
     need symlinks
     need modes

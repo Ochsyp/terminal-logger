@@ -43,6 +43,9 @@
 #   3. logdir_mount, when the config sets it, exit 1: its volume must be in mountinfo, and the
 #      log folder must lie on it:
 #        tlogger: the volume <mount> of the log folder is not mounted
+#        tlogger: the volume <mount> of the log folder is hidden by another mount
+#        tlogger: cannot tell whether the volume <mount> of the log folder is hidden by another
+#        mount
 #        tlogger: the log folder <log folder> does not lie on the volume <mount> that
 #        logdir_mount names
 #   4. the folder, exit 1: ENGAGEMENT must be an engagement folder of the log folder, and the log
@@ -344,12 +347,17 @@ write_config() {
     chmod 600 "$HOME/.config/tlogger/config"
 }
 
-# Add a line to the fake mountinfo for an ext4 file system mounted at MOUNT, as Linux writes it.
+# Add a line to the fake mountinfo for an ext4 file system mounted at MOUNT, as Linux writes it:
+# with the id 20 for the first row and one more for each row after it, below the mount with the id
+# PARENT, by default the first row, which is for /.
 mount_row() {
-    local n
+    local n parent=${2-20}
     n=$(( $(wc -l < "$PROC/self/mountinfo") + 20 ))
-    printf '%s 1 254:%s / %s rw,relatime shared:%s - ext4 /dev/mapper/vg0-%s rw\n' "$n" "$n" \
-        "$1" "$n" "$n" >> "$PROC/self/mountinfo"
+    if [[ $1 == / ]]; then
+        parent=1
+    fi
+    printf '%s %s 254:%s / %s rw,relatime shared:%s - ext4 /dev/mapper/vg0-%s rw\n' "$n" "$parent" \
+        "$n" "$1" "$n" "$n" >> "$PROC/self/mountinfo"
 }
 
 # Create the engagement folder NAME of the log folder with mode 0700, the ended sessions IDS in
@@ -977,6 +985,40 @@ assert_kept() {
     # Mounted, the guard lets archive go on.
     mount_row "$HOME/.local/state"
     write_config "logdir_mount=$HOME/.local/state"$'\n'
+    run_tlogger archive acme
+    the_archive acme
+    assert_archived 1 session "$SHOWN/acme"
+}
+
+@test "archive and prune refuse a volume of logdir_mount that a later mount hides" {
+    need modes
+    need python3
+    local before want
+    sealed_engagement acme "$A"
+    before=$(tree_of "$LOGS")
+    write_config "logdir_mount=$HOME/.local/state"$'\n'
+    mount_row /
+    mount_row "$HOME/.local/state"
+    mount_row "$HOME/.local"
+    want='tlogger: the volume ~/.local/state of the log folder is hidden by another mount'
+    run_tlogger archive acme
+    assert_refused 1 "$want"
+    run_tlogger prune acme --archive "$HOME/none.tar.gz"
+    assert_refused 1 "$want"
+    [ "$(tree_of "$LOGS")" = "$before" ]
+    [ ! -e "$ARCHIVES" ]
+    # A mount whose parent is no row, beside the root.
+    : > "$PROC/self/mountinfo"
+    mount_row /
+    mount_row "$HOME/.local/state" 99
+    run_tlogger archive acme
+    assert_refused 1 "tlogger: cannot tell whether the volume ~/.local/state of the log folder is\
+ hidden by another mount"
+    # Mounted on the mount that hid it.
+    : > "$PROC/self/mountinfo"
+    mount_row /
+    mount_row "$HOME/.local"
+    mount_row "$HOME/.local/state" 21
     run_tlogger archive acme
     the_archive acme
     assert_archived 1 session "$SHOWN/acme"

@@ -107,6 +107,38 @@ list_releases() {
     find "$DATA/releases" -mindepth 1 -maxdepth 1 -printf '%f\n' | LC_ALL=C sort | paste -s -d ' ' -
 }
 
+# Put a stand-in for mv first on PATH, through STAND_INS. It runs the bash code HOOK with SRC and
+# DST set to its last two arguments and REAL to the real mv, then, unless HOOK exits, the real mv.
+# It refuses --exchange, as an mv before coreutils 9.5 does.
+stand_in_mv() {
+    STAND_INS="$BATS_TEST_TMPDIR/stand-ins"
+    mkdir -p "$STAND_INS"
+    # shellcheck disable=SC2016 # The stand-in expands it.
+    printf '%s\n' '#!/usr/bin/env bash' "REAL='$(command -v mv)'" \
+        'SRC=${*: -2:1} DST=${*: -1}' '[[ $1 != --exchange ]] || exit 1' "$1" 'exec "$REAL" "$@"' \
+        > "$STAND_INS/mv"
+    chmod 755 "$STAND_INS/mv"
+}
+
+# Run install --mode manual --yes from the source tree DIR with the stand-ins first on PATH.
+install_standing_in() {
+    require_test_home || return 1
+    run --separate-stderr env PATH="$STAND_INS:$PATH" bash "$1/bin/tlogger" install --mode manual \
+        --yes < /dev/null
+}
+
+# Install release 0.0.1 from the source tree SRC, then change SRC, so that the next install from it
+# replaces that release.
+changed_release() {
+    SRC="$BATS_TEST_TMPDIR/src"
+    printf 'alias ll=ls\n' > "$RC"
+    make_source_tree "$SRC" 0.0.1
+    install_from "$SRC"
+    [ "$status" -eq 0 ]
+    OLD_PLUGIN=$(sha_of "$DATA/releases/0.0.1/lib/tlogger.zsh")
+    printf '# changed\n' >> "$SRC/lib/tlogger.zsh"
+}
+
 @test "install puts the block on lines 1-4 and installs the code, config and state" {
     need symlinks
     local f
@@ -558,6 +590,16 @@ list_releases() {
     [ "$(sha_of "$RC")" = "$before" ]
     refute_tlogger_folders
     refute_temp_left
+}
+
+@test "a line that names a variable script, or prints the word, does not refuse install" {
+    need symlinks
+    # shellcheck disable=SC2016 # zsh would expand it, not bash.
+    printf '%s\n' 'for script in ~/.zsh/*.zsh(N); do source $script; done' \
+        'greet() { local script; echo "the script is here"; }' > "$RC"
+    run_tlogger install --mode manual --yes
+    [ "$status" -eq 0 ]
+    assert_block_on_top "$RC"
 }
 
 @test "malformed markers refuse install and uninstall and name the line" {
@@ -1021,9 +1063,9 @@ list_releases() {
     [ "$(list_releases)" = "0.0.2 0.0.3" ]
 }
 
-@test "install says that open terminals keep the release before it, only when it switches" {
+@test "install says that open terminals keep the release they loaded, only when it switches" {
     need symlinks
-    local v
+    local v want
     printf 'alias ll=ls\n' > "$RC"
     for v in 0.0.1 0.0.2; do
         make_source_tree "$BATS_TEST_TMPDIR/src-$v" "$v"
@@ -1033,7 +1075,8 @@ list_releases() {
     [[ $output != *'terminals already open'* ]]
     install_from "$BATS_TEST_TMPDIR/src-0.0.2"
     [ "$status" -eq 0 ]
-    grep -qxF '  open:      terminals already open keep tlogger 0.0.1 until you close them' <<< "$output"
+    want='  open:      terminals already open keep the release they loaded, 0.0.1 or an older one,'
+    grep -qxF "$want until you close them" <<< "$output"
     install_from "$BATS_TEST_TMPDIR/src-0.0.2"
     [ "$status" -eq 0 ]
     [[ $output != *'terminals already open'* ]]
@@ -1073,6 +1116,176 @@ list_releases() {
     cmp "$BATS_TEST_TMPDIR/src/lib/tlogger.zsh" "$DATA/releases/0.0.1/lib/tlogger.zsh"
     (cd "$DATA/releases/0.0.1" && sha256sum --quiet --check MANIFEST)
     [ "$(list_releases)" = 0.0.1 ]
+}
+
+@test "without mv --exchange, install replaces a release by two renames" {
+    need symlinks
+    changed_release
+    stand_in_mv ''
+    install_standing_in "$SRC"
+    [ "$status" -eq 0 ]
+    cmp "$SRC/lib/tlogger.zsh" "$DATA/releases/0.0.1/lib/tlogger.zsh"
+    (cd "$DATA/releases/0.0.1" && sha256sum --quiet --check MANIFEST)
+    [ "$(list_releases)" = 0.0.1 ]
+    refute_temp_left
+}
+
+@test "a rename that fails while install replaces a release leaves the old one in place" {
+    need symlinks
+    local which
+    changed_release
+    for which in '*/releases/0.0.1' '*/.build.*'; do
+        # The first rename moves the old release aside, the second the new one into its place.
+        stand_in_mv "case \$SRC in $which) exit 1 ;; esac"
+        install_standing_in "$SRC"
+        [ "$status" -eq 1 ]
+        [[ $stderr == *'tlogger: cannot move the '*'~/.local/share/tlogger/releases/0.0.1'* ]]
+        refute_home_shown
+        [ "$(sha_of "$DATA/releases/0.0.1/lib/tlogger.zsh")" = "$OLD_PLUGIN" ]
+        (cd "$DATA/releases/0.0.1" && sha256sum --quiet --check MANIFEST)
+        [ "$(readlink "$DATA/current")" = releases/0.0.1 ]
+        [ "$(list_releases)" = 0.0.1 ]
+        refute_temp_left
+    done
+}
+
+@test "a signal while install replaces a release leaves one whole release and no temp folder" {
+    need symlinks
+    local which sig
+    for which in '*/releases/0.0.1' '*/.build.*'; do
+        for sig in TERM HUP; do
+            rm -rf -- "$DATA" "$BATS_TEST_TMPDIR/src"
+            changed_release
+            # bash runs its trap once mv, which has done its work by then, ends.
+            stand_in_mv "case \$SRC in $which)
+    \"\$REAL\" \"\$@\" && kill -$sig \$PPID; exit ;; esac"
+            install_standing_in "$SRC"
+            case $sig in
+                TERM) [ "$status" -eq 143 ] ;;
+                HUP) [ "$status" -eq 129 ] ;;
+            esac
+            (cd "$DATA/releases/0.0.1" && sha256sum --quiet --check MANIFEST)
+            [ "$(list_releases)" = 0.0.1 ]
+            refute_temp_left
+        done
+    done
+}
+
+@test "an rc that does not hold what install wrote is named with its backup" {
+    need symlinks
+    local backup want
+    printf 'alias ll=ls\n' > "$RC"
+    stand_in_mv "case \$DST in */.zshrc) \"\$REAL\" \"\$@\" && echo x >> \"\$DST\"; exit ;; esac"
+    install_standing_in "$REPO_ROOT"
+    [ "$status" -eq 1 ]
+    backup=$(find "$STATE/rc-backups" -type f)
+    [ "$(cat "$backup")" = 'alias ll=ls' ]
+    want="tlogger: ~/.zshrc does not hold what tlogger wrote; restore it from ~/${backup#"$HOME"/}"
+    [[ $stderr == *"$want" ]]
+    refute_temp_left
+}
+
+@test "a hard-linked rc that cannot be written whole is named with its backup" {
+    need symlinks
+    need hardlinks
+    local backup
+    printf 'alias ll=ls\n' > "$RC"
+    ln "$RC" "$HOME/zshrc-link"
+    STAND_INS="$BATS_TEST_TMPDIR/stand-ins"
+    mkdir -p "$STAND_INS"
+    # As on a disk that fills up: cat writes ten bytes of the new rc, and fails.
+    # shellcheck disable=SC2016 # The stand-in expands it.
+    printf '%s\n' '#!/usr/bin/env bash' \
+        'if [[ ${!#} == */new-rc ]]; then head -c 10 -- "${!#}"; exit 1; fi' \
+        "exec '$(command -v cat)' \"\$@\"" > "$STAND_INS/cat"
+    chmod 755 "$STAND_INS/cat"
+    install_standing_in "$REPO_ROOT"
+    [ "$status" -eq 1 ]
+    backup=$(find "$STATE/rc-backups" -type f)
+    [ "$(cat "$backup")" = 'alias ll=ls' ]
+    [[ $stderr == *"tlogger: cannot write ~/.zshrc; the backup is ~/${backup#"$HOME"/}" ]]
+    refute_temp_left
+}
+
+@test "a zsh that gives no answer, also one that ignores TERM, is named and nothing is written" {
+    need symlinks
+    local real before how want
+    printf 'alias ll=ls\n' > "$RC"
+    before=$(sha_of "$RC")
+    STAND_INS="$BATS_TEST_TMPDIR/stand-ins"
+    mkdir -p "$STAND_INS"
+    # The limits of 10 and 2 seconds, shortened to 1.
+    real=$(command -v timeout)
+    printf '%s\n' '#!/usr/bin/env bash' 'shift 3' "exec '$real' -k 1 1 \"\$@\"" \
+        > "$STAND_INS/timeout"
+    want='tlogger: zsh did not answer within 10 seconds; check the zsh start-up files, such as'
+    for how in '' "trap '' TERM"; do
+        printf '%s\n' '#!/usr/bin/env bash' "$how" 'sleep 20' > "$STAND_INS/zsh"
+        chmod 755 "$STAND_INS/timeout" "$STAND_INS/zsh"
+        install_standing_in "$REPO_ROOT"
+        [ "$status" -eq 1 ]
+        [ "$stderr" = "$want .zshenv" ]
+        [ "$(sha_of "$RC")" = "$before" ]
+        refute_tlogger_folders
+    done
+}
+
+@test "uninstall leaves a release whose MANIFEST holds a line it cannot read" {
+    need symlinks
+    local line zeros want="left ~/.local/share/tlogger/releases/0.0.0 in place: its MANIFEST holds"
+    zeros=$(printf '0%.0s' {1..64})
+    printf 'alias ll=ls\n' > "$RC"
+    printf 'keep\n' > "$HOME/victim"
+    run_tlogger install --mode manual --yes
+    [ "$status" -eq 0 ]
+    for line in 'no sum' "$zeros  ../../../../../victim" ''; do
+        mkdir -p "$DATA/releases/0.0.0"
+        printf 'x\n' > "$DATA/releases/0.0.0/file"
+        printf '%s  file\n%s\n' "$zeros" "$line" > "$DATA/releases/0.0.0/MANIFEST"
+        run_tlogger uninstall --yes
+        [[ $stderr == *"$want a line tlogger cannot read"* ]]
+        [ -f "$DATA/releases/0.0.0/file" ]
+        [ "$(cat "$HOME/victim")" = keep ]
+    done
+}
+
+@test "install takes the write permission of group and others from the folders of the code" {
+    need symlinks
+    need modes
+    local open
+    printf 'alias ll=ls\n' > "$RC"
+    make_source_tree "$BATS_TEST_TMPDIR/src-0.0.1" 0.0.1
+    install_from "$BATS_TEST_TMPDIR/src-0.0.1"
+    [ "$status" -eq 0 ]
+    for open in "$BATS_TEST_TMPDIR/src-0.0.1" "$DATA/releases/0.0.1" "$REPO_ROOT"; do
+        chmod -R go+w "$DATA"
+        install_from "$open"
+        [ "$status" -eq 0 ]
+        # A symlink has no mode of its own.
+        [ -z "$(find "$DATA" ! -type l -perm /022)" ]
+        (cd "$DATA/current" && sha256sum --quiet --check MANIFEST)
+    done
+}
+
+@test "a home that is a symlink is shown as ~ in the paths that come from the source tree too" {
+    need symlinks
+    local src
+    mv "$HOME" "$BATS_TEST_TMPDIR/real-home"
+    ln -s real-home "$HOME"
+    src="$HOME/src"
+    make_source_tree "$src" 0.0.1
+    rm "$src/lib/config.zsh"
+    install_from "$src"
+    [ "$status" -eq 1 ]
+    [ "$stderr" = "tlogger: the source tree ~/src lacks lib/config.zsh" ]
+    printf 'no version\n' > "$src/VERSION"
+    install_from "$src"
+    [ "$stderr" = 'tlogger: cannot read a version from ~/src/VERSION' ]
+    # A folder whose name only begins as the home does is no part of it.
+    make_source_tree "$BATS_TEST_TMPDIR/real-home2/src" 0.0.1
+    rm "$BATS_TEST_TMPDIR/real-home2/src/lib/config.zsh"
+    install_from "$BATS_TEST_TMPDIR/real-home2/src"
+    [[ $stderr == *'/real-home2/src lacks lib/config.zsh' && $stderr != *'~'* ]]
 }
 
 @test "install run from the installed release keeps that release" {

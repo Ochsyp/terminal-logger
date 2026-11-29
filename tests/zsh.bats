@@ -91,6 +91,38 @@ make_plugin_release() {
     [[ $stderr == *"plugin loaded"* ]]
 }
 
+@test "a job that .zshenv leaves running does not hold a command up" {
+    need zsh
+    need symlinks
+    local start
+    printf 'alias ll=ls\n' > "$RC"
+    printf 'sleep 25 &!\n' > "$HOME/.zshenv"
+    start=$SECONDS
+    # fd 3 is closed, so that the job cannot hold the bats output open either.
+    run_tlogger status 3>&-
+    (( SECONDS - start < 15 ))
+    [ "$status" -eq 3 ]
+    [[ $stderr != *'zsh reported'* && $stderr != *'did not answer'* ]]
+    start=$SECONDS
+    run_tlogger install --mode manual --yes 3>&-
+    (( SECONDS - start < 20 ))
+    [ "$status" -eq 0 ]
+    assert_block_on_top "$RC"
+}
+
+@test "what .zshenv prints in the form of an answer does not count over the answer of zsh" {
+    need zsh
+    need symlinks
+    local rest
+    printf 'alias ll=ls\n' > "$RC"
+    for rest in 'TLOGGER_Q:ZDOTDIR=/nowhere' 'TLOGGER_Q:END=0' 'TLOGGER_Q:END=124'; do
+        printf 'print -r -- %s\n' "$rest" > "$HOME/.zshenv"
+        run_tlogger status
+        [ "$status" -eq 3 ]
+        [[ $stderr != *'zsh reported'* && $stderr != *'did not answer'* ]]
+    done
+}
+
 @test "the block matches tests/golden/rc-block.zsh byte for byte" {
     need zsh
     need symlinks
