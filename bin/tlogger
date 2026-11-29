@@ -4290,6 +4290,21 @@ is_seal_file() {
     return 1
 }
 
+# Succeed when the session folder DIR shows a seal that was made before: a SHA256SUMS of any type,
+# or a log of mode 0400, which seal leaves and a recording does not.
+seal_trace() {
+    local dir=$1 f
+    if [[ -e $dir/SHA256SUMS || -L $dir/SHA256SUMS ]]; then
+        return 0
+    fi
+    for f in "${SEAL_FILES[@]}"; do
+        if [[ -f $dir/$f && ! -L $dir/$f && $(stat -c %a -- "$dir/$f" 2> /dev/null) == 400 ]]; then
+            return 0
+        fi
+    done
+    return 1
+}
+
 # Succeed when the session folder DIR may be sealed as it is: a real folder of this user's whose
 # entries are only SEAL_FILES, each a readable regular file of this user's, not a symlink, with
 # output.raw and timing among them, and what SEAL_EXTRAS_RE allows. Else set WHY and fail.
@@ -4459,27 +4474,11 @@ seal_run() {
         return 0
     fi
     seal_check "$dir" || return 1
-    if [[ -L $manifest || ( -e $manifest && ! -f $manifest ) ]]; then
-        WHY="$(shown "$manifest") is a symlink or not a regular file"
+    # Beside a MANIFEST that cannot be read, a trace of a seal may be the only proof of a first one.
+    if manifest_bad "$manifest" && seal_trace "$dir"; then
+        WHY="cannot read $(shown "$manifest"), so seal cannot tell whether session $id was sealed"
+        WHY+=" before"
         return 1
-    fi
-    for f in "${SEAL_FILES[@]}"; do
-        if [[ -f $dir/$f ]]; then
-            files+=("$f")
-            paths+=("$dir/$f")
-        fi
-    done
-    # Beside a MANIFEST that cannot be read, a SHA256SUMS or a log of mode 0400, which seal leaves,
-    # may be the only proof of a first seal.
-    if manifest_bad "$manifest"; then
-        for f in "$dir/SHA256SUMS" "${paths[@]}"; do
-            if [[ $f == */SHA256SUMS && ( -e $f || -L $f ) ]] ||
-                [[ $f != */SHA256SUMS && $(stat -c %a -- "$f" 2> /dev/null) == 400 ]]; then
-                WHY="cannot read $(shown "$manifest"), so seal cannot tell whether session $id was"
-                WHY+=" sealed before"
-                return 1
-            fi
-        done
     fi
     # A line in the MANIFEST shows that the session was sealed before. Its recorder file is one of
     # the sealed files, so the sums below decide, and not what that file says now.
@@ -4499,6 +4498,16 @@ seal_run() {
                 ;;
         esac
     fi
+    if [[ -L $manifest || ( -e $manifest && ! -f $manifest ) ]]; then
+        WHY="$(shown "$manifest") is a symlink or not a regular file"
+        return 1
+    fi
+    for f in "${SEAL_FILES[@]}"; do
+        if [[ -f $dir/$f ]]; then
+            files+=("$f")
+            paths+=("$dir/$f")
+        fi
+    done
     tmp=$(mktemp "$dir/SHA256SUMS.part.XXXXXX" 2> /dev/null) || {
         WHY="cannot write in $(shown "$dir")"
         return 1

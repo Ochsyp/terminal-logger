@@ -499,6 +499,17 @@ STAND_IN
     [ ! -e "$LOGS/$id/SEAL" ]
 }
 
+@test "seal --all still names a live session beside a MANIFEST that is a symlink, and exits 0" {
+    local id=20261112T100000Z-a1B2c3
+    need symlinks
+    make_session "$id"
+    fake_process "$REC_PID" "$REC_START"
+    ln -s elsewhere "$LOGS/MANIFEST"
+    run_tlogger seal --all
+    [ "$status" -eq 0 ]
+    [ "$stderr" = "tlogger: session $id is still being recorded; not sealed" ]
+}
+
 @test "seal refuses a session that may have been sealed beside a MANIFEST that cannot be read" {
     local a=20261112T100000Z-aaaaaa b=20261112T110000Z-bbbbbb want keep before
     make_session "$a"
@@ -519,10 +530,20 @@ STAND_IN
         assert_refused 1 "$want before"
         [ "$(modes_of "$LOGS/$a"; cat "$LOGS/$a"/*)" = "$before" ]
     done
-    # A missing recorder file does not hide it.
+    # A missing recorder file, or one rewritten to name a live process, does not hide it.
     rm -f -- "$LOGS/$a/recorder"
     run_tlogger seal --all
     assert_refused 1 "$want before"
+    printf '4343 2000 %s 34818\n' "$BOOT" > "$LOGS/$a/recorder"
+    fake_process 4343 2000
+    run_tlogger seal --all
+    assert_refused 1 "$want before"
+    # Nor does a SHA256SUMS that is a dangling symlink, once no log has mode 0400.
+    chmod 600 "$LOGS/$a"/*
+    ln -s nowhere "$LOGS/$a/SHA256SUMS"
+    run_tlogger seal --all
+    assert_refused 1 "$want before"
+    [ -L "$LOGS/$a/SHA256SUMS" ]
     # A session without a trace of a seal is sealed, and its line waits for the MANIFEST.
     make_session "$b"
     run_tlogger seal "$b"
