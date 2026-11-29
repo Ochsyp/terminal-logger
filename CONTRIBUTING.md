@@ -125,134 +125,62 @@ bats tests/
   Windows Store puts there, which only exits 9009, does not count. Where zsh is missing,
   `tests/stub-bin/zsh` answers the questions `bin/tlogger` asks zsh; the stub refuses to run under
   `TLOGGER_CI=1`. On Git for Windows, `MSYS=winsymlinks:sys bats tests/` lets the symlink tests run.
-- `tests/config.bats` runs `lib/config.zsh` in `zsh -f`, checks every key, `prompt`,
-  `prompt_time`, `stamp`, `stamp_vpn`, `vpn_ifaces` and `history_timestamps` included, and
-  checks that it reads the same mode and logdir as the `read_config` of `bin/tlogger`.
-  `tests/guard.bats` checks how the plugin sees its terminal over a fake process tree:
-  `tests/helpers/fakeproc.zsh` writes made-up `stat` and `cmdline` files and a boot id into the
-  folder that `TLOGGER_PROC` names. `TLOGGER_PROC`,
-  default `/proc`, exists for the tests only, as do the config key `recorder` and
-  `TLOGGER_RECORDER`, which name the `script` binary.
-- `tests/autostart.bats` checks the autostart guard, `_tlogger_autostart_why`, in a real zsh
-  without a terminal: each reason it gives, in the order of its contract, the presets and config
-  keys it reads, and that it prints nothing. It runs the guard from a script file with
-  `zsh -f -i FILE`, since `zsh -c` sets `ZSH_EXECUTION_STRING`, which is itself a reason.
-- `tests/mode.bats` checks `tlogger mode` and the smoke test of the recorder in `tlogger mode` and
-  `install`. `tests/stub-bin/tlogger-test-recorder` stands in for `script` there: it takes the
-  options tlogger gives `script`, creates the empty logs and exits 0, or, with
-  `TLOGGER_TEST_RECORDER_STATUS` set to 1-255, exits with that status and writes nothing.
-  Wherever `install` or `tlogger mode` must pass the smoke test, `installer.bats` and `mode.bats`
-  name the stub, in `TLOGGER_RECORDER` or in the config key `recorder`, so that those tests run
-  without `script`. One `mode.bats` test runs the real `script`, and `tests/e2e-auto.bats`
-  installs with it.
-- `tests/e2e-manual.bats` records for real, without tmux. It installs tlogger from the work tree
-  into the test's HOME and drives an interactive zsh in a pseudo-terminal through zsh's own
-  `zsh/zpty` module, with the functions in `tests/helpers/pty.zsh`. The driver types lines, waits
-  for output at most 20 seconds a time and runs under `timeout`, and it frames each command with
-  marker commands that give its output and exit status. Every e2e file runs its drivers through
-  `drive` in `tests/helpers.bash`; a file sets `DRIVE_PRELUDE` to a zsh file of its own driver
-  helpers, as `tests/e2e-view-tty.bats` does with `tests/helpers/view-tty.zsh`, and a lint test
-  keeps it that way. A wait that gives up, or that sees the
-  shell in the terminal end first, fails the test with the end of the terminal output, control
-  characters shown as `^X`; the whole transcript is the file `screen` in the test's temp folder,
-  which `bats --no-tempdir-cleanup` keeps. The rc is `tests/fixtures/e2e-zshrc`, which turns the
-  line editor off, and in one test the rc built from `/etc/skel/.zshrc`. These tests need Linux,
-  zsh with the `zsh/zpty` and `zsh/zselect` modules, util-linux `script`, symlinks, POSIX modes
-  and a non-root user.
-- `tests/journal.bats` checks the command journal, the UTC stamps, the VPN list and the prompt
-  segment in a real zsh without a terminal. `zsh -c` runs no hook by itself, so most tests call
-  `_tlogger_preexec` and `_tlogger_precmd` themselves; the test of `$?` after a `precmd()` that
-  ends with another status runs `zsh -f +o promptsp -i -s` on a file of commands instead, where
-  zsh runs the hooks before each prompt. The fake `/proc` of `fakeproc.zsh` sets the state, and a
-  test that forces REC by hand, with `_tlogger_state` and `TLOGGER_SESSION`, says so.
-  `fake_sysfs` in `tests/helpers.bash` builds a fake `/sys/class/net` for `TLOGGER_SYSFS`, and
-  `tests/stub-bin/tlogger-test-ip` stands in for `ip -o addr show` through `TLOGGER_IP`, with
-  addresses the plugin must refuse among its lines; it counts its runs in the file that
-  `TLOGGER_TEST_IP_LOG` names. `TLOGGER_SYSFS` (default `/sys`) and `TLOGGER_IP` exist for the
-  tests only. One test calls the `configure_prompt` of `/etc/skel/.zshrc` in both of its Ctrl+P
-  states. Its helper `run_hooks` runs zsh under `timeout`, so that a hook that hangs, as on a
-  FIFO in place of the journal, fails its test instead of holding up the suite.
-- `tests/e2e-prompt.bats` drives recorded and unrecorded terminals as `tests/e2e-manual.bats`
-  does and checks the S and E lines in `commands.tsv`, the hidden stamp in `output.raw`, the
-  green banner, the journal of a nested zsh, the REC, NOREC and EXT segments, `prompt=off`,
-  `stamp=on` and `stamp=off`, `NO_COLOR`, and the segment after Ctrl+P twice under the rc built
-  from `/etc/skel/.zshrc`, with the line editor on. It matches only whole notices, the segment and
-  the line end after it, with or without their colour codes, so that the redraws of the line
-  editor do not matter. CI has no iproute2, and its container may have tunnel devices of its own,
-  so each test names a fake sysfs.
-- `tests/stamp-terminals.bats` runs tmux and GNU screen on a script that prints a hidden stamp
-  between two letters, and checks that neither shows any of it, on the screen, in a title or in
-  tmux's status line. QTerminal, xterm and VTE terminals need a display, so check them by hand
-  before a change to the stamp's form: in each, `printf 'A\033]7711;tlogger-stamp
-  2026-11-26T13:20:52Z tun0 192.0.2.10\033\\B\n'` must show `AB` and leave the title as it was.
-- `tests/e2e-auto.bats` does the same for auto mode, on `tests/fixtures/e2e-auto-zshrc`, which
-  sets `E2E_RC_DONE` after the tlogger block, so that a test can tell which shell loaded the rest
-  of the rc. In auto mode `script` passes on what was typed before it started, so a line typed
-  into a new terminal runs in the recorded shell; `pty_auto_shell` therefore types nothing until
-  the banner and the REC line have come, and finds the shell that zpty started, the parent of
-  `script`, through `/proc`. `pty_wait_gone` waits until a closed terminal's shell has ended, and
-  `pty_close` ends a terminal so that the next one can start.
-- `tests/seal.bats` checks `seal`, `verify` and `list` on synthetic sessions over the fake
-  `/proc` that `TLOGGER_PROC` names, so that a session counts as still recorded only when a test
-  says so. It also checks the lines of `verify --all`, `<id>  <verdict>  <folder>`, against the
-  two fields of `verify SESSION`, with a log folder whose path holds a space, and the walk of
-  `verify --all` over each `MANIFEST`: `pruned`, `moved` and `missing`, with sessions removed by
-  hand and `PRUNED` lines written in prune's form, so that it does not depend on prune; the
-  refusal of a folder named `MANIFEST` or `PRUNED` that holds sessions; and the lock of a session
-  folder that seal shares with discard, held from the test, with `TLOGGER_LOCK_WAIT`, for the
-  tests only, in place of its wait of 10 seconds.
-  `tests/folder-modes.bats` checks the folder check of the session commands.
-- `tests/doctor.bats` runs `tlogger doctor` over three trees that the tests fake: the
-  `self/mountinfo` of `TLOGGER_PROC`, the block devices under `TLOGGER_SYSFS`, and
-  `TLOGGER_FSTAB`, the file doctor reads instead of `/etc/fstab`, which exists for the tests
-  only. `tests/engagement.bats` checks `tlogger engagement` and the engagement row of
-  `tlogger status`.
-- `tests/retention.bats` checks `archive`, `archive --verify` and `prune` on synthetic sessions,
-  with a fake mountinfo for `logdir_mount`. `tests/helpers/tartool.py`, run as `python3 -I`,
-  lists the members of the archives that tlogger writes and builds archives that tlogger did not
-  write, whole or tampered. The same tampered sessions go to `verify` and to `archive --verify`,
-  which must give the same verdicts. For prune, stand-ins first on PATH log every `rm` and
-  `unlink` that `bin/tlogger` runs, fail every `rm`, and fail `unlink` on one named file, as on
-  an immutable one, so that a prune cut short can be tested without root; one test answers
-  prune's question in a pseudo-terminal.
-- `tests/discard.bats` checks `discard`: its refusals, its question, the line in `PRUNED` before the
-  first removal and a removal cut short. Stand-ins first on PATH log every `rm`, `unlink`, `rmdir`
-  and `sync` that `bin/tlogger` runs, fail every `rm`, fail `unlink` on one named file, and fail
-  `sync` when a test says so. `TLOGGER_NOW`, for tests only, gives the time in seconds that its
-  10-minute rule takes for now.
-- `tests/view.bats` runs `libexec/tlogger_view.py` as `bin/tlogger` does, `python3 -I` on the
-  file, on synthetic sessions that each test builds with the `session_` functions of
-  `tests/helpers.bash` and `printf '%b'`: progress lines, an autosuggestion redraw, an erased
-  paste, `ESC ( B`, OSC 0, 2, 7 and 8, the alternate screen, `clear` and `reset`, resizes, long
-  lines, UTF-8 split across O entries, a long run of combining marks, malformed timing lines and
-  an `output.raw` shorter than its timing, requests such as `ESC [ c`, a sequence with thousands
-  of private markers, CHT and CBT, the size clamp, the header, `transcript.txt` with its mode,
-  `.part` and rename, the refusals, the evidence left byte for byte, more than 4 MiB of short
-  lines under a `ulimit -v` bound that a thousand lines kept as strings fit in and all of them do
-  not, and SIGINT, SIGQUIT and SIGTERM. Every transcript must hold no control character. It also
-  checks `probe`, `replay-timing` and the usage errors; a test runs the file with pyte blocked
-  from importing. Render tests need a POSIX `python3` with `pyte`, so they skip on Git for
-  Windows.
-- `tests/filter.bats` checks the replay filter as a pipe without a terminal: each class of the
-  allow-list below, passed or dropped, the size cap, sequences split across reads, and the
-  restore sequence, byte for byte, at the end of the input and on SIGINT, SIGQUIT and SIGTERM.
-- `tests/view-commands.bats` checks `tlogger render`, `show` and `replay` in `bin/tlogger`: which
-  session a `SESSION` names, the refusals, the usage errors and the messages for a missing
-  `python3`, `pyte`, `scriptreplay` or `libexec/tlogger_view.py`. `TLOGGER_PYTHON` and
-  `TLOGGER_SCRIPTREPLAY`, exported and not empty, name the `python3` and the `scriptreplay` that
-  `bin/tlogger` runs in place of `/usr/bin/python3` and `/usr/bin/scriptreplay`; they exist for
-  the tests only. The tests name stand-ins there: a `scriptreplay` that records its arguments
-  and prints a fixed replay, and `python3` stand-ins that fail as the Windows Store stub does or
-  lack `pyte`. One test replays through the real `scriptreplay`, and one checks that a second
-  SIGTERM cannot cut cleanup short.
-- `tests/e2e-render.bats` records a session as `tests/e2e-manual.bats` does, with `clear` and an
-  OSC title, a cursor position request and mouse reporting in it, then renders, shows and
-  replays it with `/usr/bin/python3` and the real `scriptreplay`, and checks that neither the
-  transcript nor the replay keeps those sequences.
-- `tests/e2e-view-tty.bats` runs `show` and `replay` in a real pseudo-terminal on made-up
-  sessions: the pager and its secure mode, the replay keys, Ctrl+C, Ctrl+Z with `fg` and `bg`, and
-  the terminal settings they leave. It needs `less`, which only the test container installs; the
-  tool itself does not require it.
+- The comment at the top of each `.bats` file says what it tests and how, and for most of them the
+  texts that they pin. What follows concerns more than one file, or a check by hand.
+- These variables exist for the tests only: `TLOGGER_PROC` (default `/proc`), `TLOGGER_SYSFS`
+  (default `/sys`), `TLOGGER_FSTAB` (default `/etc/fstab`) and `TLOGGER_IP` name what tlogger reads
+  or runs in their place; `TLOGGER_RECORDER`, and the config key `recorder`, name the `script`
+  binary; `TLOGGER_PYTHON` and `TLOGGER_SCRIPTREPLAY`, exported and not empty, name the `python3`
+  and the `scriptreplay` in place of those in `/usr/bin`; `TLOGGER_NOW` gives the time in seconds
+  that the 10-minute rule of discard takes for now, and `TLOGGER_LOCK_WAIT` the seconds of its wait
+  for the lock of a session folder, which seal shares, in place of 10.
+- `tests/helpers/fakeproc.zsh` writes made-up `stat` and `cmdline` files and a boot id into the
+  folder that `TLOGGER_PROC` names, and `fake_sysfs` in `tests/helpers.bash` builds a fake
+  `/sys/class/net` for `TLOGGER_SYSFS`. `tests/stub-bin/tlogger-test-ip` stands in for
+  `ip -o addr show`, with addresses that the plugin must refuse among its lines; it counts its runs
+  in the file that `TLOGGER_TEST_IP_LOG` names. CI has no iproute2, and its container may have
+  tunnel devices of its own, so each test of the VPN list names a fake sysfs.
+- `tests/stub-bin/tlogger-test-recorder` stands in for `script`: it takes the options tlogger gives
+  `script`, creates the empty logs and exits 0, or, with `TLOGGER_TEST_RECORDER_STATUS` set to
+  1-255, exits with that status and writes nothing. Wherever `install` or `tlogger mode` must pass
+  the smoke test, `installer.bats` and `mode.bats` name the stub, so that those tests run without
+  `script`. One `mode.bats` test runs the real `script`, and `tests/e2e-auto.bats` installs with it.
+- `tests/helpers/tartool.py`, run as `python3 -I`, lists the members of the archives that tlogger
+  writes and builds archives that tlogger did not write, whole or tampered. The same tampered
+  sessions go to `verify` and to `archive --verify`, which must give the same verdicts.
+- The e2e files record or view for real, without tmux. They install tlogger from the work tree into
+  the test's HOME and drive an interactive zsh in a pseudo-terminal through zsh's own `zsh/zpty`
+  module, with the functions in `tests/helpers/pty.zsh`. The driver types lines, waits for output at
+  most 20 seconds a time and runs under `timeout`, and it frames each command with marker commands
+  that give its output and exit status. Every e2e file runs its drivers through `drive` in
+  `tests/helpers.bash`; a file sets `DRIVE_PRELUDE` to a zsh file of its own driver helpers, as
+  `tests/e2e-view-tty.bats` does with `tests/helpers/view-tty.zsh`, and a lint test keeps it that
+  way. A wait that gives up, or that sees the shell in the terminal end first, fails the test with
+  the end of the terminal output, control characters shown as `^X`; the whole transcript is the file
+  `screen` in the test's temp folder, which `bats --no-tempdir-cleanup` keeps. The rc is
+  `tests/fixtures/e2e-zshrc`, which turns the line editor off, or the rc built from
+  `/etc/skel/.zshrc`. `tests/e2e-prompt.bats` matches only whole notices, the segment and the line
+  end after it, with or without their colour codes, so that the redraws of the line editor do not
+  matter. `tests/e2e-view-tty.bats` needs `less`, which only the test container installs; the tool
+  itself does not require it.
+- `tests/e2e-auto.bats` runs on `tests/fixtures/e2e-auto-zshrc`, which sets `E2E_RC_DONE` after the
+  tlogger block, so that a test can tell which shell loaded the rest of the rc. In auto mode
+  `script` passes on what was typed before it started, so a line typed into a new terminal runs in
+  the recorded shell; `pty_auto_shell` therefore types nothing until the banner and the REC line
+  have come, and finds the shell that zpty started, the parent of `script`, through `/proc`.
+  `pty_wait_gone` waits until a closed terminal's shell has ended, and `pty_close` ends a terminal
+  so that the next one can start.
+- `tests/journal.bats` runs zsh without a terminal. `zsh -c` runs no hook by itself, so most tests
+  call `_tlogger_preexec` and `_tlogger_precmd` themselves; the test of `$?` after a `precmd()` that
+  ends with another status runs `zsh -f +o promptsp -i -s` on a file of commands instead. Its helper
+  `run_hooks` runs zsh under `timeout`, so that a hook that hangs, as on a FIFO in place of the
+  journal, fails its test instead of holding up the suite.
+- `tests/stamp-terminals.bats` runs tmux and GNU screen. QTerminal, xterm and VTE terminals need a
+  display, so check them by hand before a change to the stamp's form: in each,
+  `printf 'A\033]7711;tlogger-stamp 2026-11-26T13:20:52Z tun0 192.0.2.10\033\\B\n'` must show `AB`
+  and leave the title as it was.
+- In `tests/view.bats`, every transcript must hold no control character. Its render tests need a
+  POSIX `python3` with `pyte`, so they skip on Git for Windows.
 - git stores `bin/tlogger`, the stubs in `tests/stub-bin` and every `.bats` file as executable
   files, and the sourced files as plain ones, `libexec/tlogger_view.py` among them; a lint test
   checks the modes in the index, and the standard checks those of the hooks and of `ci/`. Where

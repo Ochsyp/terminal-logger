@@ -122,15 +122,14 @@ class Sink:
     descriptor that another process has made non-blocking is waited on with select.
     """
 
-    def __init__(self, fd, limit=65536):
+    def __init__(self, fd):
         self.fd = fd
-        self.limit = limit
         self.buf = bytearray()
 
     def write(self, data):
-        """Add DATA; write out what has collected once it reaches the limit."""
+        """Add DATA; write out what has collected once it reaches 64 KiB."""
         self.buf += data
-        if len(self.buf) >= self.limit:
+        if len(self.buf) >= 65536:
             self.flush()
 
     def flush(self):
@@ -396,11 +395,6 @@ class Tokenizer:
                 if again:
                     i -= 1
         return out
-
-    def finish(self):
-        """Drop a sequence or string that the input left unfinished."""
-        self.state = _GROUND
-        self.keep = None
 
 
 # ---------------------------------------------------------------------------------------------
@@ -700,7 +694,6 @@ def cmd_filter(args):
             if text:
                 emit(text.encode("utf-8"))
         text = filter_tokens(tokenizer.feed(decoder.decode(b"", True)))
-        tokenizer.finish()
         emit(text.encode("utf-8"))
     finally:
         # From here on, no signal raises Stop, not even one before _ignore_signals is done, so that
@@ -2017,7 +2010,6 @@ def _transcribe(screen_class, sink, timing_fd, output_fd, sid, version):
     if screen is None:
         screen = screen_class(columns, lines, emit)
     _dispatch(screen, tokenizer.feed(decoder.decode(b"", True)))
-    tokenizer.finish()
     screen.finish()
     timing.report()
     if timing.bad:

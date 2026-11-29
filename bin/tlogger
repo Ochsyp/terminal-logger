@@ -259,8 +259,8 @@ SEAL_EXTRAS_RE='^(transcript\.txt(\.part)?|(SHA256SUMS|SEAL)(\.part\.[A-Za-z0-9]
 # gone_verdict pruned, moved or missing. Set by cmd_verify for verify --all alone: VERIFY_FOLDER,
 # the folder of the line, shown with ~, which verify_session and gone_verdict add as a third
 # field while it is set. Set by manifest_sums: MANIFEST_SUMS, the sum of the last MANIFEST line
-# of each session id. Set by parse_session_args: ARG_SESSION, the SESSION argument, and ARG_ALL,
-# 1 for --all.
+# of each session id. Set by parse_session_args: ARG_SESSION, the SESSION argument, and ARG_ALL and
+# ARG_STDOUT, 1 for --all and --stdout.
 declare -gA MANIFEST_SUMS=()
 # Set by dir_entries: the entries of a folder, as full paths.
 DIR_ENTRIES=()
@@ -268,6 +268,7 @@ LIVE=
 MANIFEST_ADDED=0
 ARG_SESSION=
 ARG_ALL=0
+ARG_STDOUT=0
 SEAL_RESULT=
 SEAL_SUM=
 WHY=
@@ -901,25 +902,32 @@ scan_file() {
     fi
 }
 
-# Exit 1 when the last scan found malformed markers, naming each problem and its line number.
-# The rc stays as it is: only a person can tell which marker lines are meant.
-refuse_bad_markers() {
-    local item kind what
-    if (( ${#SCAN_ERRORS[@]} == 0 )); then
-        return 0
-    fi
-    msg "$(shown "${SCANNED:-$RC}") holds malformed tlogger markers:"
-    for item in "${SCAN_ERRORS[@]}"; do
+# Print a message for each marker problem in ITEMS, each 'KIND LINE', as the awk files give them;
+# ALTERED says what the kind altered means.
+print_marker_errors() {
+    local altered=$1 item kind what
+    shift
+    for item in "$@"; do
         kind=${item% *}
         case $kind in
             unpaired) what="a marker without its partner" ;;
             duplicate) what="a marker that appears more than once" ;;
             reversed) what="the end marker comes before the start marker" ;;
-            altered) what="a marker line with changed or extra text" ;;
+            altered) what=$altered ;;
             *) what="a marker problem" ;;
         esac
         msg "  line ${item##* }: $kind, $what"
     done
+}
+
+# Exit 1 when the last scan found malformed markers, naming each problem and its line number.
+# The rc stays as it is: only a person can tell which marker lines are meant.
+refuse_bad_markers() {
+    if (( ${#SCAN_ERRORS[@]} == 0 )); then
+        return 0
+    fi
+    msg "$(shown "${SCANNED:-$RC}") holds malformed tlogger markers:"
+    print_marker_errors "a marker line with changed or extra text" "${SCAN_ERRORS[@]}"
     die 1 "fix or remove those lines by hand, then run tlogger again; nothing changed"
 }
 
@@ -1081,7 +1089,7 @@ refuse_no_markers() {
 # fingerprint when one was given. Exits 3 when neither marker is there and 1 for any odd pairing
 # or another block than the fingerprint names. Messages give line numbers, never the marker text.
 find_legacy_block() {
-    local out line item kind what status=0 sum
+    local out line status=0 sum
     local -a errors=()
     out=$({ LEGACY_START=$OPT_LEGACY_START LEGACY_END=$OPT_LEGACY_END LC_ALL=C \
         awk -f "$SRC_ROOT/libexec/legacyblock.awk" < "$OLD_RC"; } 2> /dev/null) || status=$?
@@ -1096,17 +1104,7 @@ find_legacy_block() {
     done <<< "$out"
     if (( ${#errors[@]} )); then
         msg "the old block's marker lines in $(shown "$RC") do not pair:"
-        for item in "${errors[@]}"; do
-            kind=${item% *}
-            case $kind in
-                unpaired) what="a marker without its partner" ;;
-                duplicate) what="a marker that appears more than once" ;;
-                reversed) what="the end marker comes before the start marker" ;;
-                altered) what="a line that holds a marker with changed or extra text" ;;
-                *) what="a marker problem" ;;
-            esac
-            msg "  line ${item##* }: $kind, $what"
-        done
+        print_marker_errors "a line that holds a marker with changed or extra text" "${errors[@]}"
         die 1 "fix those lines or remove the block by hand, then run tlogger again; nothing changed"
     fi
     if (( status != 0 )) || [[ ! $LEGACY_FROM =~ ^[1-9][0-9]*$ || ! $LEGACY_TO =~ ^[1-9][0-9]*$ ]]; then
@@ -2072,6 +2070,14 @@ replace_config() {
     mv -T -f -- "$tmp" "$CONFIG_FILE" 2> /dev/null || die 1 "cannot write $(shown "$CONFIG_FILE")"
 }
 
+# Give the KEY of the config the value VALUE, as config_with writes it. Needs WORK. Through a file,
+# not a pipe, so that replace_config runs in this shell and cleanup knows its temp file.
+set_config() {
+    { config_with "$1" "$2" > "$WORK/config"; } 2> /dev/null ||
+        die 1 "cannot copy $(shown "$CONFIG_FILE") to the temp folder"
+    replace_config < "$WORK/config"
+}
+
 # Print the config with its first KEY= line set to KEY=VALUE, or with KEY=VALUE appended as a new
 # line when there is none, and every other byte as it is. The changed line keeps a CR before its
 # line end, and a last line without a newline stays without one, unless the new line follows it.
@@ -2139,11 +2145,7 @@ mode=$MODE
 logdir=$SESSIONS_DIR
 EOF
     elif [[ $MODE != "$CONFIG_MODE" ]]; then
-        # Through a file, not a pipe, so that replace_config runs in this shell and cleanup
-        # knows its temp file.
-        { config_with mode "$MODE" > "$WORK/config"; } 2> /dev/null ||
-            die 1 "cannot copy $(shown "$CONFIG_FILE") to the temp folder"
-        replace_config < "$WORK/config"
+        set_config mode "$MODE"
     fi
     chmod 600 -- "$CONFIG_FILE" 2> /dev/null || die 1 "cannot set mode 0600 on $(shown "$CONFIG_FILE")"
     read_config
@@ -2894,11 +2896,7 @@ cmd_mode() {
         require_working_recorder "keep manual mode, or fix script"
     fi
     make_work
-    # Through a file, not a pipe, so that replace_config runs in this shell and cleanup knows its
-    # temp file.
-    { config_with mode "$want" > "$WORK/config"; } 2> /dev/null ||
-        die 1 "cannot copy $(shown "$CONFIG_FILE") to the temp folder"
-    replace_config < "$WORK/config"
+    set_config mode "$want"
     if [[ $want == auto ]]; then
         msg "mode is now auto; new terminals record themselves"
     else
@@ -2967,11 +2965,7 @@ cmd_engagement() {
         return 0
     fi
     make_work
-    # Through a file, not a pipe, so that replace_config runs in this shell and cleanup knows its
-    # temp file.
-    { config_with engagement "$want" > "$WORK/config"; } 2> /dev/null ||
-        die 1 "cannot copy $(shown "$CONFIG_FILE") to the temp folder"
-    replace_config < "$WORK/config"
+    set_config engagement "$want"
     if [[ -n $want ]]; then
         msg "engagement is now $want; new sessions go into $(shown "${logdir%/}/$want")"
     else
@@ -4451,32 +4445,15 @@ replay_through_filter() {
 # nothing. Exits 0 when done, 1 for a bad session, a missing python3 or pyte or a failed render,
 # 2 for a usage error and 3 when there is no session.
 cmd_render() {
-    local to='' session=''
-    local -i count=0
-    while (( $# )); do
-        case $1 in
-            --stdout) to=stdout ;;
-            -h | --help) usage; exit 0 ;;
-            --)
-                shift
-                count+=$#
-                if (( $# )); then
-                    session=$1
-                fi
-                break
-                ;;
-            -?*) usage_error "unknown option for render: $1" ;;
-            *) session=$1; count+=1 ;;
-        esac
-        shift
-    done
-    (( count <= 1 )) || usage_error "render takes one session at most"
+    parse_session_args render --stdout "$@"
     refuse_foreign_root
     read_version
-    resolve_session "$session"
+    resolve_session "$ARG_SESSION"
     require_python render pyte
-    run_render "$to"
-    if [[ $to != stdout ]]; then
+    if (( ARG_STDOUT )); then
+        run_render stdout
+    else
+        run_render
         msg "transcript $(shown "$SESSION_DIR/transcript.txt")"
     fi
 }
@@ -4513,27 +4490,9 @@ show_unkept() {
 # rendered transcript goes straight to less or stdout and is not kept; nothing is written, since the
 # temp folder may lie on a disk that is not encrypted. Exits as render does, or with less's status.
 cmd_show() {
-    local session=''
-    local -i count=0
-    while (( $# )); do
-        case $1 in
-            -h | --help) usage; exit 0 ;;
-            --)
-                shift
-                count+=$#
-                if (( $# )); then
-                    session=$1
-                fi
-                break
-                ;;
-            -?*) usage_error "unknown option for show: $1" ;;
-            *) session=$1; count+=1 ;;
-        esac
-        shift
-    done
-    (( count <= 1 )) || usage_error "show takes one session at most"
+    parse_session_args show - "$@"
     refuse_foreign_root
-    resolve_session "$session"
+    resolve_session "$ARG_SESSION"
     if ! transcript_fresh; then
         read_version
         require_python show pyte
@@ -4824,7 +4783,6 @@ seal_session() {
 seal_run() {
     local dir=$1 id=${1##*/} parent=${1%/*} f tmp sum stamp manifest line
     local -a files=() paths=()
-    SEAL_RESULT=refused SEAL_SUM='' WHY='' LIVE=''
     manifest=$parent/MANIFEST
     if [[ -e $dir/SEAL || -L $dir/SEAL ]]; then
         SEAL_RESULT=already
@@ -4860,7 +4818,7 @@ seal_run() {
             WHY+=" no MANIFEST line; tlogger verify $id names what changed"
             return 1
         fi
-        manifest_add "$manifest" "$id" "$sum" 1 || return 1
+        manifest_add "$manifest" "$id" "$sum" || return 1
         if (( MANIFEST_ADDED )); then
             SEAL_RESULT=completed SEAL_SUM=$sum
         fi
@@ -4986,7 +4944,7 @@ seal_run() {
         SEAL_RESULT=sealed SEAL_SUM=$sum
         return 0
     fi
-    manifest_add "$manifest" "$id" "$sum" 1 || return 1
+    manifest_add "$manifest" "$id" "$sum" || return 1
     # A line added meanwhile, by a seal of the same session without the lock, must have this sum.
     if (( ! MANIFEST_ADDED )); then
         line=$(manifest_line "$manifest" "$id") || {
@@ -5038,13 +4996,13 @@ manifest_line() {
 }
 
 # Append '<SUM>  <ID>/SHA256SUMS' to the file MANIFEST under flock, creating it with mode 0600,
-# and flush it to the disk. With ONLY_MISSING 1, append nothing when a line for ID is there
+# and flush it to the disk. Append nothing when a line for ID is there
 # already, which it checks under the same lock, so that two seals at once add it once. A file
 # that does not end with a newline, as after a write that a full disk cut short, gets one
 # first. Sets MANIFEST_ADDED to 1 when it appended, else 0; sets WHY and fails when it cannot
 # read or write the file.
 manifest_add() {
-    local manifest=$1 id=$2 sum=$3 only_missing=${4:-0} rc=0 line
+    local manifest=$1 id=$2 sum=$3 rc=0 line
     MANIFEST_ADDED=0
     if [[ -L $manifest || ( -e $manifest && ! -f $manifest ) ]]; then
         WHY="session $id is sealed, but $(shown "$manifest") is a symlink or not a regular file;"
@@ -5061,7 +5019,7 @@ manifest_add() {
             exit 3
         fi
         line=$(manifest_line "$manifest" "$id") || exit 3
-        if (( only_missing )) && [[ -n $line ]]; then
+        if [[ -n $line ]]; then
             exit 10
         fi
         if [[ -s $manifest && -n $(tail -c 1 "$manifest") ]]; then
@@ -5269,16 +5227,24 @@ list_duration() {
         }' "$timing"
 }
 
-# Read the arguments of seal and verify, CMD: one SESSION, --all, or nothing. Sets ARG_SESSION
-# and ARG_ALL; exits 2 on a usage error and 0 after -h.
+# Read the arguments of the command CMD, which takes one SESSION, or nothing, and the option OPT:
+# --all, which takes no SESSION beside it, --stdout, or none when OPT is -. Sets ARG_SESSION, and
+# ARG_ALL or ARG_STDOUT to 1 for its option; exits 2 on a usage error and 0 after -h.
 parse_session_args() {
-    local cmd=$1
+    local cmd=$1 opt=$2
     local -i count=0
-    shift
-    ARG_SESSION='' ARG_ALL=0
+    shift 2
+    ARG_SESSION='' ARG_ALL=0 ARG_STDOUT=0
     while (( $# )); do
         case $1 in
-            --all) ARG_ALL=1 ;;
+            --all | --stdout)
+                [[ $1 == "$opt" ]] || usage_error "unknown option for $cmd: $1"
+                if [[ $1 == --all ]]; then
+                    ARG_ALL=1
+                else
+                    ARG_STDOUT=1
+                fi
+                ;;
             -h | --help) usage; exit 0 ;;
             --)
                 shift
@@ -5318,7 +5284,7 @@ seal_notice() {
 # not be sealed, 3 without sessions.
 cmd_seal() {
     local dir status=0
-    parse_session_args seal "$@"
+    parse_session_args seal --all "$@"
     refuse_foreign_root
     read_version
     if (( ! ARG_ALL )); then
@@ -5451,7 +5417,7 @@ cmd_verify() {
     local -a rows=() folders=()
     # The shown form of each folder, made once per folder rather than once per line.
     local -A shown_of=()
-    parse_session_args verify "$@"
+    parse_session_args verify --all "$@"
     refuse_foreign_root
     if (( ARG_ALL )); then
         resolve_logdir
@@ -5642,6 +5608,25 @@ check_closed_dir() {
     if (( (8#$mode & 8#022) != 0 )); then
         die 1 "$what $(shown "$dir") is writable by its group or by others;" \
             "chmod go-w $(shown "$dir") fixes it"
+    fi
+}
+
+# Exit 2 unless the command CMD, archive or prune, got --none, NONE being 1, or COUNT 1 ENGAGEMENT
+# with a valid name, and not both.
+check_engagement_args() {
+    local cmd=$1 engagement=$4
+    local -i none=$2 count=$3
+    if (( none && count )); then
+        usage_error "$cmd takes an engagement or --none, not both"
+    fi
+    if (( count > 1 )); then
+        usage_error "$cmd takes one engagement at most"
+    fi
+    if (( ! none && ! count )); then
+        usage_error "$cmd needs an engagement or --none"
+    fi
+    if (( count )) && ! engagement_name_ok "$engagement"; then
+        refuse_engagement_name "$engagement"
     fi
 }
 
@@ -5883,18 +5868,7 @@ cmd_archive() {
         archive_verify "$file"
         return 0
     fi
-    if (( none && count )); then
-        usage_error "archive takes an engagement or --none, not both"
-    fi
-    if (( count > 1 )); then
-        usage_error "archive takes one engagement at most"
-    fi
-    if (( ! none && ! count )); then
-        usage_error "archive needs an engagement or --none"
-    fi
-    if (( count )) && ! engagement_name_ok "$engagement"; then
-        refuse_engagement_name "$engagement"
-    fi
+    check_engagement_args archive "$none" "$count" "$engagement"
     refuse_foreign_root
     if (( days_set )); then
         set_cutoff "$days"
@@ -6404,18 +6378,7 @@ cmd_prune() {
         esac
         shift
     done
-    if (( none && count )); then
-        usage_error "prune takes an engagement or --none, not both"
-    fi
-    if (( count > 1 )); then
-        usage_error "prune takes one engagement at most"
-    fi
-    if (( ! none && ! count )); then
-        usage_error "prune needs an engagement or --none"
-    fi
-    if (( count )) && ! engagement_name_ok "$engagement"; then
-        refuse_engagement_name "$engagement"
-    fi
+    check_engagement_args prune "$none" "$count" "$engagement"
     if (( ! file_set )); then
         usage_error "prune needs --archive FILE"
     fi
@@ -6993,9 +6956,7 @@ main() {
     set -euo pipefail
     umask 077
     trap cleanup EXIT
-    trap 'exit 129' HUP
-    trap 'exit 130' INT
-    trap 'exit 143' TERM
+    set_signal_traps
     if [[ -n ${HOME-} ]]; then
         HOME_REAL=$(readlink -f -- "$HOME" 2> /dev/null) || HOME_REAL=
     fi
