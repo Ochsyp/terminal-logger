@@ -105,7 +105,7 @@ function without_names(text,    start, stop, name, word, quoted) {
 }
 
 # Return 1 when TEXT runs script, /bin/script or /usr/bin/script as a command, else 0. The word must
-# start the line or follow whitespace, ;, |, &, (, {, a backquote or $(, and end at whitespace or
+# start the line or follow whitespace, ;, |, &, (, { or a backquote, and end at whitespace or
 # the line end; see without_names for the words that are none. A comment line never counts, nor does
 # the part of a line from a # that starts a word, after whitespace, ;, | or &, as zsh reads it.
 function runs_script(text) {
@@ -121,8 +121,6 @@ function runs_script(text) {
         return 1
     if (text ~ /[ \t;|&({`](\/(usr\/)?bin\/)?script$/ ||
         text ~ /[ \t;|&({`](\/(usr\/)?bin\/)?script[ \t]/)
-        return 1
-    if (text ~ /[$][(](\/(usr\/)?bin\/)?script$/ || text ~ /[$][(](\/(usr\/)?bin\/)?script[ \t]/)
         return 1
     return 0
 }

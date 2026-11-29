@@ -20,6 +20,9 @@ Each version is the GitHub release `vX.Y.Z`.
   recorded, so that the reason can be read. It used to close.
 - With `logdir_mount` set, a log folder with `.` or `..` in its path, or one that a symlink leads
   off the volume, is refused.
+- Repeated or unused code in `bin/tlogger`, `rcblock.awk` and `tlogger_view.py` is gone, with no
+  change in what they do, and CONTRIBUTING.md leaves what each test file does to the comment at
+  its top.
 - `VERSION` is `1.0.1-dev` after the release of 1.0.0, so an install from a checkout of `main`
   names a development version again.
 
