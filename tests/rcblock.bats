@@ -166,6 +166,92 @@ scan() {
         'exec /usr/bin/script -q'
         'x=$(/usr/bin/script -q)'
         'true; script -q # a comment after it'
+        'exec /bin/script -q /tmp/x.log'
+        'x=$(/bin/script -q)'
+        'local log=$(script -q)'
+        'echo "started $(script -q)"'
+        'echo "started `script -q`"'
+        'echo started && script -q'
+        'echo started; exec script -q'
+        'print -r x | script -q'
+        '[[ -t 0 ]] && script -q'
+        '[[ -t 0 ]] script -q'
+        'for f (a b) script -q $f'
+        'for f in a b; do script -q $f; done'
+        'for f in a b; { script -q $f }'
+        'foo() script -q'
+        'function foo { script -q; }'
+        'plugins=(git zsh) script -q'
+        'case $x in a) script -q ;; esac'
+        'if [[ -t 0 ]]; then exec script -q; fi'
+        'while true; do noglob script -q; done'
+        'FOO=bar script -q'
+        'sudo -u kali script -q'
+        'nohup env FOO=bar nice -n 5 script -q'
+        'command script -q'
+        'echo hi >&2; script -q'
+        'command -v script >/dev/null && script -q'
+        'eval "true; script -q"'
+        'bash -c "true;script -q"'
+        "echo it\\'s; script -q"
+        'echo "a \" b"; script -q'
+        "echo \$'it\\'s'; script -q"
+        "echo \$'\"'; script -q"
+        'cmd=(script -qf "$log"); exec "${cmd[@]}"'
+        'typeset -a cmd=(script -q -f $log)'
+        'cmd=(script out.raw) && exec $cmd'
+        "readonly cmd='exec script -q x'; eval \$cmd"
+        'local cmd="exec script -q -f $log"'
+        "cmd='exec script -q x'; eval \$cmd"
+        'MSG="my test session" script -qf x.log'
+        "PS1='rec [ %~ ] ' script -q"
+        'LOGDIR="$HOME/Pen test local" exec script -qf x'
+        'TITLE="work for client" script -q x'
+        'TITLE="work for script in hand" script -q x'
+        'LOG=~/Pen\ test script -q'
+        "PS1='it\"s test' script"
+        'source <(echo "exec script -q x")'
+        'echo "exec script -q x" | zsh'
+        "echo text' ; script -q"
+        "echo bye' EXIT; if true; then exec script -q x; fi"
+        "echo \"\${x:-\"don't\"}\"; script -q"
+        'echo "a"; echo "b" && script -q'
+        'local script; script -q'
+        'for script in a b; do script -q $script; done'
+        'which script && script -q'
+        'type script >/dev/null || true; exec script -q'
+        'plugins=(git script zsh); script -q'
+        'echo started `script -q`'
+        'printf "%s" "$(script -q)"'
+        'exec $(command -v script || echo /usr/bin/script) -qf ~/log'
+        'exec "$(which script || echo /usr/bin/script)" -qf ~/log'
+        'S=$(command -v script || true); [[ -n $S ]] && exec $S -qf ~/log'
+        'eval "$(echo exec script -qf log ;)"'
+        'command -v script >/dev/null && exec $_ -qf ~/log'
+        'for script in /usr/local/bin/script /usr/bin/script ; do exec $script -q x; done'
+        'typeset script ; script=$commands[script]; exec $script -q x'
+        'cmd=( exec script log ); $cmd'
+        'cmd=(exec script log); "${cmd[@]}"'
+        'cmd=(command script ); $cmd -qf ~/log'
+        'tmux new -c . script'
+        'env -C . script'
+        'tmux new -s print script -q log'
+        'print -z exec script -qf log'
+        '(echo script -q >/tmp/a); . /tmp/a'
+        'source <(echo exec script -qf log;)'
+        'eval "echo a; script -q"'
+        "printf -v cmd 'exec script -qf %s' x"
+        'print -v cmd "exec script -qf x"'
+        'cmd=(stdbuf script log); $cmd'
+        'plugins=(exec script log); $plugins'
+        'plugins=( noglob command script log ); "${plugins[@]}"'
+        "print -u2 -v cmd 'exec script -q x'"
+        "print -C2 -z exec script -q x"
+        "print -f '%s' -v cmd 'exec script -q x'"
+        'printf "-v" cmd "exec script -q x"'
+        'if command -v script >/dev/null; then'
+        'which script >/dev/null || return'
+        "echo 'a \\'; script -q"
     )
     local expected=none i
     for i in "${!lines[@]}"; do
@@ -190,10 +276,70 @@ scan() {
         'script=1'
         'echo $script'
         'script;'
+        'x=$(script)'
+        'script() {'
+        '/opt/bin/script -q'
+        '/usr/sbin/script -q'
+        # script as a name or a word, not as a command.
+        'for script in ~/.zsh/*.zsh; do source $script; done'
+        '    for script in a b'
+        'foreach script (a b)'
+        'select script in a b; do break; done'
+        'local script'
+        'local -a script files'
+        'typeset -g script'
+        'declare script x'
+        'export script'
+        'readonly script x'
+        'integer script x'
+        'unset script'
+        'function script {'
+        'echo "the script is here"'
+        'echo the script is here'
+        "print -r -- 'the script is here'"
+        'printf "%s\n" "run; script first"'
+        'if true; then echo "the script is here"; fi'
+        'true && { echo "the script is here"; }'
+        'echo "the $name script is here" "and there" again'
+        'source ${DIR}script x'
+        '[[ -f ${DIR}script ]] && source ${DIR}script'
+        'cp ${n}script /tmp'
+        '${ROOT}/bin/script x'
+        'echo hi >script'
+        'echo hi >script 2>&1'
+        'echo hi >/usr/bin/script'
+        'source script'
+        '. script'
+        '[[ $1 == script ]] && true'
+        'if [ "$1" = script ]; then true; fi'
+        'plugins=(git script zsh)'
+        'plugins=(sudo script git)'
+        'print "copy -p script now"'
+        'print -u2 "the script failed -v"'
+        'print -r -- "the script -p is done"'
+        "printf 'usage: foo -v script args'"
+        'if true; then print "run script -v for details"; fi'
+        'echo "please print the script -v now"'
+        'if (( $+commands[script] )); then true; fi'
     )
     scan "$(printf '%s\n' "${lines[@]}")"$'\n'
     [ "$status" -eq 0 ]
     [ "$output" = none ]
+}
+
+@test "a long list of words is scanned at once by every awk" {
+    local awk line words='git docker kubectl typescript terraform autosuggestions highlighting'
+    words+=' completions history substring search colored pages'
+    for line in "plugins=($words)" "plugins=($words" "plugins=($words zsh-x)" \
+        "plugins=($words script -q" "echo $words script" "echo $words script |" \
+        "local $words script" "local $words script -" \
+        "echo \"$words script" "printf '%s' \"$words\" '$words' script ("; do
+        printf '%s\n' "$line" > "$BATS_TEST_TMPDIR/rc"
+        for awk in "${AWKS[@]}"; do
+            run env LC_ALL=C timeout 20 "$awk" -f "$RCBLOCK" < "$BATS_TEST_TMPDIR/rc"
+            [ "$status" -eq 0 ]
+        done
+    done
 }
 
 @test "script in a comment is not foreign" {

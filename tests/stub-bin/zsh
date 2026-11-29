@@ -10,14 +10,14 @@ if [[ ${TLOGGER_CI:-} == 1 ]]; then
     exit 99
 fi
 
-# Print the answer line 'TLOGGER_Q:KEY=VALUE', with an empty VALUE when it holds a newline, as
-# the query in bin/tlogger prints it.
+# Print the answer line 'TLOGGER_Q:KEY=VALUE' on fd 37, with an empty VALUE when it holds a newline,
+# as the query in bin/tlogger prints it.
 answer() {
     local value=$2
     if [[ $value == *$'\n'* ]]; then
         value=
     fi
-    printf 'TLOGGER_Q:%s=%s\n' "$1" "$value"
+    printf 'TLOGGER_Q:%s=%s\n' "$1" "$value" >&37
 }
 
 syntax_only=0
@@ -59,7 +59,6 @@ if (( have_command )); then
         *TLOGGER_Q:*)
             # The path query, with the defaults zsh applies, read from the environment. As in zsh,
             # ZDOTDIR falls back to HOME only when it is unset.
-            printf '\n'
             answer ZDOTDIR "${ZDOTDIR-$HOME}"
             answer XDG_DATA_HOME "${XDG_DATA_HOME:-$HOME/.local/share}"
             answer XDG_CONFIG_HOME "${XDG_CONFIG_HOME:-$HOME/.config}"

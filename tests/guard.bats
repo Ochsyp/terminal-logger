@@ -81,16 +81,17 @@ fake_mountinfo() {
 # TYPE and the optional fields OPTIONAL (default shared:1; empty for none). MOUNT is encoded as
 # the kernel encodes it: \134 for a backslash, \040 for a space, \011 for a tab, \012 for a
 # newline.
+# The mount has the id ID (default 61), below the mount with the id PARENT (default 22, the root).
 mount_row() {
-    local mount=$1 type=$2 optional=${3-shared:1}
+    local mount=$1 type=$2 optional=${3-shared:1} id=${4-61} parent=${5-22}
     # The backslash goes first, so that the escapes the others add stay as they are. Quoted, the
     # patterns and replacements are literal text in every bash.
     mount=${mount//"\\"/"\\134"}
     mount=${mount//" "/"\\040"}
     mount=${mount//$'\t'/"\\011"}
     mount=${mount//$'\n'/"\\012"}
-    printf '61 22 0:52 / %s rw,relatime %s- %s none rw\n' "$mount" "${optional:+$optional }" \
-        "$type"
+    printf '%s %s 0:52 / %s rw,relatime %s- %s none rw\n' "$id" "$parent" "$mount" \
+        "${optional:+$optional }" "$type"
 }
 
 # The row of the root file system.
@@ -464,6 +465,58 @@ assert_handshake_refuses() {
     fake_mountinfo "$ROOT_ROW" "$(mount_row "$HOME/evidence" ext4)" \
         "$(mount_row "$HOME/evidence" autofs '')"
     assert_mount_ok "$HOME/evidence" "$HOME/evidence/tlogger" "$want"
+}
+
+@test "the volume guard refuses a volume that a later mount hides" {
+    local dir="$HOME/a/evidence" want='refused: the volume ~/a/evidence of the log folder is'
+    want+=' hidden by another mount'
+    # A mount on a folder above it, with and without a volume of its own at that path.
+    fake_mountinfo "$ROOT_ROW" "$(mount_row "$dir" ext4)" "$(mount_row "$HOME/a" tmpfs '' 62)"
+    assert_mount_ok "$dir" "$dir/tlogger" "$want"
+    fake_mountinfo "$ROOT_ROW" "$(mount_row "$dir" ext4)" "$(mount_row "$HOME" tmpfs '' 62)" \
+        "$(mount_row "$HOME/a" tmpfs '' 63 62)"
+    assert_mount_ok "$dir" "$dir/tlogger" "$want"
+    fake_mountinfo "$ROOT_ROW" "$(mount_row "$dir" ext4)" "$(mount_row "$HOME/a" tmpfs '' 62)" \
+        "$(mount_row "$dir" ext4 '' 63 62)"
+    assert_mount_ok "$dir" "$dir/tlogger" ok
+    # An automount point that hides it, and one that is hidden.
+    fake_mountinfo "$ROOT_ROW" "$(mount_row "$dir" ext4)" "$(mount_row "$HOME/a" tmpfs '' 62)" \
+        "$(mount_row "$dir" autofs '' 63 62)"
+    assert_mount_ok "$dir" "$dir/tlogger" 'refused: the volume ~/a/evidence of the log folder is'\
+' not mounted yet (automount); open it, then run tlogger start'
+    # The rows come in the order of the mounts, but the parent decides.
+    fake_mountinfo "$ROOT_ROW" "$(mount_row "$HOME/a" tmpfs '' 62)" \
+        "$(mount_row "$dir" ext4 '' 63 62)"
+    assert_mount_ok "$dir" "$dir/tlogger" ok
+    fake_mountinfo "$(mount_row "$dir" ext4 '' 63 62)" "$(mount_row "$HOME/a" tmpfs '' 62)" \
+        "$ROOT_ROW"
+    assert_mount_ok "$dir" "$dir/tlogger" ok
+    # Stacked at one point, the top one counts, whatever the order.
+    fake_mountinfo "$ROOT_ROW" "$(mount_row "$dir" ext4 '' 64 63)" \
+        "$(mount_row "$dir" autofs '' 63)"
+    assert_mount_ok "$dir" "$dir/tlogger" ok
+    # A name that only begins as the mount point above does hides nothing.
+    fake_mountinfo "$ROOT_ROW" "$(mount_row "$dir" ext4)" "$(mount_row "$HOME/a/evid" tmpfs '' 62)"
+    assert_mount_ok "$dir" "$dir/tlogger" ok
+}
+
+@test "the volume guard refuses when it cannot tell which mount a path leads to" {
+    local dir="$HOME/evidence"
+    local want='refused: cannot tell whether the volume ~/evidence of the log folder is hidden'
+    want+=' by another mount'
+    # Two root mounts, and a mount whose parent is no row beside the root.
+    fake_mountinfo "$ROOT_ROW" '23 1 8:3 / / rw - ext4 /dev/sda3 rw' "$(mount_row "$dir" ext4)"
+    assert_mount_ok "$dir" "$dir/tlogger" "$want"
+    fake_mountinfo "$ROOT_ROW" "$(mount_row "$dir" ext4 '' 61 99)"
+    assert_mount_ok "$dir" "$dir/tlogger" "$want"
+    # Without a root mount, as in a chroot, the mounts whose parent is no row count.
+    fake_mountinfo "$(mount_row "$dir" ext4 '' 61 99)"
+    assert_mount_ok "$dir" "$dir/tlogger" ok
+    # A root mount that is its own parent, and one stacked on it, which no process reaches.
+    fake_mountinfo '22 22 8:2 / / rw - ext4 /dev/sda2 rw' "$(mount_row / tmpfs '' 23)" \
+        "$(mount_row "$dir" ext4)"
+    assert_mount_ok "$dir" "$dir/tlogger" ok
+    assert_mount_ok / "$dir/tlogger" ok
 }
 
 @test "the volume guard decodes the escapes in the mount point of a mountinfo row" {

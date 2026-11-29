@@ -25,6 +25,18 @@ Each version is the GitHub release `vX.Y.Z`.
 
 ### Fixed
 
+- `tlogger install` no longer takes `script` as a variable name or a word, as in
+  `for script in …`, for another recorder, and finds one run as `/bin/script`. It takes the write
+  permission of group and others from the folders of the code, and a signal while it replaces a
+  release leaves no folder behind. Its `open:` line is true for terminals more than one release
+  back.
+- A job that `.zshenv` leaves running no longer holds up nearly every `tlogger` command.
+- A recording, `archive`, `prune` and `discard` refuse a volume of `logdir_mount` that a later mount
+  hides. They used to look only for its row in the list of mounts.
+- `tlogger doctor` says when the volume of `logdir_mount` is hidden, and no longer that the first
+  recording creates a folder on it.
+- The warning of a config line that refuses a recording says so, where it called the line ignored. A
+  home folder reached through a symlink is shown as `~` in the messages outside the plugin.
 - `tlogger prune --delete` looks at the archive again before anything goes: it flushes it to its
   disk and compares its sum, and it stops before a session when the archive changed or is gone. It
   used to trust the check it made before the question. It also refuses an archive in memory, as on

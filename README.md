@@ -141,7 +141,12 @@ missing final newline included. A missing rc is created from `/etc/skel/.zshrc`,
 that file. tlogger does not edit an rc that is a symlink, not a regular file, another user's file
 or not writable: it prints the block to add by hand at the top, and exits 1. With the block in
 place, the next `install` sets up the rest and leaves that file as it is. `install` also refuses
-while another line of the rc runs util-linux `script`, the sign of another session recorder.
+while another line of the rc runs util-linux `script`, the sign of another session recorder. The
+word as a plain name or text does not count, as in `for script in …`, `local script` or
+`echo "the script is here"`. Some lines that run no recorder still count, for example one with a
+substitution, a redirection or a pipe, `command -v script`, for which `(( $+commands[script] ))`
+alone does not count, and the word in an array other than a `plugins` line of plain names. `install`
+takes the write permission of group and others from the folders and files of the code.
 
 In a new zsh terminal, `tlogger status` names the plugin version and shows whether the terminal is
 recorded; [Recording](#recording) describes the commands. Outside zsh,
@@ -506,9 +511,10 @@ with the red notice that names the file, and the line if there is one: a config 
 not a regular file, another user's or unreadable, or that lies in a folder you cannot search; a line
 that is not `key=value` and names `logdir`, `logdir_mount` or `engagement` in any case, such as
 `logdir_mount = /srv/work`; and a second line of one of these three keys with another value. Any
-other line that is not `key=value`, and any other second line of a key, is ignored with a warning. A
-config that cannot be read counts as empty for everything else, so in auto mode a new terminal then
-records nothing, with a warning. For `install`, `mode`, `engagement`, `list`, `archive`,
+other line that is not `key=value`, and any other second line of a key, is ignored with a warning;
+the warning of a line that refuses a recording says so instead. A config that cannot be read counts
+as empty for everything else, so in auto mode a new terminal then records nothing, with a warning.
+For `install`, `mode`, `engagement`, `list`, `archive`,
 `archive --verify`, `prune`, `discard`, and `seal`, `verify`, `render`, `show` and `replay` with a session
 id, with `--all` or with neither, and `status` outside a plugin shell, an invalid `mode`, `logdir`,
 `logdir_mount` or `engagement`, a line that is not `key=value`, a repeated key and such a config are
@@ -533,9 +539,9 @@ notice below as it opens. Before it records, a recording also checks:
   newer;
 - that the config has no fault that may have turned off a check or named another log folder, as
   [Modes and settings](#modes-and-settings) describes;
-- with `logdir_mount` set, that a volume is mounted there, that it is not an automount point
-  that waits to be opened, and that the log folder is that mount point or lies inside it, with no
-  `.` or `..` in its path and no symlink that leads off the volume;
+- with `logdir_mount` set, that a volume is mounted there, that no later mount hides it, that it is
+  not an automount point that waits to be opened, and that the log folder is that mount point or
+  lies inside it, with no `.` or `..` in its path and no symlink that leads off the volume;
 - that the log folder exists. A missing log folder is created, with mode 0700, only when it is
   the default one, or when it lies on the volume of `logdir_mount`, which was just found mounted.
   Any other missing log folder is refused, and so is the default one while `logdir_mount` is set
@@ -556,6 +562,8 @@ tlogger: NOT recording this terminal: ~/.config/tlogger/config is a symlink or n
 tlogger: NOT recording this terminal: ~/.config/tlogger/config line 4 is not a key=value line; write it as logdir_mount=VALUE, with no space before the key or the =
 tlogger: NOT recording this terminal: ~/.config/tlogger/config line 5 sets logdir_mount again, to another value; keep one line
 tlogger: NOT recording this terminal: the volume /srv/work of the log folder is not mounted
+tlogger: NOT recording this terminal: the volume /srv/work of the log folder is hidden by another mount
+tlogger: NOT recording this terminal: cannot tell whether the volume /srv/work of the log folder is hidden by another mount
 tlogger: NOT recording this terminal: the volume /srv/work of the log folder is not mounted yet (automount); open it, then run tlogger start
 tlogger: NOT recording this terminal: the log folder ~/evidence does not lie on the volume /srv/work that logdir_mount names
 tlogger: NOT recording this terminal: the log folder /srv/work/../plain holds . or ..; write its real path
@@ -634,6 +642,11 @@ for a passphrase. Every look it takes at the folder's path runs under `timeout`,
 share, a FUSE remote or a disk that stops answering gives `unknown` after 10 seconds instead of a
 hang, and so does a slow disk that wakes up; run `tlogger doctor` again then. Doctor needs
 `timeout`, from coreutils.
+
+Two rare cases remain. In a chroot into a plain folder that something was mounted over later, doctor
+can take that mount for the root, and so can the `logdir_mount` check of a recording, `archive`,
+`prune` and `discard`. And when doctor's look at a part of the path fails, for another reason than
+the time running out, it takes that part for no symlink.
 
 ## Viewing a session
 

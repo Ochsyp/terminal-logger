@@ -308,16 +308,19 @@ _tlogger_drop_empty() {
 }
 
 # The volume guard of logdir_mount=MOUNT for the log folder LOGDIR: MOUNT must be an absolute
-# path, the last row of <TLOGGER_PROC>/self/mountinfo for that mount point, decoded and compared
-# as written, must be there and not an automount point (autofs), and LOGDIR must be MOUNT or lie
-# in it. Returns 0 when the check passes; otherwise sets REPLY to the reason and returns 1. A
-# mountinfo that cannot be read counts as not mounted. LOGDIR may hold no . or .., and no symlink
-# may lead it off the volume. Reads mountinfo, with $(<file) and without a fork, and touches nothing
-# under MOUNT until it is found mounted, so that it never mounts an automount.
+# path, the row of <TLOGGER_PROC>/self/mountinfo that the kernel reaches for that path must be one
+# for that mount point, decoded and compared as written, and not an automount point (autofs), and
+# LOGDIR must be MOUNT or lie in it. A volume that a later mount hides is not reached. Returns 0
+# when the check passes; otherwise sets REPLY to the reason and returns 1. A mountinfo that cannot
+# be read counts as not mounted. LOGDIR may hold no . or .., and no symlink may lead it off the
+# volume. Reads mountinfo, with $(<file) and without a fork, and touches nothing under MOUNT until
+# it is found mounted, so that it never mounts an automount.
 _tlogger_mount_ok() {
     emulate -L zsh
-    local mount=$1 logdir=$2 content= line point type= found=
-    local -a f
+    local mount=$1 logdir=$2 content= line point type= found= up
+    local -a f ids parents points types
+    local -A known
+    local -i i cur=0 next len roots=0 steps=0 stray=0
     if [[ $mount != /* || $mount == *[[:cntrl:]]* ]]; then
         REPLY='logdir_mount in the config is not an absolute path'
         return 1
@@ -343,9 +346,16 @@ _tlogger_mount_ok() {
         point=${point//$'\\011'/$'\t'}
         point=${point//$'\\012'/$'\n'}
         point=${point//$'\\134'/$'\\'}
+        known[$f[1]]=1
+        # The mounts at and above MOUNT are the ones on the way to it.
+        if [[ $point == / || $mount == "$point" || $mount == "$point"/* ]]; then
+            ids+=("$f[1]")
+            parents+=("$f[2]")
+            points+=("$point")
+            types+=("${${line#* - }%% *}")
+        fi
         if [[ $point == "$mount" ]]; then
             found=1
-            type=${${line#* - }%% *}
         fi
     done
     _tlogger_shown $mount
@@ -353,6 +363,56 @@ _tlogger_mount_ok() {
         REPLY="the volume $REPLY of the log folder is not mounted"
         return 1
     fi
+    # The walk of mount_row_of in bin/tlogger: from the root mount, whose parent is no row, down to
+    # the mounts on it, each time the one whose mount point comes first on the way, the last of two
+    # at one point. Without a root mount among the rows, as in a chroot, it starts with the mounts
+    # whose parent is no row. With two root mounts, or with a mount whose parent is no row beside
+    # the root mount, it cannot tell.
+    for (( i = 1; i <= $#ids; i++ )); do
+        up=$parents[i]
+        if [[ $up == "$ids[i]" ]] || (( ! ${+known[$up]} )); then
+            if [[ $points[i] == / ]]; then
+                cur=$i
+                roots+=1
+            else
+                stray=1
+            fi
+        fi
+    done
+    if (( roots > 1 || ( roots && stray ) )); then
+        REPLY="cannot tell whether the volume $REPLY of the log folder is hidden by another mount"
+        return 1
+    fi
+    while (( steps++ <= $#ids )); do
+        next=0 len=-1
+        for (( i = 1; i <= $#ids; i++ )); do
+            if [[ $points[i] == / ]]; then
+                continue
+            fi
+            # Below the mount found so far, or at the top without one.
+            up=$parents[i]
+            if (( cur )); then
+                if [[ $up != "$ids[cur]" ]] || (( i == cur )); then
+                    continue
+                fi
+            elif [[ $up != "$ids[i]" ]] && (( ${+known[$up]} )); then
+                continue
+            fi
+            if (( ! next || ${#points[i]} <= len )); then
+                next=$i
+                len=${#points[i]}
+            fi
+        done
+        if (( ! next )); then
+            break
+        fi
+        cur=$next
+    done
+    if (( ! cur )) || [[ $points[cur] != "$mount" ]]; then
+        REPLY="the volume $REPLY of the log folder is hidden by another mount"
+        return 1
+    fi
+    type=$types[cur]
     if [[ $type == autofs ]]; then
         REPLY="the volume $REPLY of the log folder is not mounted yet (automount);"\
 " open it, then run tlogger start"
