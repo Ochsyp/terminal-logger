@@ -427,9 +427,11 @@ EOF
     printf '#!/bin/sh\necho old script\n' > "$bin/old-script"
     real=$(command -v mktemp)
     # A mktemp that makes the session folder as a file system without POSIX modes would.
+    # shellcheck disable=SC2016 # sh expands these, in the stand-in.
     printf '%s\n' '#!/bin/sh' "dir=\$($real \"\$@\") || exit" \
         'case $dir in */sessions/*) chmod 755 "$dir" ;; esac' 'echo "$dir"' > "$bin/mktemp"
     # A df that reports DF_INODES free inodes, and fails without DF_INODES.
+    # shellcheck disable=SC2016 # sh expands these, in the stand-in.
     printf '%s\n' '#!/bin/sh' 'case $1 in' \
         '-Pi) echo "Filesystem Inodes IUsed IFree IUse% Mounted on"' \
         '   echo "/dev/x 1000 901 ${DF_INODES:-99999} 91% /" ;;' \
