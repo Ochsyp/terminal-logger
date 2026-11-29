@@ -648,14 +648,17 @@ exec '"$real_rm"' "$@"'
     [ "$stderr" = "$want" ]
     [ "$(tree_of "$SDIR")" = "$before" ]
     refute_temp_left
-    # A log that cannot be rendered is an error all the same.
-    printf 'x' > "$SDIR/output.raw"
-    rm -f -- "$SDIR/timing"
-    ln -s output.raw "$SDIR/timing"
+    # A render that fails is an error all the same.
+    # shellcheck disable=SC2016 # sh expands these, not bash.
+    make_tool python 'case " $* " in
+*" probe "*) echo ok ;;
+*" render "*) echo "tlogger: render failed: x" >&2; exit 5 ;;
+esac'
     chmod 500 "$SDIR"
-    TLOGGER_PYTHON=$PYTHON3 run_tlogger show "$ID"
+    TLOGGER_PYTHON=$HOME/bin/python run_tlogger show "$ID"
     chmod 700 "$SDIR"
-    [ "$status" -eq 1 ]
+    [ "$status" -eq 5 ]
+    [ "$stderr" = "$want"$'\n''tlogger: render failed: x' ]
 }
 
 @test "a command that takes the newest session says so when it is still being recorded" {

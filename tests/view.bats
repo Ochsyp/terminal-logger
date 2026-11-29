@@ -448,6 +448,118 @@ render_outs() {
     assert_lines x aaaaaaaaa out
 }
 
+@test "a wrapped line keeps its own width through resizes, with no spaces added or lost" {
+    need pyte
+    local a80 z pad
+    printf -v a80 'a%.0s' {1..80}
+    printf -v pad ' %.0s' {1..20}
+    # Wider, while it stays and while it scrolls off.
+    render_outs "${a80}klm"'\r\nnext' WINCH:24:100 '\r\nlast'
+    assert_lines "${a80}klm" next last
+    render_outs "${a80}klm"'\r\n' WINCH:24:100 '\r\n'{01..30}
+    [ "$(sed -n 2p "$TRANSCRIPT")" = "${a80}klm" ]
+    # Narrower, where the row ended in spaces as it wrapped.
+    z=${a80:0:60}$pad
+    render_outs "${z}def"'\r\nnext' WINCH:24:70 '\r\nlast'
+    assert_lines "${z}def" next last
+}
+
+@test "resizes write no line twice, and lose none that changed again" {
+    need pyte
+    local a70 i text
+    printf -v a70 'a%.0s' {1..70}
+    # Narrower, wider, more text behind the old edge, and narrower again.
+    render_outs "$a70"'\r\nz' WINCH:24:60 WINCH:24:80 '\e[1;61HMORE' WINCH:24:60 '\e[2;1Hend'
+    assert_lines "$a70" "${a70:0:60}MORE" end
+    # Twice narrower, with the cursor on a line that went out.
+    render_outs "$a70"'\r\nz' WINCH:24:60 '\e[A' WINCH:24:40
+    assert_lines "$a70" z
+    render_outs "$a70"'\r\nline2\r\nz' WINCH:24:60 '\e[H' WINCH:24:40
+    assert_lines "$a70" line2 z
+    # A line that went out, whose first row changes, is not joined with the next line.
+    render_outs "$a70$a70"'\r\nccc\r\nz' WINCH:4:60 '\e[1;1HX\e[4;1H\r\n1\r\n2\r\n3\r\n4'
+    [ "$(grep -c '^ccc$' "$TRANSCRIPT")" = 1 ]
+    # The kept start of a line and its wrapped end are one line.
+    render_outs "x"'\r\n'"$a70$a70" WINCH:24:40 'XY\r\nx'
+    assert_lines x "$a70$a70" "${a70:0:39}XY" x
+    # A combining mark joins the row above, and does not make the other rows go out again.
+    render_outs '\r\n'"$a70" WINCH:24:40 '\r\xcc\x81'
+    [ "$(grep -c "^$a70\$" "$TRANSCRIPT")" = 1 ]
+    # Many changes of one line end in a note.
+    text=
+    for i in {1..20}; do
+        text+="WINCH:24:80 \\r\\e[70GE$i WINCH:24:40 "
+    done
+    # shellcheck disable=SC2086 # Each word is an argument.
+    render_outs "$a70" $text '\r\nnext'
+    grep -qxF '[more text of this line, cut by a narrower terminal, not kept here; replay shows it]' \
+        "$TRANSCRIPT"
+    [ "$(tail -n 1 "$TRANSCRIPT")" = next ]
+}
+
+@test "a resize leaves a cursor past the last column there, and keeps the character it was on" {
+    need pyte
+    local a80 a40
+    printf -v a80 'a%.0s' {1..80}
+    a40=${a80:0:40}
+    render_outs "${a80}" WINCH:20:80 'klm'
+    assert_lines "${a80}klm"
+    # Narrower, to the length of the line: the line as it was, and what the screen showed then.
+    render_outs "x"'\r\n'"$a40" WINCH:24:40 'klm'
+    assert_lines x "$a40" "${a40:0:39}klm"
+    # A cursor far right on a blank row makes no line.
+    render_outs 'x\r\n\e[2;60H' WINCH:24:40
+    assert_lines x
+}
+
+@test "a row drawn again in part after a resize keeps what the narrower terminal cut" {
+    need pyte
+    local c60 b60
+    printf -v c60 'c%.0s' {1..60}
+    printf -v b60 'b%.0s' {1..60}
+    # A spinner in the first column, and a row below the cursor.
+    render_outs 'x\r\n| '"$c60" WINCH:24:40 '\r/'
+    assert_lines x "| $c60" "/ ${c60:0:38}"
+    render_outs 'x\r\n'"$b60"'\e[A' WINCH:24:40 '\e[2;1HX'
+    assert_lines x "$b60" "X${b60:0:39}"
+}
+
+@test "rows that RI, SD and IL move, or that lie outside the region, keep what a resize cut" {
+    need pyte
+    local a70 b70
+    printf -v a70 'a%.0s' {1..70}
+    printf -v b70 'b%.0s' {1..70}
+    render_outs "$a70" WINCH:24:40 '\e[H\eM'
+    assert_lines "$a70"
+    render_outs 'hdr\r\n'"$a70" WINCH:24:40 '\e[T'
+    assert_lines hdr "$a70"
+    render_outs 'hdr\r\n'"$a70" WINCH:24:40 '\e[H\e[L'
+    assert_lines hdr "$a70"
+    # IL above the region, and below it, does nothing to the rows there.
+    render_outs '\e[5;1H'"$a70" WINCH:24:40 '\e[1;3r\e[5;10H\e[L\e[r\e[5;10H\r\nend'
+    assert_lines "$a70" end
+    render_outs "$a70"'\r\n2\r\n3\r\n4\r\n'"$b70"'\r\nend' WINCH:24:40 '\e[1;3r\e[2;1H\e[L\e[r'
+    [ "$(grep -c "^$b70\$" "$TRANSCRIPT")" = 1 ]
+    [ "$(grep -c '^bbb' "$TRANSCRIPT")" = 1 ]
+    [ "$(grep -c '^4$' "$TRANSCRIPT")" = 1 ]
+    render_outs '\e[1;3r\e[4;1H'"$a70$a70"'\e[4;1H\e[L\e[r'
+    assert_lines "$a70$a70"
+}
+
+@test "CUU, CUD and a line feed behind a full row leave the next text on the row they reach" {
+    need pyte
+    local a80 b80 pad
+    printf -v a80 'a%.0s' {1..80}
+    printf -v b80 'b%.0s' {1..80}
+    printf -v pad ' %.0s' {1..79}
+    render_outs "$a80"'\r\n'"$b80"'\e[AZ'
+    assert_lines "${a80:0:79}Z" "$b80"
+    render_outs "$a80"'\e[BZ'
+    assert_lines "$a80" "${pad}Z"
+    render_outs "$a80"'\nZ'
+    assert_lines "$a80" "${pad}Z"
+}
+
 @test "scrolls of a part of the screen keep each line once, and join no other lines" {
     need pyte
     local a100 a80 a20 i
@@ -873,6 +985,29 @@ render_outs() {
         [ ! -e "$SESSION/transcript.txt.part" ]
         [ ! -e "$SESSION/transcript.txt" ]
     done
+}
+
+@test "a signal as a failed render cleans up does not leave its .part" {
+    need pyte
+    local code
+    session_new "$SESSION"
+    session_out 'text\r\n'
+    session_end
+    code='import signal, sys
+sys.path.insert(0, sys.argv[1])
+import tlogger_view as v
+ignore = v._ignore_signals
+def fail(*args):
+    raise OSError(28, "No space left on device")
+def late():
+    signal.raise_signal(signal.SIGTERM)
+    ignore()
+v._transcribe, v._ignore_signals = fail, late
+sys.exit(v.main(["render", "--version", sys.argv[2], "--", sys.argv[3]]))'
+    run --separate-stderr "$PYTHON3" -I -B -c "$code" "$(dirname "$VIEW")" "$VERSION_TEXT" "$SESSION"
+    [ "$status" -eq 1 ]
+    [ "$stderr" = 'tlogger: render failed: No space left on device' ]
+    [ ! -e "$SESSION/transcript.txt.part" ]
 }
 
 @test "a SIGHUP that was ignored when render started, as under nohup, stays ignored" {
