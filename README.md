@@ -1011,12 +1011,25 @@ reason that holds. prune removes a session only when:
 
 It is all or nothing: when one session is kept, prune refuses the whole run and exits 1. Narrow
 the selection with `--older-than`, or make a new archive. A dry run exits 0 when `--delete` would
-go ahead, and 3 when there is no session to take.
+go ahead, which a FILE that cannot be flushed may still stop, and 3 when there is no session to
+take.
 
 Add `--delete` to remove the sessions. prune prints the plan first, and on a terminal asks you to
 type the folder's name: the engagement, or for `--none` the last part of the log folder's path.
 `--confirm NAME` gives that answer without the question, and outside a terminal `--delete` needs
 it, or prune exits 2. Any other name exits 1, and nothing changes.
+
+Then prune looks at FILE again, as it is about to be the only copy: it flushes FILE and the file
+system it lies on to the disk, asks the system to drop what the cache holds of FILE, and compares
+its SHA-256 with the one it checked. When FILE changed or is gone, or cannot be flushed, prune
+removes nothing. Where the file system cannot flush, copy FILE to another disk, and prune with that
+copy. Before it removes a session, it compares the device, inode, size and times of FILE, and stops
+when they changed.
+
+prune takes no FILE in memory (`tmpfs`), unless the logs lie there too, and none on an overlay, as
+the root of a live system is, unless the logs lie on the same one: a restart may empty it. It looks
+only at the file system that FILE lies on, not below it, as at a container file, a loop device, zram
+or a FUSE folder in memory. Nor does it take a FILE that lies in a session it would remove.
 
 Then prune works on one session at a time, oldest first, and holds off HUP, INT, PIPE, QUIT and
 TERM while it does, so that a pager on its output that you quit early stops nothing. For each

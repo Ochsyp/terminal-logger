@@ -219,6 +219,10 @@ CUTOFF=
 ARCH_SUM=
 ARCH_NAME=
 declare -gA ARCH_SESSION=() ARCH_LISTED=() ARCH_FILE=()
+ARCH_PATH=
+ARCH_ID=
+ARCH_PARENT=
+ARCH_FS=
 ACTION=
 REASON=
 VERIFY_OUT=
@@ -5596,8 +5600,8 @@ archive_refusal() {
     local narrower='leave it out with a narrower --older-than'
     case $2 in
         recording)
-            msg "session $1 is recording; close the terminals recorded into $(shown "$FOLDER")," \
-                "or leave it out with --older-than"
+            msg "session $1 is recording; end the terminals recorded into $(shown "$FOLDER")" \
+                "with exit or Ctrl+D, or leave it out with --older-than"
             ;;
         unsealed) msg "session $1 is unsealed; tlogger seal --all seals it" ;;
         unknown)
@@ -5612,17 +5616,26 @@ archive_refusal() {
 # user's, not a symlink, with one hard link: a second name for a log could change it behind the
 # seal.
 check_archive_files() {
-    local dir line f
-    local -i i
-    local -a files=("$FOLDER/MANIFEST") links=()
+    local dir line
+    local -a files
+    check_single_files "$FOLDER/MANIFEST"
+    # One session at a time, so that no command gets more arguments with more sessions.
     for dir in "${SELECTED[@]}"; do
+        files=()
         while IFS= read -r line || [[ -n $line ]]; do
             if [[ $line =~ ^[0-9a-f]{64}\ [\ *](.+)$ ]]; then
                 files+=("$dir/${BASH_REMATCH[1]}")
             fi
         done < "$dir/SHA256SUMS"
-        files+=("$dir/SHA256SUMS" "$dir/SEAL")
+        check_single_files "${files[@]}" "$dir/SHA256SUMS" "$dir/SEAL"
     done
+}
+
+# Exit 1 unless each FILE is a regular file of this user's, not a symlink, with one hard link.
+check_single_files() {
+    local f
+    local -i i
+    local -a files=("$@") links=()
     for f in "${files[@]}"; do
         if [[ -L $f ]]; then
             die 1 "$(shown "$f") is a symlink, which tlogger does not follow"
@@ -5794,8 +5807,11 @@ cmd_archive() {
     for dir in "${SELECTED[@]}"; do
         ids+=("${dir##*/}")
     done
+    # The ids on stdin, as there may be more than an argument list takes, and their number, so that
+    # a list cut short is refused.
     sum=$("$PYTHON" -I "$SRC_ROOT/libexec/tlogger_view.py" archive-write --name "$FOLDER_NAME" \
-        --out "$out" -- "$FOLDER" "${ids[@]}" < /dev/null) || exit "$?"
+        --out "$out" --stdin "${#ids[@]}" -- "$FOLDER" \
+        < <(printf '%s\n' "${ids[@]}")) || exit "$?"
     if [[ ! $sum =~ ^[0-9a-f]{64}$ ]]; then
         die 1 "archive-write gave no SHA-256 for $(shown "$out"); check it with tlogger archive" \
             "--verify"
@@ -5859,7 +5875,7 @@ prune_archive() {
     fi
     out=$("$PYTHON" -I "$SRC_ROOT/libexec/tlogger_view.py" prune-check --name "$FOLDER_NAME" \
         --folder "$FOLDER" --logdir "$LOGDIR" -- "$file" < /dev/null) || exit "$?"
-    ARCH_SUM='' ARCH_NAME=${file##*/}
+    ARCH_SUM='' ARCH_NAME=${file##*/} ARCH_PATH=$file
     ARCH_SESSION=() ARCH_LISTED=() ARCH_FILE=()
     while IFS=$'\t' read -r kind a b c; do
         case $kind in
@@ -5876,6 +5892,10 @@ prune_archive() {
     if [[ ! $ARCH_SUM =~ ^[0-9a-f]{64}$ ]]; then
         die 1 "cannot read the sums of the archive $(shown "$file")"
     fi
+    if [[ $PRUNED_FILE -ef $ARCH_PATH ]]; then
+        die 1 "the archive $(shown "$file") is the file that prune writes; move it"
+    fi
+    archive_place
 }
 
 # Set REASON to why the entry E of a session folder keeps its session, or empty: it must be a
@@ -5889,6 +5909,8 @@ prune_entry_reason() {
         REASON="$name is a symlink, which tlogger does not follow"
     elif [[ ! -f $e ]]; then
         REASON="$name is not a regular file"
+    elif [[ $e -ef $ARCH_PATH ]]; then
+        REASON="$name is the archive itself"
     elif [[ ! -O $e ]]; then
         REASON="$name belongs to another user"
     else
@@ -6034,6 +6056,94 @@ prune_session() {
     ACTION=remove
 }
 
+# Print the device, inode, size and times of the archive FILE; fail when it is no file.
+archive_id() {
+    [[ -f $1 ]] && stat -L -c '%d:%i:%s:%y:%z' -- "$1" 2> /dev/null
+}
+
+# Exit 1 as the archive at ARCH_PATH is not the one that was checked, with a line that says what
+# STAYS.
+archive_changed() {
+    die 1 "the archive $(shown "$ARCH_PATH") is not the one that was checked; $1; run the same" \
+        "prune again"
+}
+
+# Set ARCH_PARENT to the folder that holds the archive at ARCH_PATH itself, when that is a symlink,
+# and ARCH_FS to the type of its file system. Exit 1 when that is in memory, which a restart
+# empties, unless the logs lie there too, or an overlay, whose upper layer may be in memory as on a
+# live system, unless the logs lie on the same one. It does not look below the file system: at a
+# container file, a loop device, zram or a FUSE folder in memory.
+archive_place() {
+    local path logs dev logs_dev
+    # The x keeps a line end of the name.
+    path=$(readlink -e -- "$ARCH_PATH" && printf x) || path=
+    ARCH_PARENT=${path%/*}
+    ARCH_PARENT=${ARCH_PARENT:-/}
+    ARCH_FS=$(stat -L -f -c %T -- "$ARCH_PATH" 2> /dev/null) || ARCH_FS=
+    logs=$(stat -L -f -c %T -- "$FOLDER" 2> /dev/null) || logs=
+    # Those of folders: on an overlay, a file may have another device than its folder.
+    dev=$(stat -L -c %d -- "$ARCH_PARENT" 2> /dev/null) || dev=
+    logs_dev=$(stat -L -c %d -- "$FOLDER" 2> /dev/null) || logs_dev=
+    if [[ -z $path || -z $ARCH_FS || -z $logs || -z $dev || -z $logs_dev ]]; then
+        die 1 "cannot tell whether the archive $(shown "$ARCH_PATH") lies on a disk; copy it to" \
+            "another disk, and prune with that copy"
+    fi
+    case $ARCH_FS in
+        tmpfs | ramfs)
+            if [[ $logs != @(tmpfs|ramfs) ]]; then
+                die 1 "the archive $(shown "$ARCH_PATH") lies in memory ($ARCH_FS), not on a" \
+                    "disk; copy it to a disk, and prune with that copy"
+            fi
+            ;;
+        overlayfs | aufs)
+            if [[ $logs != "$ARCH_FS" || $dev != "$logs_dev" ]]; then
+                die 1 "the archive $(shown "$ARCH_PATH") lies on $ARCH_FS, which may be in" \
+                    "memory; copy it to a disk, and prune with that copy"
+            fi
+            ;;
+    esac
+}
+
+# Flush the archive at ARCH_PATH, the folder ARCH_PARENT and then the whole file system, for the
+# folders above, to the disk. Fails unless each is flushed or has nothing to flush: an image that is
+# only read, and a folder of a file system that flushes no folder, or that cannot be opened.
+# No fallback to a plain sync, which succeeds even when this file could not be flushed. An older
+# sync that ignores the files still exits 0 after syncing everything.
+archive_flush() {
+    local err
+    if ! err=$(LC_ALL=C sync -- "$ARCH_PATH" 2>&1) &&
+        [[ $ARCH_FS != @(isofs|squashfs) || $err != *': Invalid argument' ]]; then
+        return 1
+    fi
+    if ! err=$(LC_ALL=C sync -- "$ARCH_PARENT" 2>&1) &&
+        [[ $err != *': Invalid argument' && $err != *': Operation not supported' &&
+            $err != *': Permission denied' ]]; then
+        return 1
+    fi
+    sync -f -- "$ARCH_PATH" 2> /dev/null
+}
+
+# Make sure, before prune removes anything, that the archive at ARCH_PATH that prune_archive checked
+# is on its disk: flush it, ask the system to drop what the cache holds of it, so that it is read
+# from the disk, and compare its SHA-256 with ARCH_SUM. Sets ARCH_ID to what archive_id prints of
+# it. Exits 1 when it changed, is gone, cannot be flushed or does not lie on a disk.
+archive_on_disk() {
+    local nothing='nothing was removed' sum
+    ARCH_ID=$(archive_id "$ARCH_PATH") || archive_changed "$nothing"
+    archive_place
+    if ! archive_flush; then
+        die 1 "cannot flush the archive $(shown "$ARCH_PATH") to its disk, so it may not be on" \
+            "it; $nothing; copy it to another disk, and prune with that copy"
+    fi
+    # With count=0, dd reads and writes nothing, and only asks to drop the cached data. Where it
+    # cannot, the sum below is that of the cache.
+    dd if="$ARCH_PATH" iflag=nocache count=0 of=/dev/null 2> /dev/null || true
+    sum=$(sha256_of "$ARCH_PATH") || sum=
+    if [[ $sum != "$ARCH_SUM" || $(archive_id "$ARCH_PATH") != "$ARCH_ID" ]]; then
+        archive_changed "$nothing"
+    fi
+}
+
 # Append LINE to PRUNED_FILE under flock, creating it with mode 0600 (the umask of main), after a
 # newline when the file does not end with one, and flush it to the disk. Returns 1, having
 # appended nothing, when PRUNED_FILE is a symlink or not a regular file, or cannot be written;
@@ -6063,7 +6173,8 @@ prune_record() {
 }
 
 # Remove the session folder DIR of FOLDER, which the plan marked WANT, remove or finish. Checks
-# it again first and exits 1, removing nothing, when its mark changed. For remove, it appends its
+# it again first and exits 1, removing nothing, when its mark changed, or then the archive, which
+# archive_on_disk looked at, as its identity shows. For remove, it appends its
 # PRUNED line, synced, before any removal; for finish, the line PRUNED holds stands. Prints that
 # line on stdout. Then it removes each file by its own name with unlink, the files its archived
 # SHA256SUMS lists, in that order, then transcript.txt, SHA256SUMS and SEAL, and the folder with
@@ -6075,6 +6186,9 @@ prune_one() {
     if [[ $ACTION != "$want" ]]; then
         die 1 "session $id is no longer marked $want (${REASON:-now $ACTION}); nothing of it" \
             "was removed, and the sessions after it stay; run the same prune again"
+    fi
+    if [[ $(archive_id "$ARCH_PATH") != "$ARCH_ID" ]]; then
+        archive_changed "session $id and the sessions after it stay"
     fi
     if [[ $want == remove ]]; then
         stamp=$(date -u +%Y-%m-%dT%H:%M:%SZ) || die 1 "cannot read the clock"
@@ -6112,12 +6226,14 @@ prune_one() {
 # It prints the plan, one line per session of the selection, remove, finish or keep with a
 # reason, and what stays; without --delete it writes nothing. It is all or nothing: one kept
 # session keeps them all. With --delete and the folder's name, from --confirm or typed at the
-# question on a terminal, it works session by session, oldest first, with HUP, INT, PIPE, QUIT
-# and TERM ignored (see prune_one), and writes a line in the folder's PRUNED before it removes a
-# session. It never runs rm, chmod or a glob to remove, and never touches the MANIFEST, PRUNED's
-# lines, the folders above the sessions, .archive or an archive. Exits 0 when done or for a dry
-# run that --delete would carry out, 1 for a refusal, a failure or a wrong name, 2 for a usage
-# error or a missing --confirm off a terminal, 3 without a log folder or a session.
+# question on a terminal, it makes sure that the archive is on its disk (see archive_on_disk), then
+# works session by session, oldest first, as long as the archive stays the same, with HUP, INT,
+# PIPE, QUIT and TERM ignored (see prune_one), and writes a line in the folder's PRUNED before it
+# removes a session. It never runs rm, chmod or a glob to remove, and never touches the MANIFEST,
+# PRUNED's lines, the folders above the sessions, .archive or an archive. Exits 0 when done or for a
+# dry run that --delete would carry out when the archive can be flushed, 1 for a refusal, a failure
+# or a wrong name, 2 for a usage error or a missing --confirm off a terminal, 3 without a log folder
+# or a session.
 cmd_prune() {
     local engagement='' file='' days='' confirm='' dir answer word stays
     local -i none=0 count=0 days_set=0 delete=0 confirm_set=0 file_set=0 held=0 i
@@ -6232,6 +6348,7 @@ cmd_prune() {
     if [[ $answer != "$FOLDER_NAME" ]]; then
         die 1 "nothing changed"
     fi
+    archive_on_disk
     for i in "${!SELECTED[@]}"; do
         # PIPE too, so that a reader of stdout that goes away, as less quit early, cannot stop
         # bash between a PRUNED line and the removals it records.

@@ -29,7 +29,7 @@ usage: tlogger_view.py probe [--pyte]
        tlogger_view.py render --version VERSION [--stdout] [--] SESSION_FOLDER
        tlogger_view.py replay-timing < TIMING
        tlogger_view.py filter [--suspend SETTINGS]
-       tlogger_view.py archive-write --name NAME --out FILE [--] FOLDER ID...
+       tlogger_view.py archive-write --name NAME --out FILE [--stdin COUNT] [--] FOLDER [ID...]
        tlogger_view.py archive-check [--logdir LOGDIR] [--] FILE
        tlogger_view.py prune-check --name NAME --folder FOLDER [--logdir LOGDIR] [--] FILE
 """
@@ -2229,7 +2229,10 @@ def _take(tar, info, result):
     parts = name.split("/")
     if result.name is None:
         result.name = parts[0]
-    regular = info.type in _REGULAR
+    # A sparse member may claim any size, all of it a hole that reading would fill with zeros;
+    # archive writes none. tarfile takes the size of some from the headers alone.
+    regular = (info.type in _REGULAR and not info.issparse()
+               and not any(key.startswith("GNU.sparse.") for key in info.pax_headers))
     if (name.startswith("/") or parts[0] != result.name or len(parts) < 2
             or any(part in ("", ".", "..") for part in parts)):
         result.faults.append("it holds %s, which is no file in the folder %s"
@@ -2345,7 +2348,8 @@ def check_archive(fd, shown):
         reader.drain()
     except Failure:
         raise
-    except (tarfile.TarError, EOFError):
+    except (tarfile.TarError, EOFError, ValueError, IndexError):
+        # tarfile lets the last two out for headers that it cannot read, as of a sparse member.
         if reader.error is not None:
             raise reader.error
         raise Failure("%s holds no tar data that tlogger can read" % shown)
@@ -2381,7 +2385,8 @@ def _check_sidecar(path, shown, result):
     """Check the .sha256 file beside the archive PATH, shown as SHOWN, against RESULT: it must
     hold the one line '<SHA-256>  <file name>', else that is a fault of RESULT. Returns the note
     for a missing one, else None."""
-    want = ("%s  %s\n" % (result.digest, os.path.basename(path))).encode()
+    # The name as its bytes: it may not be UTF-8.
+    want = os.fsencode("%s  %s\n" % (result.digest, os.path.basename(path)))
     try:
         fd = os.open(path + ".sha256", _O_READ)
     except FileNotFoundError:
@@ -2394,7 +2399,8 @@ def _check_sidecar(path, shown, result):
         if not stat.S_ISREG(os.fstat(fd).st_mode):
             result.faults.append("its .sha256 file is not a regular file")
         elif _read_upto(fd, _SIDECAR_MAX) != want:
-            result.faults.append("its .sha256 file does not hold '%s'" % want.decode().rstrip())
+            result.faults.append("its .sha256 file does not hold '%s'"
+                                 % os.fsdecode(want).rstrip())
     finally:
         os.close(fd)
     return None
@@ -2805,12 +2811,16 @@ def _finish_part(fd, fds):
 
 def _link(dfd, part, base, path, made):
     """Give the file PART of the folder DFD its name BASE, at PATH, by a link, which never
-    replaces a file, and add BASE to MADE."""
+    replaces a file, and add BASE to MADE. The signals of _STOP_SIGNALS wait meanwhile, as in
+    _create_temp, so that none comes between the link and its name in MADE."""
+    signal.pthread_sigmask(signal.SIG_BLOCK, _STOP_SIGNALS)
     try:
         os.link(part, base, src_dir_fd=dfd, dst_dir_fd=dfd)
+        made.append(base)
     except FileExistsError:
         raise Failure("%s exists already; archive never replaces a file" % _shown(path))
-    made.append(base)
+    finally:
+        signal.pthread_sigmask(signal.SIG_UNBLOCK, _STOP_SIGNALS)
 
 
 def _check_written(dfd, part, out, name, ids, manifest, digest):
@@ -2858,7 +2868,7 @@ def archive_write(name, out, folder, ids):
         _check_written(adfd, part, out, name, ids, manifest, digest)
         side_part, fd = _create_temp(adfd, side, made)
         fds.append(fd)
-        _write_all(fd, ("%s  %s\n" % (digest, base)).encode())
+        _write_all(fd, os.fsencode("%s  %s\n" % (digest, base)))
         _finish_part(fd, fds)
         _link(adfd, part, base, out, made)
         _link(adfd, side_part, side, out + ".sha256", made)
@@ -2868,6 +2878,9 @@ def archive_write(name, out, folder, ids):
         os.fsync(adfd)
         made = []
     except BaseException:
+        # From here on, no signal raises Stop, not even one before _ignore_signals is done.
+        global _stopping
+        _stopping = True
         _ignore_signals()
         for entry in reversed(made):
             try:
@@ -2882,9 +2895,10 @@ def archive_write(name, out, folder, ids):
 
 
 def cmd_archive_write(args):
-    """tlogger_view.py archive-write --name NAME --out FILE [--] FOLDER ID...: write the archive
-    FILE of the sessions IDS of FOLDER under NAME, and FILE.sha256, and print its SHA-256."""
-    options = {"--name": None, "--out": None}
+    """tlogger_view.py archive-write --name NAME --out FILE [--stdin COUNT] [--] FOLDER [ID...]:
+    write the archive FILE of the sessions IDS of FOLDER under NAME, and FILE.sha256, and print its
+    SHA-256. With --stdin, COUNT further ids come from stdin, one per line."""
+    options = {"--name": None, "--out": None, "--stdin": None}
     positional = []
     rest = list(args)
     while rest:
@@ -2905,6 +2919,13 @@ def cmd_archive_write(args):
         raise UsageError("archive-write needs --name and a name without a /")
     if not out:
         raise UsageError("archive-write needs --out")
+    if options["--stdin"] is not None:
+        listed = sys.stdin.read().split("\n")
+        # What follows the last line end is empty, and no id, unless the list was cut short.
+        if listed.pop() or str(len(listed)) != options["--stdin"]:
+            raise UsageError("archive-write got other ids than the %s it was told of"
+                             % options["--stdin"])
+        positional.extend(listed)
     if len(positional) < 2:
         raise UsageError("archive-write takes a folder and one session id or more")
     folder, ids = positional[0], positional[1:]
