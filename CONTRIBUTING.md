@@ -126,20 +126,22 @@ bats tests/
   `tests/stub-bin/zsh` answers the questions `bin/tlogger` asks zsh; the stub refuses to run under
   `TLOGGER_CI=1`. On Git for Windows, `MSYS=winsymlinks:sys bats tests/` lets the symlink tests run.
 - The comment at the top of each `.bats` file says what it tests and how, and for some of them the
-  texts that they pin. What follows concerns more than one file, or a check by hand.
+  texts that they pin. The points below are what the files share and what is easy to get wrong.
 - These variables exist for the tests only: `TLOGGER_PROC` (default `/proc`), `TLOGGER_SYSFS`
-  (default `/sys`), `TLOGGER_FSTAB` (default `/etc/fstab`) and `TLOGGER_IP` name what tlogger reads
-  or runs in their place; `TLOGGER_RECORDER`, and the config key `recorder`, name the `script`
-  binary; `TLOGGER_PYTHON` and `TLOGGER_SCRIPTREPLAY`, exported and not empty, name the `python3`
-  and the `scriptreplay` in place of those in `/usr/bin`; `TLOGGER_NOW` gives the time in seconds
-  that the 10-minute rule of discard takes for now, and `TLOGGER_LOCK_WAIT` the seconds of its wait
-  for the lock of a session folder, which seal shares, in place of 10.
+  (default `/sys`), `TLOGGER_FSTAB` (default `/etc/fstab`) and `TLOGGER_IP` (default: the system's
+  `ip`) name what tlogger reads or runs in their place; `TLOGGER_RECORDER`, and the config key
+  `recorder`, name the `script` binary; `TLOGGER_PYTHON` and `TLOGGER_SCRIPTREPLAY`, exported and
+  not empty, name the `python3` and the `scriptreplay` in place of those in `/usr/bin`;
+  `TLOGGER_NOW` gives the time in seconds that the 10-minute rule of discard takes for now, and
+  `TLOGGER_LOCK_WAIT` the seconds of its wait for the lock of a session folder, which seal shares,
+  in place of 10.
 - `tests/helpers/fakeproc.zsh` writes made-up `stat` and `cmdline` files and a boot id into the
   folder that `TLOGGER_PROC` names, and `fake_sysfs` in `tests/helpers.bash` builds a fake
   `/sys/class/net` for `TLOGGER_SYSFS`. `tests/stub-bin/tlogger-test-ip` stands in for
-  `ip -o addr show`, with addresses that the plugin must refuse among its lines; it counts its runs
-  in the file that `TLOGGER_TEST_IP_LOG` names. CI has no iproute2, and its container may have
-  tunnel devices of its own, so each test of the VPN list names a fake sysfs.
+  `ip -o addr show` through `TLOGGER_IP`, with addresses that the plugin must refuse among its
+  lines; it counts its runs in the file that `TLOGGER_TEST_IP_LOG` names. CI has no iproute2, and
+  its container may have tunnel devices of its own, so each test of `tests/journal.bats` and
+  `tests/e2e-prompt.bats` names a fake sysfs.
 - `tests/stub-bin/tlogger-test-recorder` stands in for `script`: it takes the options tlogger gives
   `script`, creates the empty logs and exits 0, or, with `TLOGGER_TEST_RECORDER_STATUS` set to
   1-255, exits with that status and writes nothing. Wherever `install` or `tlogger mode` must pass
