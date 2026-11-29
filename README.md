@@ -198,7 +198,7 @@ to the rc and what would be removed.
 | Status | Meaning |
 |---|---|
 | 0 | Done, or nothing to change |
-| 1 | An error or a refusal; a refusal changes nothing of what it refuses, and `seal --all` goes on with the other sessions. For `status`: installed only in part. For `seal`: also a session that was sealed, but without its `MANIFEST` line. For `verify`: a sealed session changed, a `MANIFEST` cannot be read, or with `--all` a session is `missing`. For `doctor`: at least one check says `warn` or `unknown`. For `archive --verify`: a session changed, or the file cannot be read as an archive. For `prune`: a session to keep, a wrong folder name, or a removal that failed. For `discard`: a wrong id, or a removal that failed |
+| 1 | An error or a refusal; a refusal changes nothing of what it refuses, and `seal --all` goes on with the other sessions. It exits 0 when it only leaves out sessions still recorded or without a `recorder` file. For `status`: installed only in part. For `seal`: also a session that was sealed, but without its `MANIFEST` line. For `verify`: a sealed session changed, a `MANIFEST` cannot be read, or with `--all` a session is `missing`. For `doctor`: at least one check says `warn` or `unknown`. For `archive --verify`: a session changed, or the file cannot be read as an archive. For `prune`: a session to keep, a wrong folder name, or a removal that failed. For `discard`: a wrong id, or a removal that failed |
 | 2 | A usage error, `--mode` or `--yes` missing outside a terminal, or `prune --delete` or `discard` without `--confirm` outside a terminal |
 | 3 | Not installed, nothing to remove, no log folder, or no session to view, archive or prune |
 | 4 | For `verify`: nothing changed, but a finished session is not sealed, or has no recorder file |
@@ -251,9 +251,11 @@ and the rest of the rc then loads in the recorded shell.
   [Kill switches and refusals](#kill-switches-and-refusals) describes, and the rest of the rc
   loads.
 
-A pause or a refusal holds for that shell only. A later `zsh` or `exec zsh` in the same terminal,
-or `source ~/.zshrc` there, records the terminal again as a new terminal does, checks included;
-`exit` in a recording that `exec zsh` or `source ~/.zshrc` started closes the terminal.
+A pause or a refusal holds for that shell only, and does not stop another recording that the
+terminal is part of, as a tmux pane is of the terminal tmux runs in. A later `zsh` or `exec zsh` in
+the same terminal, or `source ~/.zshrc` there, records the terminal again as a new terminal does,
+checks included; `exit` in a recording that `exec zsh` or `source ~/.zshrc` started closes the
+terminal.
 
 The recorded shell is interactive but never a login shell, since `script` starts it as `zsh -i`.
 On an SSH or console login, `.zprofile` therefore runs only in the shell that starts the
@@ -372,15 +374,15 @@ transcript, and `tlogger replay` drops it:
 -- 2026-11-11T10:00:00Z tun0 192.0.2.10 REC
 ```
 
-`stamp=on` prints that line on the screen as well, dim, or plain with `NO_COLOR` set to a
-non-empty value; `stamp=off` writes no stamp. Either way, `commands.tsv` keeps the start of every
-command. A config that sets `stamp=off` to hide the visible line of 0.1.0 keeps it; change it to
+`stamp=on` prints that line on the screen as well, dim, or plain with `NO_COLOR` set to a non-empty
+value; `stamp=off` writes no stamp. Either way, `commands.tsv` keeps the start of every command. A
+config that sets `stamp=off` to hide the visible line of 0.1.0 keeps it; change it to
 `stamp=hidden`, or remove the line, to keep the stamps in the recording. tmux and GNU screen show
 nothing of a hidden stamp, neither in the pane nor in a title or status line, as the tests check.
 QTerminal, Kali's default terminal, hides it too; checked by hand on 2026-11-26. xterm and VTE
 terminals, such as GNOME Terminal, are documented to ignore OSC strings they do not know, and
-CONTRIBUTING.md has the hand check for them. A terminal that shows `]7711;` or `tlogger-stamp`
-text after each command needs `stamp=off`.
+[CONTRIBUTING.md][contributing] has the hand check for them. A terminal that shows `]7711;` or
+`tlogger-stamp` text after each command needs `stamp=off`.
 
 Every shell where the plugin loaded shows a segment in its prompt, which it builds again before
 each prompt: the UTC time, the VPN list and the state, each in brackets of its own and in its
@@ -486,21 +488,21 @@ appear once. `install` writes a `mode=` and a `logdir=` line into a new config: 
 An exported `TLOGGER_<KEY>` variable, such as `TLOGGER_LOGDIR=/home/kali/evidence` or
 `TLOGGER_PROMPT=off`, wins over the file in the shell that has it and in the shells that shell
 starts, for what the plugin does there: the recording, the prompt and `tlogger status`. The other
-commands read only the file. With `TLOGGER_LOGDIR` set, `list`, `seal --all`, `verify --all`,
-`archive`, `prune` and `doctor` therefore use the log folder of the file, and a session in the
-other folder is found only by its path.
+commands take the log folder and the engagement from the file. With `TLOGGER_LOGDIR` set, `list`,
+`seal --all`, `verify --all`, `archive`, `prune` and `doctor` therefore use the log folder of the
+file, and a session in the other folder is found only by its path.
 
 For a recording, an invalid value gets its default and one warning, except for `logdir_mount` and
-`engagement`: there an invalid value makes a recording refuse, since a check that turned itself
-off, or a session in the wrong folder, would go unnoticed. A line that is not `key=value`, such as
-one with a space before the `=`, and a second line of one key are ignored with a warning, and a
-config that is a symlink, another user's or unreadable counts as empty, also with a warning. For
-`install`, `mode`, `engagement`, `list`, `archive`, `archive --verify`, `prune`, `discard`, and
-`seal`, `verify`, `render`, `show` and `replay` with a session id, with `--all` or with neither, an
-invalid `mode`, `logdir`, `logdir_mount` or `engagement`, a line that is not `key=value`, a
-repeated key and such a config are an error instead: they exit 1 and name it until you fix it.
-`tlogger engagement NAME` and `--none` still replace an invalid `engagement` line. The config also
-takes `recorder`, the path of the `script` binary, which exists for the tests.
+`engagement`: there an invalid value makes a recording refuse, since a check that turned itself off,
+or a session in the wrong folder, would go unnoticed. A line that is not `key=value`, such as one
+with a space before the `=`, and a second line of one key are ignored with a warning, and a config
+that is a symlink, another user's or unreadable counts as empty, also with a warning. For `install`,
+`mode`, `engagement`, `list`, `archive`, `archive --verify`, `prune`, `discard`, and `seal`,
+`verify`, `render`, `show` and `replay` with a session id, with `--all` or with neither, and
+`status` outside a plugin shell, an invalid `mode`, `logdir`, `logdir_mount` or `engagement`, a line
+that is not `key=value`, a repeated key and such a config are an error instead: they exit 1 and name
+it until you fix it. `tlogger engagement NAME` and `--none` still replace an invalid `engagement`
+line. The config also takes `recorder`, the path of the `script` binary, which exists for the tests.
 
 These variables give a terminal profile a policy of its own: set them in the environment that the
 profile, or the launcher that opens it, gives the shell. `TLOGGER_MODE=manual` makes the
@@ -630,7 +632,8 @@ them:
 such as `20261104T101500Z-a1B2c3`; or a path to a session folder anywhere, by any name, which
 holds a `/`, such as `./20261104T101500Z-a1B2c3` or `/media/evidence/case-1`; or nothing, for the
 newest session in the log folder and its engagement folders. In a recorded terminal, the newest
-session is often the one that is being recorded there: `render` then writes a transcript into it,
+session is often the one that is being recorded there: `render` and `show` then write a transcript
+into it,
 `verify` prints `recording` and exits 0 without checking anything, and `seal` refuses it. Name the
 session you mean by its id from `tlogger list`. A session folder must be a real
 folder of yours, not a symlink, with `output.raw` and `timing` as regular files of yours. Without
@@ -872,7 +875,8 @@ copy lands on the disk beneath.
 
 ### Archiving
 
-Close every terminal that records into the folder first, or run `tlogger stop` there, and run
+End every terminal that records into the folder first, with `exit` or Ctrl+D, or run
+`tlogger stop` there; a closed window leaves its session unsealed, and archive refuses it. Run
 `tlogger archive` in a terminal that does not record into it: a session still recorded is
 `recording`, and archive refuses it.
 
@@ -1108,8 +1112,8 @@ on the same volume or in your home folder's trash.
 
 `archive` and `prune` take only sealed sessions. A session that verifies `unsealed` or `unknown`
 stays until you seal it or remove it. An `unsealed` one, such as one whose window was closed, can
-be sealed with `tlogger seal`, and then archived: keep it that way when it may be evidence. Only
-an `unknown` one, without a readable `recorder` file, cannot be sealed. `tlogger discard` removes
+be sealed with `tlogger seal`, and then archived: keep it that way when it may be evidence. An
+`unknown` one, without a readable `recorder` file, cannot be sealed. `tlogger discard` removes
 either for good:
 
 ```bash
@@ -1156,7 +1160,8 @@ It refuses, exits 1 and changes nothing when:
   others write in it, sticky bit or not, or you may not write in it; for a session in the log
   folder or a folder of it, the volume that `logdir_mount` names is not mounted;
 - `PRUNED` beside it is a symlink, not a regular file, another user's or has a second hard link,
-  or the `MANIFEST` beside it cannot be read.
+  or the `MANIFEST` beside it cannot be read, or, for a session in the log folder or a folder of
+  it, that of the log folder or of any engagement folder.
 
 Then it shows the session, with its start in UTC from its id, its recorded time and its number
 of commands, as `tlogger list` shows them:
@@ -1241,9 +1246,11 @@ The logs hold everything typed and shown in a recorded terminal, passwords inclu
   your own work as evidence; it is no tool for watching someone else.
 - **Other shells and users.** Only the zsh terminals of the user who installed tlogger are
   recorded: not bash, not a graphical program and not another user. A terminal whose recording
-  was paused or refused is not recorded either, but a pause holds for that terminal alone: in auto
+  was paused or refused is not recorded either, but a pause holds for that shell alone: in auto
   mode, every other terminal goes on recording, and a new one records itself, passwords included.
-  `TLOGGER_DISABLE=1` and the `disable` file are what keep new terminals from recording.
+  A shell in a tmux or screen pane, or over ssh back to this machine, inside another recorded
+  terminal is in that terminal's recording, paused or not. Manual mode, `TLOGGER_MODE=manual`,
+  `TLOGGER_DISABLE=1` and the `disable` file keep new terminals from recording themselves.
 - **Its own environment.** tlogger trusts the environment it runs in: `PATH`, the config, and
   the variables that exist for the tests, such as `TLOGGER_PYTHON`, `TLOGGER_PROC`, `TLOGGER_NOW`,
   `TLOGGER_LOCK_WAIT` and `TLOGGER_TEST_TTIN_AFTER_WAKE`. Whoever can set them in your shell can

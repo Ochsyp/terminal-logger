@@ -44,8 +44,9 @@ to check by hand. It ends with `No warnings. Nothing was changed.` when every ch
 
 **Guard the volume.** When the logs live on a volume of their own, such as a LUKS volume mounted
 at `/srv/work`, name its mount point in `~/.config/tlogger/config` beside the log folder. Change
-the `logdir=` line that `install` wrote, and add the `logdir_mount=` line below it; a second line
-of one key is an error. Write no spaces around the `=`:
+the `logdir=` line that `install` wrote, and add the `logdir_mount=` line below it; a recording
+ignores a second line of one key, with a warning, and most commands refuse it. Write no space
+before the `=`:
 
 ```text
 logdir=/srv/work/tlogger
@@ -76,10 +77,12 @@ address. Each command's start time also goes into the recording itself, without 
 screen, and appears as a stamp line in the transcript.
 
 **Pause for anything private.** `tlogger stop` ends the recording, and the prompt shows `NOREC`.
-`tlogger start` records again, in a new session. Nothing typed in the paused shell reaches the
-logs. The pause holds for that shell alone: in auto mode, `zsh`, `exec zsh` or `source ~/.zshrc` in
-the same terminal starts a new recording, and so does every new terminal. For longer private work,
-open a terminal with `TLOGGER_MODE=manual` in its environment.
+`tlogger start` records again, in a new session. Nothing typed in the paused shell reaches its
+session. The pause holds for that shell alone: in auto mode, `zsh`, `exec zsh` or
+`source ~/.zshrc` in the same terminal starts a new recording, and so does every new terminal. A
+tmux or screen pane, or an ssh back to this machine, inside another recorded terminal is recorded
+there as well: pause in that terminal too, or work outside it. For longer private work, open a
+terminal with `TLOGGER_MODE=manual` in its environment, outside any recorded one.
 
 **Watch the prompt.** `REC` in green means this terminal is recorded, `NOREC` in red that it is
 not, and `EXT` in cyan that another recorder records it. When a recording cannot start, the
