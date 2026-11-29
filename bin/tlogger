@@ -3574,19 +3574,18 @@ doctor_folder() {
             doctor_test -L "$dir" || rc=$?
         fi
         # Neither is there: the reason of stat tells a missing one from one that cannot be looked at.
-        # In the C locale, set in the subshell, so that restoring the old one warns of nothing; and
-        # without the path, which may hold the same words.
+        # In the C locale, set in the subshell, so that restoring the old one warns of nothing. The
+        # reason ends the message, where no path can hold the same words.
         why=
         if (( rc == 1 )); then
             why=$(export LC_ALL=C; doctor_tool stat -c %f -- "$dir" 2>&1 > /dev/null) || rc=$?
             if timed_out "$rc"; then
                 rc=2
             fi
-            why=${why//"$dir"/}
         fi
         if (( rc > 1 )); then
             doctor_no_look "$rc" "$dir"
-        elif [[ $why != *'No such file or directory'* && $why != *'Not a directory'* ]]; then
+        elif [[ $why != *': No such file or directory' && $why != *': Not a directory' ]]; then
             doctor_line unknown folder "doctor cannot look at it; check its owner and mode by hand"
         elif (( create )); then
             doctor_create "$dir"
