@@ -428,7 +428,7 @@ render_outs() {
 
 @test "a line that a program draws again or erases after a resize leaves what it drew last" {
     need pyte
-    local c60 a70 pad
+    local c60 a70 pad el
     printf -v c60 'c%.0s' {1..60}
     printf -v a70 'a%.0s' {1..70}
     printf -v pad ' %.0s' {1..40}
@@ -446,6 +446,13 @@ render_outs() {
     assert_lines x ready out
     render_outs "x\\r\\n$a70" WINCH:24:40 '\e[10G\e[K\r\nout'
     assert_lines x aaaaaaaaa out
+    # Where nothing is left of the line, no blank lines go out for it, with EL and with ED.
+    for el in '\e[K' '\e[J'; do
+        render_outs 'x\e[20;60HRIGHT' WINCH:24:40 '\e[30G'"$el"'\e[2;1H'
+        assert_lines x
+        render_outs 'x\r\n'"$pad"'far' WINCH:24:40 '\e[10G'"$el"
+        assert_lines x
+    done
 }
 
 @test "a wrapped line keeps its own width through resizes, with no spaces added or lost" {
