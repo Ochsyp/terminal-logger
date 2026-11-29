@@ -243,6 +243,12 @@ scan() {
         "printf -v cmd 'exec script -qf %s' x"
         'print -v cmd "exec script -qf x"'
         'cmd=(stdbuf script log); $cmd'
+        'plugins=(exec script log); $plugins'
+        'plugins=( noglob command script log ); "${plugins[@]}"'
+        "print -u2 -v cmd 'exec script -q x'"
+        "print -C2 -z exec script -q x"
+        "print -f '%s' -v cmd 'exec script -q x'"
+        'printf "-v" cmd "exec script -q x"'
         'if command -v script >/dev/null; then'
         'which script >/dev/null || return'
         "echo 'a \\'; script -q"
@@ -307,6 +313,8 @@ scan() {
         '[[ $1 == script ]] && true'
         'if [ "$1" = script ]; then true; fi'
         'plugins=(git script zsh)'
+        'plugins=(sudo script git)'
+        'if (( $+commands[script] )); then true; fi'
     )
     scan "$(printf '%s\n' "${lines[@]}")"$'\n'
     [ "$status" -eq 0 ]
