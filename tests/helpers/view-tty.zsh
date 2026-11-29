@@ -48,8 +48,8 @@ show_begin() {
 }
 
 # Page the session of page_session, type Ctrl+C in the pager, then go to its last line and quit.
-# Each key waits for the pager's prompt, ':' or the name of the file, with EL behind it: a key that
-# less gets while the interrupt is still pending is aborted with it. Fails unless the last line shows
+# Each key waits for the EL behind the pager's prompt, which is ':' or the name of the file: less
+# drops a key that it gets while the interrupt is still pending. Fails unless the last line shows
 # and show returned 130, as bash notes the Ctrl+C once less has ended.
 show_interrupted() {
     show_begin

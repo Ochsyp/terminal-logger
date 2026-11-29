@@ -9,93 +9,131 @@ Each version is the GitHub release `vX.Y.Z`.
 
 ### Changed
 
-- A recording now refuses a faulty config, where it only warned: a config that is a symlink, not a
-  regular file, another user's or unreadable, or in a folder you cannot search; a line that is not
-  `key=value` and names `logdir`, `logdir_mount` or `engagement` in any case, such as
-  `logdir_mount = /srv/work`; and a second line of one of these three keys with another value. The
-  red notice names the file, and the line if there is one: write the line as `key=value`, with no
-  space before the key or the `=`, keep one line per key, and make the config a regular file of
+- A recording refuses a faulty config, where it only warned. These are faulty:
+  - a config that is a symlink, not a regular file, another user's or unreadable, or in a folder
+    that you cannot search;
+  - a line that is not `key=value` and names `logdir`, `logdir_mount` or `engagement` in any case,
+    such as `logdir_mount = /srv/work`;
+  - a second line of one of these three keys with another value.
+
+  The red notice names the file, and the line if there is one. Write the line as `key=value`, with
+  no space before the key or the `=`, and keep one line per key. Make the config a regular file of
   yours in a folder that you can search. A correct config records as before.
-- In auto mode, a terminal whose recording ended but could not be sealed stays open and is not
-  recorded, so that the reason can be read. It used to close.
 - With `logdir_mount` set, a log folder with `.` or `..` in its path, or one that a symlink leads
   off the volume, is refused.
+- In auto mode, a terminal whose recording ended but could not be sealed stays open and is not
+  recorded, so that the reason can be read. It used to close.
+- README, the other documents and the comments are written plainer, and what was wrong in them is
+  corrected. No code or message changes with that. CONTRIBUTING.md leaves what each test file does
+  to the comment at its top.
 - Repeated or unused code in `bin/tlogger`, `rcblock.awk` and `tlogger_view.py` is gone, with no
-  change in what they do, and CONTRIBUTING.md leaves what each test file does to the comment at
-  its top.
+  change in what they do.
 - `VERSION` is `1.0.1-dev` after the release of 1.0.0, so an install from a checkout of `main`
   names a development version again.
 
 ### Fixed
 
-- The transcript keeps lines that it lost: text printed below or above a scroll region, where the
-  cursor jumped into the region and later text overwrote other lines, and the end of an unfinished
-  line when the terminal gets narrower. It no longer joins two lines of which one had moved, as
-  after insert line, delete line or a scroll of part of the screen.
-- `tlogger show` shows a session in a folder that you cannot write in, as on a disk mounted
-  read-only. A command that takes the newest session says so when it is still being recorded. A
-  signal as a replay ends no longer leaves the terminal as the replay had it.
-- `tlogger install` no longer takes `script` as a variable name or a word, as in
-  `for script in …`, for another recorder, and finds one run as `/bin/script`. It takes the write
-  permission of group and others from the folders of the code, and a signal while it replaces a
-  release leaves no folder behind. Its `open:` line is true for terminals more than one release
-  back.
-- A job that `.zshenv` leaves running no longer holds up nearly every `tlogger` command.
+**Recording and the log folder**
+
 - A recording, `archive`, `prune` and `discard` refuse a volume of `logdir_mount` that a later mount
   hides. They used to look only for its row in the list of mounts.
-- `tlogger doctor` says when the volume of `logdir_mount` is hidden, and no longer that the first
-  recording creates a folder on it.
-- The warning of a config line that refuses a recording says so, where it called the line ignored. A
-  home folder reached through a symlink is shown as `~` in the messages outside the plugin.
-- `tlogger prune --delete` looks at the archive again before anything goes: it flushes it to its
-  disk and compares its sum, and it stops before a session when the archive changed or is gone. It
-  used to trust the check it made before the question. It also refuses an archive in memory, as on
-  `tmpfs` or the overlay of a live system, while the logs are not there, and one that lies in a
-  session it would remove.
-- `tlogger archive` takes any number of sessions, where about 2,700 were too many for one command.
-  `archive --verify` refuses a sparse member at once, archives and log folders may have names that
-  are not UTF-8, and archive stopped by HUP, INT, QUIT or TERM leaves no archive without its
-  `.sha256` file. For a session still recorded, it says to end the terminals with `exit` or Ctrl+D.
-- `tlogger doctor` no longer says ok where it does not know. It reads the last fstab entry without a
-  final newline, follows every device of a btrfs file system, takes the mount that the kernel
-  reaches and not one that a later mount hides, calls an NVMe drive with native multipath a disk,
-  and warns of a log folder that cannot be written in, that lies on a read-only volume, that the
-  first recording cannot create, or whose path holds `.` or `..` while `logdir_mount` is set.
-- `tlogger replay` passes `CSI J` only with the parameters 0, 1 and 2, so that no target can clear
+- The warning about a config line that makes a recording refuse says so. It used to call the line
+  ignored.
+- A command that reads the config's log folder says so when `TLOGGER_LOGDIR` names another.
+- Under a Turkish locale, the `TLOGGER_` presets count.
+- A job that `.zshenv` leaves running no longer holds up nearly every `tlogger` command.
+- A home folder reached through a symlink is shown as `~` in the messages outside the plugin.
+
+**Transcript, show and replay**
+
+- The transcript keeps text that it lost:
+  - text printed below or above a scroll region. The cursor jumped into the region, and later text
+    overwrote other lines;
+  - the end of an unfinished line when the terminal gets narrower. So a progress line may leave its
+    state before each time the terminal gets narrower.
+- A wrapped line of the transcript keeps its own width through resizes, so that no spaces come into
+  it.
+- In the transcript, text that follows a cursor movement up or down, or a line feed, behind a full
+  row lands where the terminal has it.
+- The transcript no longer joins two lines of which one had moved, as after insert line, delete
+  line or a scroll of part of the screen.
+- `tlogger show` shows a session in a folder that you cannot write in, as on a disk mounted
+  read-only.
+- A command that takes the newest session says so when it is still being recorded.
+- `tlogger replay` passes `CSI J` only with the parameters 0, 1 and 2. A target can no longer clear
   the scrollback with a 3 among other parameters, as QTerminal would take it.
+- A signal as a replay ends no longer leaves the terminal as the replay had it.
+
+**Seal, verify and list**
+
+- A sealed session whose `SEAL` is gone is `changed` for `verify` and `list` while its `MANIFEST`
+  line is there, and no longer `unsealed` or `ended`. `seal` refuses such a session before it
+  changes any file of it, unless its logs still match that line; then it gets its `SEAL` again.
+- Beside a `MANIFEST` that cannot be read, `seal` refuses a session that may have been sealed. It
+  never takes a `MANIFEST` that awk cannot read for one without a line.
+- `seal` refuses a session that gets a file while it works.
+- `seal` flushes the logs and `SEAL` to the disk before `SEAL` gets its name, so that a power cut
+  leaves no empty `SEAL`.
+- `seal` and `verify` no longer take a file name with a line end or a space for names of a session.
+  They refuse or name a folder that cannot be listed, and print file names without their control
+  characters. A path whose last part holds a control character names no session.
+- `verify --all` names a session whose folder became a symlink or a file, as `missing` or `moved`.
+  It also names a `MANIFEST` that cannot be read, which makes `verify` exit 1. It no longer stops at
+  a `SHA256SUMS` or `SEAL` that cannot be read, and exits 1 when its sort fails.
+- `list` no longer says `sealed` when nothing could be read.
+
+**Archive and prune**
+
+- `tlogger prune --delete` looks at the archive again before anything goes. It flushes the archive
+  to its disk and compares its sum, and it stops before a session when the archive changed or is
+  gone. It used to trust the check it made before the question.
+- `prune --delete` refuses an archive in memory, as on `tmpfs` or the overlay of a live system,
+  while the logs are not there. It also refuses an archive that lies in a session it would remove.
+- `tlogger archive` takes any number of sessions, where about 2,700 were too many for one command.
+- `archive` stopped by HUP, INT, QUIT or TERM leaves no archive without its `.sha256` file. For a
+  session still recorded, it says to end the terminals with `exit` or Ctrl+D.
+- `archive --verify` refuses a sparse member at once. Archives and log folders may have names that
+  are not UTF-8.
+
+**Doctor**
+
+- `tlogger doctor` no longer says ok where it does not know. It reads the last entry of an fstab
+  without a final newline, and follows every device of a btrfs file system. It takes the mount that
+  the kernel reaches, not one that a later mount hides, and calls an NVMe drive with native
+  multipath a disk.
+- It warns of a log folder that cannot be written in, that lies on a read-only volume, that the
+  first recording cannot create, or whose path holds `.` or `..` while `logdir_mount` is set.
+- It says when the volume of `logdir_mount` is hidden, and no longer that the first recording
+  creates a folder on it.
+
+**Install, upgrade and release**
+
+- `tlogger install` no longer takes `script` as a variable name or a word, as in
+  `for script in …`, for another recorder, and finds one run as `/bin/script`.
+- `install` takes the write permission of group and others from the folders of the code. A signal
+  while it replaces a release leaves no folder behind.
+- A terminal whose release is gone, as after two upgrades, seals its session with the current one.
+- `install` says that open terminals keep the release before, and its `open:` line is true for
+  terminals more than one release back. `uninstall` says that a terminal still recorded cannot seal
+  after it.
 - `ci/release-check` refuses an archive with any file or folder that the release contract does not
   list, also in `bin/`, `lib/` and `libexec/`, and a listed file that is no regular file.
-- A terminal whose release is gone, as after two upgrades, seals its session with the current one.
-  `install` says that open terminals keep the release before, and `uninstall` that a terminal still
-  recorded cannot seal after it.
-- `seal` refuses a session that gets a file while it works, and never takes a `MANIFEST` that awk
-  cannot read for one without a line. A command that reads the config's log folder says so when
-  `TLOGGER_LOGDIR` names another. Under a Turkish locale, the `TLOGGER_` presets count.
-- README, the guide and the help, corrected: a pause holds for one shell, and a terminal opened
-  meanwhile in auto mode records itself, passwords included. A tmux pane inside a recorded
-  terminal is recorded there even when the pane is paused.
+
+**README, the guide and the help, corrected**
+
+- A pause holds for one shell. A terminal opened meanwhile in auto mode records itself, passwords
+  included. A tmux pane inside a recorded terminal is recorded there even when the pane is paused.
 - `tlogger discard` removes a session that is not sealed. An `unsealed` one can be sealed with
-  `tlogger seal`, and an `unknown` one cannot; the notes of 1.0.0 called both a session that
-  cannot be sealed.
+  `tlogger seal`, and an `unknown` one cannot. The notes of 1.0.0 called both a session that cannot
+  be sealed.
 - A recording also creates a missing log folder on the mounted volume of `logdir_mount`, which the
-  notes of 1.0.0 left out. Closing a window leaves its session unsealed. `TLOGGER_LOGDIR` counts for
-  recording, not for the session commands. In a recorded terminal, the newest session is often the
-  one being recorded.
+  notes of 1.0.0 left out.
+- Closing a window leaves its session unsealed.
+- `TLOGGER_LOGDIR` counts for recording, not for the session commands.
+- In a recorded terminal, the newest session is often the one being recorded.
 - The rest is smaller: what `exit` prints in auto mode, the hidden stamp, `tlogger stop` in a
   subshell, the rules of the config and which commands refuse a faulty one, the example of `prune`,
   the checks of `archive --verify` and `discard`, and the links to `CONTRIBUTING.md`.
-- A sealed session whose `SEAL` is gone is `changed` for `verify` and `list`, and no longer
-  `unsealed` or `ended`, while its `MANIFEST` line is there. `seal` refuses such a session before
-  it changes any file of it, unless its logs still match that line; then it gets its `SEAL` again.
-  Beside a `MANIFEST` that cannot be read, `seal` refuses a session that may have been sealed.
-- `verify --all` names a session whose folder became a symlink or a file, as `missing` or `moved`,
-  and a `MANIFEST` that cannot be read, which makes `verify` exit 1. It no longer stops at a
-  `SHA256SUMS` or `SEAL` that cannot be read, and exits 1 when its sort fails.
-- `seal` and `verify` no longer take a file name with a line end or a space for names of a
-  session, refuse or name a folder that cannot be listed, and print file names without their
-  control characters. A path whose last part holds a control character names no session.
-- `seal` flushes the logs and `SEAL` to the disk before `SEAL` gets its name, so that a power cut
-  leaves no empty `SEAL`. `list` no longer says `sealed` when nothing could be read.
 
 ## [1.0.0] - 2026-11-29
 

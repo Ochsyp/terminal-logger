@@ -1,9 +1,10 @@
-# tlogger_view.py: the Python part of tlogger render, show and replay. render turns a session's
-# output.raw and timing into a plain-text transcript through a pyte screen; for replay, filter
-# keeps only an allow-list of terminal output and replay-timing cleans the timing for scriptreplay.
-# For tlogger archive, archive-write packs sealed sessions into a .tar.gz and archive-check checks
-# one; prune-check checks one for tlogger prune and lists the sums of its sessions. bin/tlogger
-# runs it as '/usr/bin/python3 -I tlogger_view.py <command>'; stdlib and pyte only.
+# tlogger_view.py: the Python part of tlogger render, show, replay, archive and prune. render turns
+# a session's output.raw and timing into a plain-text transcript through a pyte screen. For replay,
+# filter keeps only an allow-list of terminal output, and replay-timing cleans the timing for
+# scriptreplay. For archive, archive-write packs sealed sessions into a .tar.gz, and archive-check
+# checks one. For prune, prune-check checks one and lists the sums of its sessions. probe tells
+# whether Python, and pyte, can run. bin/tlogger runs it as
+# '/usr/bin/python3 -I tlogger_view.py <command>'; it imports only the standard library and pyte.
 
 import bisect
 import codecs
@@ -703,11 +704,11 @@ def cmd_filter(args):
         if suspend:
             signal.signal(signal.SIGTSTP, signal.SIG_IGN)
         _ignore_signals()
-        # A signal can come after a short write, before flush has dropped what was written. Sent
-        # again, the chunk would start in the middle of whatever the cut left open. RESTORE
-        # starts with ESC, which ends that. With --suspend, a filter that does not own the
-        # terminal, as when its shell has gone, writes nothing when stop has written RESTORE and
-        # nothing came since: the terminal may be another program's by then.
+        # A signal can come after a short write, before flush has dropped what was written. So the
+        # whole buffer is given up: sent again, it would repeat that part, in the middle of whatever
+        # the cut left open. RESTORE starts with ESC, which ends that. With --suspend, a filter that
+        # does not own the terminal, as when its shell has gone, writes nothing when stop has
+        # written RESTORE and nothing came since: the terminal may be another program's by then.
         del sink.buf[:]
         if suspend is None or suspend.foreground() or not suspend.restored:
             try:
@@ -728,8 +729,8 @@ def cmd_filter(args):
 # carries 'ROWS=<rows> COLS=<columns>', and 'H <delay> <name>[ <value>]', such as COLUMNS 80.
 # script prints the delay of an H line with %f, which writes a comma under a locale such as
 # de_DE; the other delays are integers around a literal dot. script writes at most 6 fraction
-# digits (microseconds) and scriptreplay 2.42 reads no more, so I, O and S lines allow 6 and
-# replay-timing drops a longer one rather than let scriptreplay stop there.
+# digits (microseconds) and scriptreplay 2.42 reads no more, so I, O and S lines allow 6.
+# replay-timing drops a line with more, at which scriptreplay would stop.
 _IO_LINE = re.compile(rb"([IO]) [0-9]{1,15}\.[0-9]{1,6} ([0-9]{1,15})")
 _S_LINE = re.compile(rb"S [0-9]{1,15}\.[0-9]{1,6} SIG(\S+)(?: (.*))?", re.DOTALL)
 _H_LINE = re.compile(rb"H [0-9]{1,15}[.,][0-9]{1,9} (\S+)(?: (.*))?", re.DOTALL)
@@ -864,8 +865,9 @@ class RawLog:
         return data
 
 
-# What script writes at the end of output.raw after the last O entry's bytes: a newline, then
-# 'Script done on ...' with the exit status, in the language of its locale, and a newline.
+# The most bytes that the trailer takes which script writes at the end of output.raw, after the
+# last O entry's bytes: a newline, then 'Script done on ...' with the exit status, in the language
+# of its locale, and a newline.
 _TRAILER_MAX = 1024
 
 
@@ -902,12 +904,12 @@ _MARKER = "[full-screen program: %dx%d, not kept here; replay shows it]"
 # newlines cannot grow a line, and the memory it takes, without bound.
 _JOIN_MAX = 65536
 
-# The most texts that a row keeps in _cut to go out before it, and what says that there were more.
+# The most texts that _cut keeps to go out before one row, and the line that says there were more.
 _CUT_MAX = 16
 _CUT_NOTE = "[more text of this line, cut by a narrower terminal, not kept here; replay shows it]"
 
-# The most characters that a cell takes combining marks up to: a character and its marks. pyte
-# normalizes the whole cell for each mark it adds, so without the cap a run of marks would cost
+# A cell takes combining marks until it holds this many characters, its own character included.
+# pyte normalizes the whole cell for each mark it adds, so without the cap a run of marks would cost
 # time that grows with its square, and a cell would grow with the run.
 _CELL_MAX = 8
 
@@ -1200,7 +1202,8 @@ def load_screen_class():
                 self.insert_lines(n)
             elif final == "M":
                 self._move_rows(self.cursor.y, -(n or 1))
-                # pyte 0.8 lets a row stay whose row to take was never drawn on.
+                # pyte 0.8 leaves a row as it is when the row to move into it was never drawn on.
+                # Reading each row here creates it.
                 for y in range(self.cursor.y, self.lines):
                     self.buffer[y]
                 self.delete_lines(n)
@@ -1556,7 +1559,7 @@ def load_screen_class():
                 if 0 < self.cursor.x <= self._cut[y][2]:
                     del self._cut[y]
                 elif self.cursor.x >= self.columns - 1:
-                    # Where the clipping put the cursor: this erases nothing of the text.
+                    # The cursor is where the clipping put it, so this erases none of the text.
                     self._changed(y)
                 elif self._cut[y][0]:
                     self._cut[y][1] = None
@@ -1732,7 +1735,8 @@ def load_screen_class():
                 same = [y for y in range(start, old_lines)
                         if self._done.get(y) == self._row_text(y)]
                 for y in range(start, old_lines):
-                    # The last column that stays, too, when a cursor past it comes back on it.
+                    # A cursor past the new width comes back on the last column that stays, so
+                    # text in that column counts too.
                     past = y == cursor_y and self.cursor.x >= columns
                     if self._reaches(y, columns - past):
                         self._keep_cut(y)
@@ -2151,18 +2155,19 @@ def cmd_probe(args):
 # Archives
 # ---------------------------------------------------------------------------------------------
 
-# An archive of tlogger archive is one gzip stream of a tar whose members are regular files
-# only, with no folder entries and no links: <name>/MANIFEST first, the whole MANIFEST of the
-# folder, then for each session <name>/<id>/<file> for each file its SHA256SUMS lists, in that
-# order, <name>/<id>/SHA256SUMS and <name>/<id>/SEAL. Each member keeps the mode of its file and
-# its time in whole seconds, with owner and group 0 and no user or group name.
+# An archive of tlogger archive is one gzip stream of a tar whose members are regular files only,
+# with no folder entries and no links. <name>/MANIFEST, the whole MANIFEST of the folder, comes
+# first. Then come, for each session, <name>/<id>/<file> for each file its SHA256SUMS lists, in that
+# order, <name>/<id>/SHA256SUMS and <name>/<id>/SEAL. Each member keeps the mode of its file and its
+# time in whole seconds, with owner and group 0 and no user or group name.
 
 # The files a seal covers, as bin/tlogger's SEAL_FILES lists them.
 SEAL_FILES = ("output.raw", "timing", "input.raw", "commands.tsv", "recorder", "started",
               "exited", "stop-requested")
 
 # A session id, as bin/tlogger's SESSION_NAME_RE takes it, and an engagement name, as its
-# ENGAGEMENT_RE does; the names of the files beside the sessions and a session id are none.
+# ENGAGEMENT_RE does. A session id is no engagement name, and neither is a name in _RESERVED, which
+# the files beside the sessions have.
 _SESSION_ID = re.compile(r"[0-9]{8}T[0-9]{6}Z-[A-Za-z0-9]{6}")
 _ENGAGEMENT = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
 _RESERVED = ("MANIFEST", "PRUNED")
@@ -2537,7 +2542,7 @@ def check_archive(fd, shown):
     except Failure:
         raise
     except (tarfile.TarError, EOFError, ValueError, IndexError):
-        # tarfile lets the last two out for headers that it cannot read, as of a sparse member.
+        # tarfile raises the last two for headers that it cannot read, as of a sparse member.
         if reader.error is not None:
             raise reader.error
         raise Failure("%s holds no tar data that tlogger can read" % shown)
@@ -2573,7 +2578,7 @@ def _check_sidecar(path, shown, result):
     """Check the .sha256 file beside the archive PATH, shown as SHOWN, against RESULT: it must
     hold the one line '<SHA-256>  <file name>', else that is a fault of RESULT. Returns the note
     for a missing one, else None."""
-    # The name as its bytes: it may not be UTF-8.
+    # The name goes in as its bytes, since it may not be UTF-8.
     want = os.fsencode("%s  %s\n" % (result.digest, os.path.basename(path)))
     try:
         fd = os.open(path + ".sha256", _O_READ)

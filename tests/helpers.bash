@@ -1,12 +1,8 @@
 # shellcheck shell=bash
-# Test helpers, sourced by every .bats file in tests/ through `load helpers`: the standard's
-# lib.bash first, as in every repository of the standard, then the helpers these tests add or
-# redefine. Each test gets its own home, so that neither the developer's git settings nor zsh
-# files can reach it. Also: need() for tests that only some machines can run, a zsh stub first on
-# PATH where zsh is missing, a fake sysfs, journal line checks, synthetic session logs for render,
-# show and replay, ended sessions and a fake /proc process for seal, verify, list, archive and
-# prune, the lock of seal and discard held by a test, folder snapshots, the shared refusal check,
-# and drive, which runs every e2e driver.
+# Test helpers, sourced by every .bats file in tests/ through `load helpers`. They load the
+# standard's lib.bash first, then add to it and redefine some of it. Each test gets its own home,
+# so that neither the developer's git settings nor zsh files can reach it. Where zsh is missing, a
+# zsh stub goes first on PATH.
 # shellcheck source=.github/standard/tests/lib.bash
 source "${BASH_SOURCE[0]%/*}/../.github/standard/tests/lib.bash"
 
@@ -17,9 +13,9 @@ REPO_ROOT="${BATS_TEST_DIRNAME%/*}"
 TLOGGER="$REPO_ROOT/bin/tlogger"
 GOLDEN_BLOCK="$REPO_ROOT/tests/golden/rc-block.zsh"
 
-# A stand-in for util-linux script that passes the smoke test of auto mode. Wherever install or
-# tlogger mode must pass that test, installer.bats and mode.bats name it, in TLOGGER_RECORDER or in
-# the config's recorder=, so that they run without script; e2e-auto.bats runs the real one.
+# A stand-in for util-linux script that passes the smoke test of auto mode. installer.bats and
+# mode.bats name it in TLOGGER_RECORDER or in the config's recorder= wherever install or tlogger
+# mode must pass that test, so that they run without script. e2e-auto.bats runs the real one.
 # shellcheck disable=SC2034 # The .bats files use it.
 STUB_RECORDER="$REPO_ROOT/tests/stub-bin/tlogger-test-recorder"
 
@@ -28,9 +24,9 @@ STUB_RECORDER="$REPO_ROOT/tests/stub-bin/tlogger-test-recorder"
 # shellcheck disable=SC2034 # The .bats files use it.
 STUB_IP="$REPO_ROOT/tests/stub-bin/tlogger-test-ip"
 
-# The python3 that the tests run libexec/tlogger_view.py with, VIEW, as bin/tlogger runs it: the
-# first python3 on PATH, or empty. need python3 checks that it runs, since on Windows the first
-# python3 on PATH can be the Store's stub, which only exits 9009.
+# PYTHON3 is the python3 that the tests run VIEW with: the first one on PATH, or empty. need python3
+# checks that it runs, since on Windows the first one can be the Store's stub, which only exits
+# 9009.
 PYTHON3=$(command -v python3 2> /dev/null) || PYTHON3=
 # shellcheck disable=SC2034 # The .bats files use it.
 VIEW="$REPO_ROOT/libexec/tlogger_view.py"
@@ -43,7 +39,7 @@ VIEW="$REPO_ROOT/libexec/tlogger_view.py"
 FILTER_RESTORE=$'\e[?1047l\e7\e[r\e8\e(B\e)B\e[0m\e[4l\e[?7h\e[?25h\e[?9l\e[?1000l\e[?1001l\e[?1002l\e[?1003l\e[?1005l\e[?1006l\e[?1015l\e[?1016l\e[?1004l\e[?2004l'
 
 # The real zsh, found before the stub can shadow it, or empty. Without one, tests/stub-bin goes
-# first on PATH, so that bin/tlogger still gets answers to what it asks zsh; the stub refuses to
+# first on PATH, so that bin/tlogger still gets answers to what it asks zsh. The stub refuses to
 # run when TLOGGER_CI=1, so CI cannot pass on it.
 REAL_ZSH=$(command -v zsh 2> /dev/null) || REAL_ZSH=
 if [[ $REAL_ZSH == "$REPO_ROOT/tests/stub-bin/zsh" ]]; then

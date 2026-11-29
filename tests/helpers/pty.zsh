@@ -1,7 +1,7 @@
-# Drives an interactive shell in a pseudo-terminal through zsh's own zsh/zpty module, for the
-# e2e-*.bats tests: types lines and keys, waits for output, a prompt segment or the end of a
-# process against a hard deadline, and frames commands with markers that give their output and
-# exit status. A wait that fails ends the driver with a report of the output; no tmux involved.
+# Drives an interactive shell in a pseudo-terminal through zsh's own zsh/zpty module, without tmux,
+# for the e2e-*.bats tests. It types lines and keys, and waits for output, a prompt segment or the
+# end of a process against a hard deadline. Markers around a command give its output and exit
+# status. A wait that fails ends the driver with a report of the output.
 
 if ! zmodload zsh/zpty zsh/zselect zsh/datetime 2> /dev/null; then
     print -ru2 -- 'pty: this zsh lacks the zsh/zpty, zsh/zselect or zsh/datetime module'
@@ -9,13 +9,13 @@ if ! zmodload zsh/zpty zsh/zselect zsh/datetime 2> /dev/null; then
 fi
 setopt extendedglob
 
-# The zpty command name. PTY_BUF holds the output no wait has consumed yet, PTY_LOG all output
-# read so far, PTY_BEFORE what the last pty_expect skipped before its text. PTY_OUT and PTY_STATUS
-# are the output and exit status of the last frame; PTY_ID, PTY_BANNER and PTY_BANNER_SGR come
-# from pty_session.
-# PTY_PID is the pid of the shell in the terminal, whose end cuts every wait short; pty_shell and
-# pty_auto_shell set it, and pty_auto_shell also sets PTY_OUTER, PTY_RECORDER and PTY_INNER.
-# PTY_SEQ counts the frames, and _pty_mark keeps the length of PTY_LOG when each frame began.
+# PTY_NAME is the zpty command name. PTY_BUF holds the output no wait has consumed yet, PTY_LOG all
+# output read so far, PTY_BEFORE what the last pty_expect skipped before its text. PTY_OUT and
+# PTY_STATUS are the output and exit status of the last frame. PTY_SEQ counts the frames, and
+# _pty_mark keeps the length of PTY_LOG when each frame began. PTY_ID, PTY_BANNER and PTY_BANNER_SGR
+# come from pty_session. PTY_PID is the pid of the shell in the terminal, whose end cuts every wait
+# short; pty_shell and pty_auto_shell set it. pty_auto_shell also sets PTY_OUTER, PTY_RECORDER and
+# PTY_INNER.
 typeset -g PTY_NAME=e2e PTY_BUF= PTY_LOG= PTY_BEFORE= PTY_OUT= PTY_ID= PTY_BANNER= PTY_BANNER_SGR=
 typeset -gi PTY_STATUS=0 PTY_SEQ=0 PTY_PID=0 PTY_OUTER=0 PTY_RECORDER=0 PTY_INNER=0
 typeset -ga _pty_mark
@@ -202,8 +202,8 @@ pty_out_is() {
 # '[<UTC> UTC] [<VPN list or no vpn>] [STATE]', followed by TAIL, such as ' e2e% ' or the line end
 # of a two-line prompt. Each field may come with its SGR colour codes, which zsh prints for %F and
 # %f. Ends the driver unless the readable UTC time and a VPN field open the segment. Consumes the
-# output up to the end of TAIL after that segment, prompts of another state before it included,
-# and sets PTY_BEFORE to the part before ']TAIL', without colour codes.
+# output up to the end of TAIL, with any prompts of another state before the segment, and sets
+# PTY_BEFORE to the part before ']TAIL', without colour codes.
 pty_segment() {
     local state=$1 tail=$2 sgr=$'\e''\[[0-9;]#m'
     local re='\[[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2} UTC\] \[[^]]+\] \['$state'$'
