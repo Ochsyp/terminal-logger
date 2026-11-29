@@ -525,7 +525,7 @@ assert_handshake_refuses() {
     # The root file system holds every log folder.
     assert_mount_ok / "$HOME/evidence/tlogger" ok
     assert_mount_ok / /srv/work/tlogger ok
-    # The guard reads mountinfo alone and creates nothing.
+    # The guard creates nothing.
     [ ! -e "$HOME/evidence" ]
 }
 

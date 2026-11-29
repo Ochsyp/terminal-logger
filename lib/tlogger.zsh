@@ -311,8 +311,9 @@ _tlogger_drop_empty() {
 # path, the last row of <TLOGGER_PROC>/self/mountinfo for that mount point, decoded and compared
 # as written, must be there and not an automount point (autofs), and LOGDIR must be MOUNT or lie
 # in it. Returns 0 when the check passes; otherwise sets REPLY to the reason and returns 1. A
-# mountinfo that cannot be read counts as not mounted. Reads mountinfo alone, with $(<file) and
-# without a fork, and touches nothing under MOUNT, so that it never mounts an automount.
+# mountinfo that cannot be read counts as not mounted. LOGDIR may hold no . or .., and no symlink
+# may lead it off the volume. Reads mountinfo, with $(<file) and without a fork, and touches nothing
+# under MOUNT until it is found mounted, so that it never mounts an automount.
 _tlogger_mount_ok() {
     emulate -L zsh
     local mount=$1 logdir=$2 content= line point type= found=

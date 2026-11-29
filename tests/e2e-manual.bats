@@ -703,3 +703,30 @@ EOF
     [ -f "$DIR/SEAL" ]
     [ ! -e "$DIR/stop-requested" ]
 }
+
+@test "after tlogger start, a failed seal returns to the prompt with the reason, also after a pause" {
+    mkdir -p "$SESSIONS"
+    chmod 700 "$SESSIONS"
+    mkdir -m 700 "$SESSIONS/MANIFEST"
+    drive << 'EOF'
+pty_shell
+pty_begin 'tlogger start'
+start=$REPLY
+pty_session
+pty_send exit
+pty_end $start
+(( PTY_STATUS == 0 )) || pty_fail "tlogger start returned $PTY_STATUS"
+pty_out_has 'tlogger: recording ended; this terminal is NOT recorded' || pty_fail 'no notice that the recording ended'
+pty_out_has "session $PTY_ID is not fully sealed, for the reason above; tlogger seal $PTY_ID tries again" ||
+    pty_fail 'no notice that the seal failed'
+pty_begin 'tlogger start'
+start=$REPLY
+pty_session
+pty_send 'tlogger stop'
+pty_end $start
+(( PTY_STATUS == 0 )) || pty_fail "tlogger start returned $PTY_STATUS after tlogger stop"
+pty_out_has 'tlogger: recording paused; this terminal is NOT recorded' || pty_fail 'no notice of the pause'
+pty_out_has "session $PTY_ID is not fully sealed" || pty_fail 'no notice that the seal failed after the pause'
+EOF
+    [ "$(session_names | wc -l)" -eq 2 ]
+}

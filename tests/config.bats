@@ -503,6 +503,20 @@ bash_config_error() {
     load_error
     chmod 600 "$CONFIG"
     [ "$output" = "$conf is not readable; $want" ]
+    # A folder on the way that cannot be searched may hide a config; both readers say so.
+    for line in "$CONF_DIR" "$HOME/.config"; do
+        chmod 600 "$line"
+        load_error
+        chmod 700 "$line"
+        [ "$output" = "$conf lies in a folder that you cannot search; $want" ]
+        chmod 600 "$line"
+        run_tlogger list
+        chmod 700 "$line"
+        [ "$status" -eq 1 ]
+        [[ $stderr == *"$conf lies in a folder that you cannot search; fix it by hand" ]]
+        load_error
+        [ "$output" = none ]
+    done
 }
 
 @test "a working config, other faults and no config at all are no error" {
@@ -512,6 +526,7 @@ bash_config_error() {
     for text in 'logdir=/srv/work/logs'$'\n''logdir_mount=/srv/work'$'\n''engagement=acme' \
         'logdir_mount= /srv/work ' 'logdir_mount=' '# logdir_mount = /srv/work' \
         'logdir_mount=/srv/work'$'\n''logdir_mount=/srv/work' 'just text' 'mode = auto' \
+        'logdir=/srv/work'$'\n''logdir=/srv/work/' \
         'mode=auto'$'\n''mode=manual' 'logdir=relative' 'colour=blue' 'logdir_mount=relative'; do
         printf '%s\n' "$text" > "$CONFIG"
         load_error
@@ -523,8 +538,9 @@ bash_config_error() {
 }
 
 @test "lib/config.zsh takes the names of the presets from a list, not from the case of a locale" {
-    # A Turkish locale maps i to a dotted capital I, which no exported TLOGGER_ name holds.
-    run ! grep -nE '\(U\)|:u\}' "$REPO_ROOT/lib/config.zsh"
+    # A Turkish locale maps i to a dotted capital I, which no exported TLOGGER_ name holds, and I
+    # to a dotless one. Comments may name the flags.
+    run ! grep -nE '^[^#]*(\(U\)|:u\}|\(#i\))' "$REPO_ROOT/lib/config.zsh"
 }
 
 @test "lib/config.zsh and read_config read the same mode, logdir, engagement and logdir_mount" {

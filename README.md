@@ -502,8 +502,8 @@ its path.
 For a recording, an invalid value gets its default and one warning, except for `logdir_mount` and
 `engagement`: there an invalid value makes a recording refuse, since a check that turned itself off,
 or a session in the wrong folder, would go unnoticed. For the same reason, these refuse a recording,
-with the red notice that names the file and the line: a config that is a symlink, not a regular
-file, another user's or unreadable; a line that is not `key=value` and names `logdir`,
+with the red notice that names the file, and the line if there is one: a config that is a symlink,
+not a regular file, another user's or unreadable, or that lies in a folder you cannot search; a line that is not `key=value` and names `logdir`,
 `logdir_mount` or `engagement` in any case, such as `logdir_mount = /srv/work`; and a second line of
 one of these three keys with another value. Any other line that is not `key=value`, and any other
 second line of a key, is ignored with a warning. A config that cannot be read counts as empty for

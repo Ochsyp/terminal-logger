@@ -1659,6 +1659,18 @@ STAND_IN
     want="tlogger: cannot read $SHOWN/MANIFEST, so seal cannot tell whether session $id was sealed"
     assert_refused 1 "$want before"
     [ "$(modes_of "$LOGS/$id"; cat "$LOGS/$id"/*)" = "$before" ]
+    # A sealed session whose SEAL names another sum than its line gets no second line either.
+    run_tlogger verify "$id"
+    [ "$status" -eq 1 ]
+    make_session 20261112T110000Z-bbbbbb
+    run_tlogger seal 20261112T110000Z-bbbbbb
+    [ "$status" -eq 0 ]
+    before=$(cat "$LOGS/MANIFEST")
+    run --separate-stderr env PATH="$dir:$PATH" \
+        bash "$TLOGGER" seal 20261112T110000Z-bbbbbb < /dev/null
+    want="tlogger: session 20261112T110000Z-bbbbbb is sealed, but cannot read $SHOWN/MANIFEST;"
+    assert_refused 1 "$want tlogger seal 20261112T110000Z-bbbbbb adds its line once that is fixed"
+    [ "$(cat "$LOGS/MANIFEST")" = "$before" ]
 }
 
 @test "a command that reads the config's log folder says so when TLOGGER_LOGDIR names another" {

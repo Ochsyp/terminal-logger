@@ -10,10 +10,10 @@
 # keeps its first value and an unknown key is ignored. An exported TLOGGER_<KEY in upper case>
 # that is not empty wins over the file. An invalid value, or a line that is not key=value, gets
 # one warning on stderr, and the key keeps its default. The key error holds, for _tlogger_preflight
-# to refuse a recording with, the first fault that may have turned off a check or sent a session
-# into the wrong folder: a file that was not read, a line that is not key=value and names logdir,
-# logdir_mount or engagement in any case, or a second line of one of them with another value; it
-# is empty otherwise. vpn_ifaces is kept as its patterns joined
+# to refuse a recording with, the first of these faults: a file that was not read, in a folder that
+# cannot be searched among them; a line that is not key=value and names logdir, logdir_mount or
+# engagement in any case; or a second line of one of them with another value. It is empty
+# otherwise, also for an invalid logdir, which gets its default. vpn_ifaces is kept as its patterns joined
 # by single spaces. engagement and logdir_mount are empty by default, which means no engagement
 # and no mount check, and an empty value means the same; logdir_mount drops its trailing slashes,
 # but / stays. An invalid value of either is kept as it is, without a warning, so that
@@ -24,7 +24,10 @@ _tlogger_load_config() {
     emulate -L zsh
     setopt extendedglob
     local home=${${HOME-}%%/##} base cfg_dir state_dir file shown_file content line key value why
-    local shown_default name err=
+    local shown_default name err= dir
+    # ASCII letters of either case, whatever the locale: (#i) may take a Turkish I for another one.
+    local ld='[Ll][Oo][Gg][Dd][Ii][Rr]' mt='[Mm][Oo][Uu][Nn][Tt]'
+    local en='[Ee][Nn][Gg][Aa][Gg][Ee][Mm][Ee][Nn][Tt]'
     local -i n
     local -a lines keys pats bad
     local -A def raw origin presets
@@ -79,6 +82,16 @@ _tlogger_load_config() {
         content=
         err='is not readable'
         print -ru2 -- "tlogger: warning: $shown_file is not readable; using the defaults"
+    elif [[ ! -e $file ]]; then
+        # A missing config is fine, but a folder on the way that cannot be searched may hide one.
+        dir=$cfg_dir
+        while [[ ! -e $dir && $dir == ?*/* ]]; do
+            dir=${dir:h}
+        done
+        if [[ -d $dir && ! -x $dir ]]; then
+            err='lies in a folder that you cannot search'
+            print -ru2 -- "tlogger: warning: $shown_file $err; using the defaults"
+        fi
     fi
     if [[ -n $err ]]; then
         err="$shown_file $err; no setting of it counts until that is fixed"
@@ -93,11 +106,11 @@ _tlogger_load_config() {
             print -ru2 -- "tlogger: warning: $shown_file line $n is not a key=value line; ignored"
             # The longest name first; logdir is part of logdir_mount.
             key=
-            if [[ $line == (#i)*logdir_mount* ]]; then
+            if [[ $line == *${~ld}*${~mt}* ]]; then
                 key=logdir_mount
-            elif [[ $line == (#i)*logdir* ]]; then
+            elif [[ $line == *${~ld}* ]]; then
                 key=logdir
-            elif [[ $line == (#i)*engagement* ]]; then
+            elif [[ $line == *${~en}* ]]; then
                 key=engagement
             fi
             if [[ -n $key && -z $err ]]; then
@@ -113,7 +126,9 @@ _tlogger_load_config() {
         if (( ${+raw[$key]} )); then
             print -ru2 -- "tlogger: warning: $shown_file line $n repeats the key $key; ignored"
             value=${${${line#*=}##[[:space:]]#}%%[[:space:]]#}
-            if [[ $key == (logdir|logdir_mount|engagement) && $value != "$raw[$key]" && -z $err ]]
+            # Trailing slashes make no other value of a folder.
+            if [[ $key == (logdir|logdir_mount|engagement) && -z $err &&
+                ${value%%/##} != "${raw[$key]%%/##}" ]]
             then
                 err="$shown_file line $n sets $key again, to another value; keep one line"
             fi

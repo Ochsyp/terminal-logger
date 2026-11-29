@@ -10,9 +10,9 @@ Each version is the GitHub release `vX.Y.Z`.
 ### Changed
 
 - A recording now refuses a faulty config, where it only warned: a config that is a symlink, not a
-  regular file, another user's or unreadable; a line that is not `key=value` and names `logdir`,
+  regular file, another user's or unreadable, or in a folder you cannot search; a line that is not `key=value` and names `logdir`,
   `logdir_mount` or `engagement` in any case, such as `logdir_mount = /srv/work`; and a second line
-  of one of these three keys with another value. The red notice names the file and the line: write
+  of one of these three keys with another value. The red notice names the file, and the line if there is one: write
   the line as `key=value`, with no space before the key or the `=`, keep one line per key, and make
   the config a regular file of yours. A correct config records as before.
 - In auto mode, a terminal whose recording ended but could not be sealed stays open and is not
@@ -27,8 +27,8 @@ Each version is the GitHub release `vX.Y.Z`.
 - A terminal whose release is gone, as after two upgrades, seals its session with the current one.
   `install` says that open terminals keep the release before, and `uninstall` that a terminal still
   recorded cannot seal after it.
-- `seal` refuses a session that gets a file while it works, and one that was sealed when the
-  `MANIFEST` cannot be read by awk. A command that reads the config's log folder says so when
+- `seal` refuses a session that gets a file while it works, and never takes a `MANIFEST` that awk
+  cannot read for one without a line. A command that reads the config's log folder says so when
   `TLOGGER_LOGDIR` names another. Under a Turkish locale, the `TLOGGER_` presets count.
 - README, the guide and the help, corrected: a pause holds for one shell, and a terminal opened
   meanwhile in auto mode records itself, passwords included. A tmux pane inside a recorded

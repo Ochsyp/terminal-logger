@@ -1893,12 +1893,20 @@ ensure_dir() {
 # An invalid engagement does not stop the reading, so that any other error still wins; when it is
 # the only one, CONFIG_ENGAGEMENT_BAD is 1 and the other values are read.
 read_config() {
-    local line key value n=0 bad_engagement=''
+    local line key value n=0 bad_engagement='' dir
     local blank_re='^[[:space:]]*(#|$)' key_re='^[a-z][a-z0-9_]*='
     local -A seen=()
     CONFIG_MODE='' CONFIG_LOGDIR='' CONFIG_RECORDER='' CONFIG_RECORDER_LINE=0 CONFIG_ERROR=''
     CONFIG_ENGAGEMENT='' CONFIG_LOGDIR_MOUNT='' CONFIG_ENGAGEMENT_BAD=0
     if [[ ! -e $CONFIG_FILE && ! -L $CONFIG_FILE ]]; then
+        # A folder on the way that cannot be searched may hide a config.
+        dir=${CONFIG_FILE%/*}
+        while [[ ! -e $dir && $dir == ?*/* ]]; do
+            dir=${dir%/*}
+        done
+        if [[ -d $dir && ! -x $dir ]]; then
+            CONFIG_ERROR="lies in a folder that you cannot search"
+        fi
         return 0
     fi
     if [[ -L $CONFIG_FILE || ! -f $CONFIG_FILE ]]; then
@@ -4467,7 +4475,12 @@ seal_run() {
         # Nothing else is written: no SEAL, no SHA256SUMS and no log. A line there already ends it
         # without a write, so that a read-only MANIFEST stays fine, as long as it has the sum
         # SEAL names; manifest_add checks again under its lock.
-        line=$(manifest_line "$manifest" "$id")
+        line=$(manifest_line "$manifest" "$id") || {
+            SEAL_RESULT=refused
+            WHY="session $id is sealed, but cannot read $(shown "$manifest");"
+            WHY+=" tlogger seal $id adds its line once that is fixed"
+            return 1
+        }
         if [[ -n $line ]]; then
             if [[ ${line%% *} == "$(seal_sum "$dir" 2> /dev/null)" ]]; then
                 return 0
@@ -4597,6 +4610,10 @@ seal_run() {
         if [[ ( -e $dir/$f || -L $dir/$f ) && " ${files[*]} " != *" $f "* ]]; then
             rm -f -- "$tmp" 2> /dev/null || true
             WHY="session $id changed while it was sealed; run tlogger seal $id again"
+            if [[ -n $line ]]; then
+                WHY="session $id changed while it was sealed again; tlogger verify $id names what"
+                WHY+=" changed"
+            fi
             return 1
         fi
     done
@@ -4666,7 +4683,7 @@ manifest_line() {
 # first. Sets MANIFEST_ADDED to 1 when it appended, else 0; sets WHY and fails when it cannot
 # read or write the file.
 manifest_add() {
-    local manifest=$1 id=$2 sum=$3 only_missing=${4:-0} rc=0
+    local manifest=$1 id=$2 sum=$3 only_missing=${4:-0} rc=0 line
     MANIFEST_ADDED=0
     if [[ -L $manifest || ( -e $manifest && ! -f $manifest ) ]]; then
         WHY="session $id is sealed, but $(shown "$manifest") is a symlink or not a regular file;"
@@ -4682,7 +4699,8 @@ manifest_add() {
         if [[ ! -r $manifest ]]; then
             exit 3
         fi
-        if (( only_missing )) && [[ -n $(manifest_line "$manifest" "$id") ]]; then
+        line=$(manifest_line "$manifest" "$id") || exit 3
+        if (( only_missing )) && [[ -n $line ]]; then
             exit 10
         fi
         if [[ -s $manifest && -n $(tail -c 1 "$manifest") ]]; then
