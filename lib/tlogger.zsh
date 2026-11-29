@@ -1103,10 +1103,10 @@ _tlogger_autostart_why() {
 # Autostart: record this new terminal with _tlogger_record, as tlogger start does, unless
 # _tlogger_autostart_why finds a reason not to, in which case it does nothing and prints nothing.
 # A recording that ended, started and exited without stop-requested, exits this shell with the
-# recorder's exit status, so that the window closes, and prints nothing. After a pause or a
-# failure, whose notices _tlogger_record prints, it returns 0, and the rest of the rc loads in an
-# ordinary NOREC shell. The exit runs here, one function deep, for the reason tlogger gives for
-# its own. Called once, by the plugin's last lines, after _tlogger_init succeeded.
+# recorder's exit status, so that the window closes, and prints only the line of the seal. After a
+# pause or a failure, whose notices _tlogger_record prints, it returns 0, and the rest of the rc
+# loads in an ordinary NOREC shell. The exit runs here, one function deep, for the reason tlogger
+# gives for its own. Called once, by the plugin's last lines, after _tlogger_init succeeded.
 _tlogger_autostart() {
     emulate -L zsh
     local REPLY

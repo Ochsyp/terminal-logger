@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # tlogger: install, remove and report the zsh plugin that records terminal sessions as evidence
 # for penetration tests, set its mode and engagement, check where the logs lie, render, show,
-# replay, seal and verify the sessions, archive and prune them, and discard one that cannot be
+# replay, seal and verify the sessions, archive and prune them, and discard one that is not
 # sealed. It manages a 4-line block at the top of the zsh rc, the plugin files, the config and the
 # state folders; the plugin does the recording, on tlogger start or, in auto mode, in every new
 # terminal.
@@ -403,8 +403,8 @@ Commands:
   doctor     Check, and change nothing, that the log folder is private and lies on a mounted,
              encrypted volume that keeps Unix permissions.
   render     Write the plain-text transcript of a session to transcript.txt in its folder.
-  show       Page the transcript of a session, rendered first when it is missing or older
-             than the logs.
+  show       Page the transcript of a session, rendered first when it is missing, older than
+             the logs or not what render writes.
   replay     Replay a session in this terminal at its recorded pace, through a filter that
              drops the escape sequences a target could abuse.
   seal       Seal a session whose recording has ended: SHA256SUMS over its logs, the logs
@@ -417,7 +417,7 @@ Commands:
              .archive of the log folder, and print its SHA-256. It removes nothing.
   prune      Remove the sessions of one folder that a checked archive holds: a dry run unless
              --delete is given and the folder's name confirmed. PRUNED records each removal.
-  discard    Remove one session that cannot be sealed, unsealed or without a recorder file,
+  discard    Remove one session that is not sealed, unsealed or without a recorder file,
              once you type its id or give it as --confirm ID. PRUNED records it first.
   version    Print the version.
   help       Show this help; -h and --help do the same.
@@ -6303,7 +6303,7 @@ discard_in_logdir() {
     [[ -n $real && $out == *$'\n'* && ( $up == "$real" || $upup == "$real" ) ]]
 }
 
-# tlogger discard SESSION [--confirm ID]: remove one session that cannot be sealed, unsealed or
+# tlogger discard SESSION [--confirm ID]: remove one session that is not sealed, unsealed or
 # without a recorder file, named by its id or by a path to its folder (see resolve_session),
 # never the newest by default; a path whose folder is the log folder or a folder in it gets the
 # checks of an id (see discard_in_logdir). It takes the folder's device and inode at once, refuses

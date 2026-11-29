@@ -14,6 +14,19 @@ Each version is the GitHub release `vX.Y.Z`.
 
 ### Fixed
 
+- README, the guide and the help, corrected: a pause holds for one shell, and a terminal opened
+  meanwhile in auto mode records itself, passwords included. A tmux pane inside a recorded
+  terminal is recorded there even when the pane is paused.
+- `tlogger discard` removes a session that is not sealed. An `unsealed` one can be sealed with
+  `tlogger seal`, and an `unknown` one cannot; the notes of 1.0.0 called both a session that
+  cannot be sealed.
+- A recording also creates a missing log folder on the mounted volume of `logdir_mount`, which the
+  notes of 1.0.0 left out. Closing a window leaves its session unsealed. `TLOGGER_LOGDIR` counts for
+  recording, not for the session commands. In a recorded terminal, the newest session is often the
+  one being recorded.
+- The rest is smaller: what `exit` prints in auto mode, the hidden stamp, `tlogger stop` in a
+  subshell, the rules of the config and which commands refuse a faulty one, the example of `prune`,
+  the checks of `archive --verify` and `discard`, and the links to `CONTRIBUTING.md`.
 - A sealed session whose `SEAL` is gone is `changed` for `verify` and `list`, and no longer
   `unsealed` or `ended`, while its `MANIFEST` line is there. `seal` refuses such a session before
   it changes any file of it, unless its logs still match that line; then it gets its `SEAL` again.
