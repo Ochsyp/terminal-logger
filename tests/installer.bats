@@ -1161,7 +1161,7 @@ changed_release() {
     [[ $old == */.old.* ]]
     (cd "$old" && sha256sum --quiet --check MANIFEST)
     [ "$(sha_of "$old/lib/tlogger.zsh")" = "$OLD_PLUGIN" ]
-    [[ $stderr == *"tlogger: warning: the old release is left as ~/${old#"$HOME"/}; move it to"* ]]
+    [[ $stderr == *"tlogger: warning: the old release is left as ~/${old#"$HOME"/}; put it back as"* ]]
     # As the message says, or the next install puts a release there again.
     install_from "$SRC"
     [ "$status" -eq 0 ]

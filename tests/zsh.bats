@@ -139,6 +139,7 @@ make_plugin_release() {
         run_tlogger status
         [ "$status" -eq 3 ]
         [[ $stderr != *'zsh reported'* && $stderr != *'did not answer'* ]]
+        [[ $output == *'~/.zshrc ('* ]]
     done
 }
 

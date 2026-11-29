@@ -223,6 +223,28 @@ scan() {
         'plugins=(git script zsh); script -q'
         'echo started `script -q`'
         'printf "%s" "$(script -q)"'
+        'exec $(command -v script || echo /usr/bin/script) -qf ~/log'
+        'exec "$(which script || echo /usr/bin/script)" -qf ~/log'
+        'S=$(command -v script || true); [[ -n $S ]] && exec $S -qf ~/log'
+        'eval "$(echo exec script -qf log ;)"'
+        'command -v script >/dev/null && exec $_ -qf ~/log'
+        'for script in /usr/local/bin/script /usr/bin/script ; do exec $script -q x; done'
+        'typeset script ; script=$commands[script]; exec $script -q x'
+        'cmd=( exec script log ); $cmd'
+        'cmd=(exec script log); "${cmd[@]}"'
+        'cmd=(command script ); $cmd -qf ~/log'
+        'tmux new -c . script'
+        'env -C . script'
+        'tmux new -s print script -q log'
+        'print -z exec script -qf log'
+        '(echo script -q >/tmp/a); . /tmp/a'
+        'source <(echo exec script -qf log;)'
+        'eval "echo a; script -q"'
+        "printf -v cmd 'exec script -qf %s' x"
+        'print -v cmd "exec script -qf x"'
+        'cmd=(stdbuf script log); $cmd'
+        'if command -v script >/dev/null; then'
+        'which script >/dev/null || return'
         "echo 'a \\'; script -q"
     )
     local expected=none i
@@ -277,11 +299,11 @@ scan() {
         '[[ -f ${DIR}script ]] && source ${DIR}script'
         'cp ${n}script /tmp'
         '${ROOT}/bin/script x'
+        'echo hi >script'
+        'echo hi >script 2>&1'
+        'echo hi >/usr/bin/script'
         'source script'
         '. script'
-        'which script'
-        'command -v script'
-        'if command -v script >/dev/null; then true; fi'
         '[[ $1 == script ]] && true'
         'if [ "$1" = script ]; then true; fi'
         'plugins=(git script zsh)'
@@ -289,6 +311,20 @@ scan() {
     scan "$(printf '%s\n' "${lines[@]}")"$'\n'
     [ "$status" -eq 0 ]
     [ "$output" = none ]
+}
+
+@test "a long list of words is scanned at once by every awk" {
+    local awk line words='git docker kubectl typescript terraform autosuggestions highlighting'
+    words+=' completions history substring search colored pages'
+    for line in "plugins=($words)" "plugins=($words" "plugins=($words zsh-x)" \
+        "plugins=($words script -q" "echo $words script" "echo $words script |" "local $words script" "local $words script -" \
+        "echo \"$words script" "printf '%s' \"$words\" '$words' script ("; do
+        printf '%s\n' "$line" > "$BATS_TEST_TMPDIR/rc"
+        for awk in "${AWKS[@]}"; do
+            run env LC_ALL=C timeout 20 "$awk" -f "$RCBLOCK" < "$BATS_TEST_TMPDIR/rc"
+            [ "$status" -eq 0 ]
+        done
+    done
 }
 
 @test "script in a comment is not foreign" {

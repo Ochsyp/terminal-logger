@@ -495,6 +495,27 @@ assert_doctor() {
     assert_check log encryption ok LUKS2
 }
 
+@test "with a home that is a symlink, the advised lines of the config make the volume ok" {
+    local real
+    mv "$HOME" "$BATS_TEST_TMPDIR/real-home"
+    ln -s real-home "$HOME"
+    real=$(readlink -f -- "$HOME")
+    root_on_lvm
+    mount_row 254:0 "$real/.local" ext4 "$LUKS_SOURCE"
+    run_tlogger doctor
+    assert_doctor 1
+    assert_check log volume warn 'logdir_mount=~/.local (with ~ written out as its real path' \
+        'in logdir too'
+    # The volume alone as a real path: the log folder has to be one too.
+    write_config "logdir_mount=$real/.local"$'\n'
+    run_tlogger doctor
+    assert_doctor 1
+    assert_check log volume warn 'does not lie on' 'write both with the real path of ~'
+    write_config "logdir=$real/.local/state/tlogger/sessions"$'\n'"logdir_mount=$real/.local"$'\n'
+    run_tlogger doctor
+    assert_check log volume ok
+}
+
 @test "of two mounts at the point of logdir_mount the upper one counts, whatever the order" {
     local id
     root_on_lvm
