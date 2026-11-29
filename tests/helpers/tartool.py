@@ -14,6 +14,8 @@
 #     --hardlink MEMBER TO  a hard link member MEMBER that names TO
 #     --device MEMBER       a character device member MEMBER, mode 0400
 #     --dir MEMBER          a folder member MEMBER, mode 0700
+#     --sparse MEMBER SIZE  a sparse member MEMBER of type 0, mode 0400, without data, whose PAX
+#                           headers give it SIZE bytes, all of them a hole
 #     --trailing-same       non-zero bytes after the end of the tar, in the same gzip stream
 #     --trailing-gzip       a second gzip stream of non-zero bytes after the first
 #
@@ -109,6 +111,11 @@ def pack(folder, name, out, ops):
         elif op == "--dir":
             items.append((member(ops[i + 1], tarfile.DIRTYPE, 0o700), b""))
             i += 2
+        elif op == "--sparse":
+            info = member(ops[i + 1])
+            info.pax_headers = {"GNU.sparse.map": "0,0", "GNU.sparse.realsize": ops[i + 2]}
+            items.append((info, b""))
+            i += 3
         elif op == "--trailing-same":
             trailing_same = True
             i += 1

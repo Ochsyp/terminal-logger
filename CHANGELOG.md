@@ -25,6 +25,13 @@ Each version is the GitHub release `vX.Y.Z`.
 
 ### Fixed
 
+- `tlogger prune --delete` looks at the archive again before anything goes: it flushes it to its
+  disk, reads it from there and compares its sum, and it stops before any later session when the
+  archive changed or is gone. It used to trust the check it made before the question.
+- `tlogger archive` takes any number of sessions, where about 2,700 were too many for one command.
+  `archive --verify` refuses a sparse member at once, archives and log folders may have names that
+  are not UTF-8, and a signal at no moment leaves an archive without its `.sha256` file. For a
+  session still recorded, archive says to end the terminals with `exit` or Ctrl+D.
 - `tlogger doctor` no longer says ok where it does not know. It reads the last fstab entry without a
   final newline, follows every device of a btrfs file system, takes the mount that the kernel
   reaches and not one that a later mount hides, calls an NVMe drive with native multipath a disk,
