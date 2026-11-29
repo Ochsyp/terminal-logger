@@ -47,6 +47,27 @@ show_begin() {
     SHOW_FRAME=$REPLY
 }
 
+# Page the session of page_session, type Ctrl+C in the pager, then go to its last line and quit.
+# Each key waits for the pager's prompt, ':' or the name of the file, with EL behind it: a key that
+# less gets while the interrupt is still pending is aborted with it. Fails unless the last line shows
+# and show returned 130, as bash notes the Ctrl+C once less has ended.
+show_interrupted() {
+    show_begin
+    pty_expect '# DERIVED transcript'
+    pty_expect page-line-015
+    pty_expect $'\e[K'
+    pty_type $'\x03'
+    # The bell, and the page drawn again.
+    pty_expect $'\a'
+    pty_expect page-line-015
+    pty_expect $'\e[K'
+    pty_type G
+    pty_expect page-line-200
+    pty_type q
+    pty_end $SHOW_FRAME
+    (( PTY_STATUS == 130 )) || pty_fail "show returned $PTY_STATUS after Ctrl+C and q"
+}
+
 # Quit the pager with q, and fail unless show returned 0.
 show_quit() {
     pty_type q

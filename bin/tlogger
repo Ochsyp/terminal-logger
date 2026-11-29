@@ -4091,9 +4091,10 @@ check_session_dir() {
 # logdir, else the default. Exits 3 when the log folder is missing or holds no session, 1 for an
 # argument that is no id, an id without a folder or with more than one, an unsafe config, a log,
 # engagement or holding folder that check_holder_dir refuses, or a folder that check_session_dir
-# refuses.
+# refuses. Without an argument, says on stderr when the session it took is still being recorded, as
+# in a recorded terminal.
 resolve_session() {
-    local arg=$1 logdir dir parent
+    local arg=$1 logdir dir parent newest=0
     local -a matches=()
     if [[ $arg == */* ]]; then
         dir=$(strip_slashes "$arg")
@@ -4136,7 +4137,7 @@ resolve_session() {
             die 3 "no sessions in $(shown "$logdir")"
         fi
         # SESSIONS is sorted by id, so copies of the newest id come last.
-        arg=${SESSIONS[-1]##*/}
+        arg=${SESSIONS[-1]##*/} newest=1
         for dir in "${SESSIONS[@]}"; do
             if [[ ${dir##*/} == "$arg" ]]; then
                 matches+=("$dir")
@@ -4150,6 +4151,13 @@ resolve_session() {
     dir=${matches[0]}
     check_session_dir "$dir"
     SESSION_DIR=$dir SESSION_ID=${dir##*/}
+    if (( newest )); then
+        recorder_state "$dir"
+        if [[ $LIVE == yes ]]; then
+            msg "note: session $SESSION_ID, the newest, is still being recorded; to name another" \
+                "one, take its id from tlogger list"
+        fi
+    fi
 }
 
 # Set LOGDIR to the log folder: the config's logdir, else the default. Exits 3 when it does not
@@ -4473,11 +4481,37 @@ cmd_render() {
     fi
 }
 
+# Page or print the transcript of SESSION_DIR, whose folder cannot be written in, as cmd_show does,
+# without keeping it. Rendered whole before less starts, into memory, so that a failed render exits
+# with its status and shows nothing, and a Ctrl+C in less cuts nothing short: printf, a builtin, goes
+# on ignoring the signal, as Python does not. Without a terminal or less, exits as render does.
+show_unkept() {
+    local text
+    local -a codes
+    msg "session $SESSION_ID: cannot write in its folder, so the transcript is not kept"
+    if [[ ! -t 1 ]] || ! command -v less > /dev/null 2>&1; then
+        run_render stdout
+        return
+    fi
+    # The x keeps line ends at the end.
+    text=$(run_render stdout && printf x) || exit
+    if (trap '' INT QUIT; printf '%s' "${text%x}" 2> /dev/null) |
+        env -u LESS -u LESSOPEN -u LESSCLOSE -u LESSSECURE_ALLOW -u LESS_IS_MORE -u MORE \
+            LESSSECURE=1 less; then
+        codes=("${PIPESTATUS[@]}")
+    else
+        codes=("${PIPESTATUS[@]}")
+    fi
+    return "${codes[1]:-1}"
+}
+
 # tlogger show [SESSION]: page the transcript of a session with less, without -R and in its
 # secure mode; when stdout is not a terminal, or less is missing, print it. LESS, LESSOPEN,
 # LESSCLOSE, LESSSECURE_ALLOW, LESS_IS_MORE and MORE are unset, since each can pass options, run
 # a command or undo that mode. transcript.txt is rendered first unless transcript_fresh finds it
-# newer than the logs. Exits as render does, or with less's status.
+# newer than the logs. When its folder cannot be written in, as on a disk mounted read-only, the
+# rendered transcript goes straight to less or stdout and is not kept; nothing is written, since the
+# temp folder may lie on a disk that is not encrypted. Exits as render does, or with less's status.
 cmd_show() {
     local session=''
     local -i count=0
@@ -4503,6 +4537,10 @@ cmd_show() {
     if ! transcript_fresh; then
         read_version
         require_python show pyte
+        if [[ ! -w $SESSION_DIR ]]; then
+            show_unkept
+            return
+        fi
         run_render
     fi
     if [[ -t 1 ]] && command -v less > /dev/null 2>&1; then

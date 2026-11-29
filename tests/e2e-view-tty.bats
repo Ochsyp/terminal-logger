@@ -134,6 +134,47 @@ pty_close
 EOF
 }
 
+@test "Ctrl+C in the pager cuts nothing off a transcript that is kept" {
+    need command less
+    page_session
+    drive << 'EOF'
+term_shell
+show_interrupted
+shell_works
+pty_close
+EOF
+}
+
+@test "show pages a session in a folder that cannot be written in, also after Ctrl+C in the pager" {
+    need command less
+    if (( EUID == 0 )); then
+        skip "it needs a user other than root"
+    fi
+    page_session
+    chmod 500 "$SDIR"
+    # The stand-in fails as render starts, after some output.
+    # shellcheck disable=SC2016 # sh expands these, not bash.
+    printf '%s\n' '#!/bin/sh' 'case " $* " in' '*" probe "*) echo ok ;;' \
+        '*) echo half-a-transcript; echo "tlogger: render failed: x" >&2; exit 5 ;;' 'esac' \
+        > "$HOME/bin/failing-python"
+    chmod 755 "$HOME/bin/failing-python"
+    drive << 'EOF'
+term_shell
+show_interrupted
+show_begin
+pty_expect page-line-001
+show_quit
+pty_run "TLOGGER_PYTHON=$HOME/bin/failing-python bash \"\$TLOGGER\" show $ID"
+(( PTY_STATUS == 5 )) || pty_fail "show returned $PTY_STATUS for a render that failed"
+pty_out_has 'tlogger: render failed: x' || pty_fail 'the message is missing'
+pty_out_has half-a-transcript && pty_fail 'a part of a transcript was shown'
+shell_works
+pty_close
+EOF
+    chmod 700 "$SDIR"
+    [ ! -e "$SDIR/transcript.txt" ]
+}
+
 @test "the pager's shell, pipe, editor and log-file keys run nothing" {
     need command less
     page_session

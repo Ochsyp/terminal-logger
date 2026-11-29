@@ -263,13 +263,33 @@ except v.Stop as stop:
     [ "${output//$'\r'/}" = "$(printf '%s\n' 'first 15' 'second None' 'again 2')" ]
 }
 
-@test "SIGINT, SIGQUIT and SIGTERM make the filter write the restore sequence and exit 128+n" {
+@test "a signal between the end of the input and the end of the filter does not skip RESTORE" {
+    local code sig
+    code='import signal, sys
+sys.path.insert(0, sys.argv[1])
+import tlogger_view as v
+ignore = v._ignore_signals
+def late():
+    signal.raise_signal(int(sys.argv[2]))
+    ignore()
+v._ignore_signals = late
+sys.exit(v.main(["filter"]))'
+    for sig in 2 15; do
+        printf '%b' 'a\e[31mb' > "$BATS_TEST_TMPDIR/input"
+        "$PYTHON3" -I -B -c "$code" "$(dirname "$VIEW")" "$sig" < "$BATS_TEST_TMPDIR/input" \
+            > "$GOT" 2> "$ERRORS" || true
+        printf '%b%s' 'a\e[31mb' "$FILTER_RESTORE" > "$WANT"
+        compare_filtered 0
+    done
+}
+
+@test "SIGINT, SIGQUIT, SIGTERM and SIGHUP make the filter write the restore sequence and exit 128+n" {
     need python3-signals
     need command mkfifo
     local sig pid status want writer fifo="$BATS_TEST_TMPDIR/fifo"
     mkfifo "$fifo"
     # bash starts a background job with SIGINT and SIGQUIT ignored; the filter catches them anyway.
-    for sig in INT QUIT TERM; do
+    for sig in INT QUIT TERM HUP; do
         "$PYTHON3" -I "$VIEW" filter < "$fifo" > "$GOT" 2> "$ERRORS" 3>&- &
         pid=$!
         exec {writer}> "$fifo"
@@ -283,6 +303,7 @@ except v.Stop as stop:
         case $sig in
             INT) want=130 ;;
             QUIT) want=131 ;;
+            HUP) want=129 ;;
             *) want=143 ;;
         esac
         printf '%b%s' 'a\e[31mb' "$FILTER_RESTORE" > "$WANT"
