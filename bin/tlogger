@@ -3090,8 +3090,8 @@ mount_hint() {
     fi
 }
 
-# Set REPLY to a hint for the log folder LOGDIR, which as written does not lie in MOUNT, when the
-# two differ only in how they write HOME: as it is in one, with its symlinks resolved in the other.
+# Set REPLY to a hint for the log folder LOGDIR, which as written does not lie in MOUNT, when it
+# would if both wrote HOME the same way: one has it as it is, the other with its symlinks resolved.
 # Else set REPLY to nothing.
 real_path_hint() {
     local logdir mount
@@ -4770,8 +4770,8 @@ seal_session() {
 # Seal the session folder DIR: write SHA256SUMS over the SEAL_FILES the session holds, in their
 # order, make them and SHA256SUMS 0400, write SEAL, 0400, with the tlogger version, the UTC time
 # and the SHA-256 of SHA256SUMS, and append '<sum>  <id>/SHA256SUMS' to the MANIFEST of the folder
-# that holds DIR. SHA256SUMS and SEAL each get their name by a rename, and all is flushed to the
-# disk before SEAL gets its own.
+# that holds DIR. SHA256SUMS and SEAL each get their name by a rename. The logs, SHA256SUMS and
+# SEAL are flushed to the disk before SEAL gets its name; the MANIFEST line comes last.
 # Refuses a session that seal_check refuses; one that seal_trace takes for sealed before, beside a
 # MANIFEST that cannot be read; and, unless the MANIFEST names it, one whose recorder still runs or
 # that has no recorder file.

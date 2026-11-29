@@ -117,9 +117,9 @@ the one being recorded there: take the id from `tlogger list` instead.
 and the terminal printed its sum. One whose window was closed, or that ended unexpectedly in
 another way, is not sealed yet. `tlogger list` shows every session and its state.
 
-In the new terminal, run `tlogger seal --all`, which seals the sessions that are not sealed yet.
-Then run `tlogger verify --all`, which checks every sealed session. It must print `ok` for each,
-between the session id and its folder.
+In the new terminal, run `tlogger seal --all`, which seals the ended sessions that are not sealed
+yet. Then run `tlogger verify --all`, which checks every sealed session. It must print `ok` for
+each, between the session id and its folder.
 
 Keep a copy of `MANIFEST` from the engagement folder, or the sums the terminal printed, with the
 engagement's records, apart from the logs: only that copy shows a later change. Sessions recorded

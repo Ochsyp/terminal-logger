@@ -908,9 +908,9 @@ _JOIN_MAX = 65536
 _CUT_MAX = 16
 _CUT_NOTE = "[more text of this line, cut by a narrower terminal, not kept here; replay shows it]"
 
-# The most characters that one cell holds: a character and its combining marks. pyte normalizes the
-# whole cell for each mark it adds, so without the cap a run of marks would cost time that grows
-# with its square, and a cell would grow with the run.
+# A cell takes combining marks until it holds this many characters, its own character included.
+# pyte normalizes the whole cell for each mark it adds, so without the cap a run of marks would cost
+# time that grows with its square, and a cell would grow with the run.
 _CELL_MAX = 8
 
 

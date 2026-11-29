@@ -366,8 +366,9 @@ Set the engagement before you open the first terminal of the job. New terminals 
   or a digit. `MANIFEST`, `PRUNED` and a name shaped like a session id are refused. Upper and
   lower case count as different, so `Acme` and `acme` are two engagements.
 - A bad name exits 2 with that rule and changes nothing.
-- `tlogger engagement` changes only the `engagement=` line, which `--none` leaves empty, and keeps
-  every other byte of the config. It replaces the config in one rename, with mode 0600.
+- `tlogger engagement` changes only the `engagement=` line, or adds one, and keeps every other
+  byte of the config. `--none` leaves the line empty. It replaces the config in one rename, with
+  mode 0600.
 - It refuses a config with an error, apart from an invalid `engagement` line, which `--none` or a
   new name replaces.
 - It creates no folder. The first recording creates the engagement folder with mode 0700, and
@@ -962,7 +963,7 @@ and owned as one, as [Viewing a session](#viewing-a-session) describes: `seal --
 ended sessions too, makes their logs read-only and adds their lines to its `MANIFEST`.
 
 The sessions of 0.2.0 and older lie directly in the log folder. `list` shows them with the
-engagement `-`, and `verify` says `ok` for them.
+engagement `-`, and `verify` says `ok` for those that are sealed and unchanged.
 
 tlogger never moves a session and never removes a `MANIFEST` line. If you move a sealed session by
 hand, for example into another engagement folder, `verify` says `changed` for it, since no

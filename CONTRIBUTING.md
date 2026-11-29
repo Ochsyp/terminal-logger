@@ -119,9 +119,8 @@ bats tests/
   texts that they pin. The points below are what the files share and what is easy to get wrong.
 - The ShellCheck test uses `shellcheck` from PATH, which should be 0.11.0 as in CI, and is
   skipped when it is not installed.
-- A test that some machines cannot run calls `need` from `tests/helpers.bash`. It skips on a machine
-  without what it needs, such as Git for Windows, and fails there when `TLOGGER_CI=1` is set. The
-  tests need:
+- A test that needs one of the following calls `need` from `tests/helpers.bash` for it. It skips on
+  a machine without it, such as Git for Windows, and fails there when `TLOGGER_CI=1` is set:
   - a real zsh, and its `zsh/zpty` module;
   - util-linux `script` or `scriptreplay` 2.35 or newer;
   - a `python3` that runs, or a POSIX `python3` that kill can signal or that imports `pyte`;
