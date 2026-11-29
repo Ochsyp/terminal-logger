@@ -2011,12 +2011,14 @@ _TOKEN = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
 
 
 def _shown(path):
-    """Return PATH with a leading HOME replaced by ~, as bin/tlogger's shown does."""
+    """Return PATH with a leading HOME, as it is or with its symlinks resolved, replaced by ~, as
+    bin/tlogger's shown does."""
     home = os.environ.get("HOME", "")
     while home.endswith("/") and home != "/":
         home = home[:-1]
-    if home and home != "/" and (path == home or path.startswith(home + "/")):
-        return "~" + path[len(home):]
+    for home in (home, os.path.realpath(home) if home else ""):
+        if home and home != "/" and (path == home or path.startswith(home + "/")):
+            return "~" + path[len(home):]
     return path
 
 

@@ -5,7 +5,8 @@
 # Output, one item per line:
 #   none               no tlogger marker anywhere
 #   block START END    one well-formed block, from line START to line END
-#   foreign LINE       a line outside the block runs script or /usr/bin/script as a command
+#   foreign LINE       a line outside the block runs script, /bin/script or /usr/bin/script as a
+#                      command
 #   error KIND LINE    a marker problem; KIND is unpaired, duplicate, reversed or altered
 # The none or block line comes first and only when there is no error, then the foreign lines,
 # then the error lines in line order. Lines are compared whole after one trailing CR is removed.
@@ -36,22 +37,70 @@ function add_error(error_kind, line_no) {
     err_line[n_error] = line_no
 }
 
-# Return 1 when TEXT runs script or /usr/bin/script as a command, else 0. The word must start
-# the line or follow whitespace, ;, |, &, (, {, a backquote or $(, and end at whitespace or the
-# line end. A comment line never counts, nor does the part of a line from a # that starts a word,
-# after whitespace, ;, | or &, as zsh reads it.
+# Return TEXT with each of its parts that PATTERN matches, and that KEEP, unless it is empty, does
+# not match, replaced by a ;, so that what follows it is read as a new command. A } stays.
+function cut_forms(text, pattern, keep,    head, part) {
+    head = ""
+    while (match(text, pattern)) {
+        part = substr(text, RSTART, RLENGTH)
+        head = head substr(text, 1, RSTART - 1)
+        if (keep != "" && part ~ keep)
+            head = head part
+        else
+            head = head (part ~ /[}]$/ ? ";}" : ";")
+        text = substr(text, RSTART + RLENGTH)
+    }
+    return head text
+}
+
+# Return TEXT without the forms in which script is a name or a word and never runs: the name of a
+# loop or a function, a name behind local and its like, a word that echo, print or printf prints, an
+# operand of source, = or ==, and a later word of the array plugins. Each form stands at the start of
+# a command, is matched as a whole, with nothing in it that could run a command, and has no part that
+# a backtracking awk could match in two ways. Any other line counts as before, and so does one with a
+# substitution, or with a word that may run what such a form names, as eval or exec $name.
+function without_names(text,    start, stop, name, word, quoted) {
+    if (text ~ /[$<>][(]|[ \t]=[(]|`|[$][{]?_[^A-Za-z0-9_]|[$]_$|exec[ \t]+"?[$]/)
+        return text
+    if (text ~ /[ \t]=script|\/bin\/script|commands\[|(^|[ \t;|&({])eval[ \t]/)
+        return text
+    start = "((^|[;|&{])[ \t]*|(^|[ \t;])(if|then|elif|else|do|while|until|!|time)[ \t]+)"
+    stop = "[ \t]*($|;|&&|[|][|]|[}])"
+    name = "[A-Za-z_][A-Za-z0-9_]*"
+    word = "[A-Za-z0-9_.,:/%+@-]+"
+    quoted = "(\"([^\"$`\\\\]|\\\\[a-z]|[$][A-Za-z_])*\"|'[^']*')"
+    text = cut_forms(text, start "(for|foreach|select)[ \t]+script" \
+                     "([ \t]+in[ \t]|[ \t]*[(]|[ \t]*$)", "")
+    text = cut_forms(text, start "function[ \t]+script[ \t]*([({]|$)", "")
+    text = cut_forms(text, start "(local|typeset|declare|export|readonly|integer|float|unset)" \
+                     "([ \t]+-[A-Za-z]+)*([ \t]+" name ")*[ \t]+script([ \t]+" name ")*" stop, "")
+    text = cut_forms(text, start "(echo|print|printf)([ \t]+(" word "|" quoted "))+" stop,
+                     "(print|printf)([ \t]+-[A-Za-z]+)*[ \t]+-[A-Za-z]*[zpv]")
+    text = cut_forms(text, start "(source|[.])[ \t]+script" stop, "")
+    text = cut_forms(text, "[ \t](=|==|!=)[ \t]+script[ \t]+[]]", "")
+    return cut_forms(text, start "plugins[+]?=[(][ \t]*" name "([ \t]+" name ")*[ \t]*[)]",
+                     "[(][ \t]*script")
+}
+
+# Return 1 when TEXT runs script, /bin/script or /usr/bin/script as a command, else 0. The word must
+# start the line or follow whitespace, ;, |, &, (, {, a backquote or $(, and end at whitespace or
+# the line end; see without_names for the words that are none. A comment line never counts, nor does
+# the part of a line from a # that starts a word, after whitespace, ;, | or &, as zsh reads it.
 function runs_script(text) {
     if (text ~ /^[ \t]*#/)
         return 0
     if (match(text, /[ \t;|&]#/))
         text = substr(text, 1, RSTART)
+    if (text ~ /script/)
+        text = without_names(text)
     # Each pattern comes twice, for the two ends the word may have, since some awks do not
     # take $ inside a group.
-    if (text ~ /^(\/usr\/bin\/)?script$/ || text ~ /^(\/usr\/bin\/)?script[ \t]/)
+    if (text ~ /^(\/(usr\/)?bin\/)?script$/ || text ~ /^(\/(usr\/)?bin\/)?script[ \t]/)
         return 1
-    if (text ~ /[ \t;|&({`](\/usr\/bin\/)?script$/ || text ~ /[ \t;|&({`](\/usr\/bin\/)?script[ \t]/)
+    if (text ~ /[ \t;|&({`](\/(usr\/)?bin\/)?script$/ ||
+        text ~ /[ \t;|&({`](\/(usr\/)?bin\/)?script[ \t]/)
         return 1
-    if (text ~ /[$][(](\/usr\/bin\/)?script$/ || text ~ /[$][(](\/usr\/bin\/)?script[ \t]/)
+    if (text ~ /[$][(](\/(usr\/)?bin\/)?script$/ || text ~ /[$][(](\/(usr\/)?bin\/)?script[ \t]/)
         return 1
     return 0
 }

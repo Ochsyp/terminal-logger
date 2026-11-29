@@ -34,6 +34,9 @@ SRC_ROOT=$(readlink -f -- "${BASH_SOURCE[0]}" 2> /dev/null) || SRC_ROOT=
 SRC_ROOT=${SRC_ROOT%/*}
 SRC_ROOT=${SRC_ROOT%/*}
 
+# HOME with every symlink resolved, as SRC_ROOT has them; main sets it, for shown.
+HOME_REAL=
+
 # The files of a release, relative to the source tree. bin/tlogger is the only executable one;
 # python3 -I runs libexec/tlogger_view.py.
 RELEASE_FILES=(bin/tlogger lib/config.zsh lib/tlogger.zsh
@@ -75,7 +78,6 @@ DECIMAL_RE='^([0-9]+(\.[0-9]+)?|\.[0-9]+)$'
 # prints empty, and resolve_paths refuses it. As in zsh, ZDOTDIR falls back to HOME only when it
 # is unset, and the XDG folders also when they are empty, as the XDG spec says.
 IFS= read -r -d '' ZSH_PATH_QUERY << 'EOF' || true
-builtin print
 for k v in \
     ZDOTDIR "${ZDOTDIR-$HOME}" \
     XDG_DATA_HOME "${XDG_DATA_HOME:-$HOME/.local/share}" \
@@ -83,7 +85,7 @@ for k v in \
     XDG_STATE_HOME "${XDG_STATE_HOME:-$HOME/.local/state}"
 do
     if [[ $v == *$'\n'* ]]; then v=; fi
-    builtin print -r -- "TLOGGER_Q:$k=$v"
+    builtin print -r -u 37 -- "TLOGGER_Q:$k=$v"
 done
 EOF
 
@@ -313,7 +315,8 @@ TTY_SAVED=
 # Temp state that cleanup removes: the private work folder, which a dry run never creates, single
 # temp files and links, a backup being written, and a release folder being built or replaced,
 # removed through its MANIFEST. ASIDE_RELEASE is an old release that place_release has moved
-# aside from ASIDE_DEST; cleanup moves it back when the swap stops halfway.
+# aside from ASIDE_DEST; cleanup moves it back when the swap stops halfway, and removes it only
+# when the new release stands whole in its place.
 WORK=
 TEMP_PATHS=()
 PENDING_BACKUP=
@@ -345,19 +348,21 @@ die() {
     exit "$status"
 }
 
-# Print PATH with a leading $HOME replaced by ~, the form every message, plan and report uses.
-# A home path usually names the user, so nothing tlogger prints shows it in full. HOME counts
-# without its trailing slashes; a HOME of / replaces nothing.
+# Print PATH with a leading $HOME, or HOME_REAL, replaced by ~, the form every message, plan and
+# report uses. A home path usually names the user, so nothing tlogger prints shows it in full. HOME
+# counts without its trailing slashes; a HOME of / replaces nothing.
 shown() {
     local p=$1 home=${HOME-}
     while [[ $home == */ && $home != / ]]; do
         home=${home%/}
     done
-    if [[ -n $home && $home != / && ( $p == "$home" || $p == "$home"/* ) ]]; then
-        printf '~%s\n' "${p#"$home"}"
-    else
-        printf '%s\n' "$p"
-    fi
+    for home in "$home" "$HOME_REAL"; do
+        if [[ -n $home && $home != / && ( $p == "$home" || $p == "$home"/* ) ]]; then
+            printf '~%s\n' "${p#"$home"}"
+            return 0
+        fi
+    done
+    printf '%s\n' "$p"
 }
 
 # Print NAME, a file name or text from a folder that may come from elsewhere, as messages show
@@ -536,6 +541,15 @@ cleanup() {
     if [[ -n $ASIDE_RELEASE && ! -e $ASIDE_DEST && ! -L $ASIDE_DEST ]]; then
         mv -T -- "$ASIDE_RELEASE" "$ASIDE_DEST" 2> /dev/null || true
     fi
+    # Still aside: the new release had taken its place as the signal came, or moving it back failed.
+    if [[ -n $ASIDE_RELEASE && -d $ASIDE_RELEASE ]]; then
+        if release_matches "$ASIDE_DEST"; then
+            remove_release_dir "$ASIDE_RELEASE" 2> /dev/null || true
+        else
+            warn "the old release is left as $(shown "$ASIDE_RELEASE"); put it back as" \
+                "$(shown "$ASIDE_DEST")" || true
+        fi
+    fi
     if [[ -n $DOOMED_RELEASE ]]; then
         remove_release_dir "$DOOMED_RELEASE" 2> /dev/null || true
     fi
@@ -696,9 +710,14 @@ check_recorder() {
 # Ask zsh, with the user's .zshenv applied, for ZDOTDIR and the XDG base folders, and set every
 # path global from the answer. Exits 1 when zsh is missing, gives no answer within 10 seconds,
 # reports no value for a key, or reports one that is not an absolute path without a newline.
-# The query's stderr is dropped, since start-up file errors name the home folder in full.
+# The query's stderr is dropped, since start-up file errors name the home folder in full. The answer
+# ends with a line of its own, which the shell that runs zsh prints once zsh has ended: a job that
+# .zshenv leaves running may hold the pipe open, so that its end would not come. No start-up file
+# knows the random part of that line. The answer comes on fd 37, and stdout goes to /dev/null, so
+# that such a job, which may go on to print, meets no closed pipe.
 resolve_paths() {
-    local out line key value status=0
+    local line key value end fd status=
+    local -i deadline
     local -A found=()
     if [[ -z ${HOME:-} || $HOME != /* ]]; then
         die 1 "HOME is not set to an absolute path"
@@ -706,12 +725,20 @@ resolve_paths() {
     if ! command -v zsh > /dev/null 2>&1; then
         die 1 "zsh is not installed, and tlogger works only with zsh; install it first"
     fi
+    end=TLOGGER_END:$RANDOM$RANDOM$RANDOM$RANDOM=
     # TERM ends a non-interactive zsh; -k 2 follows with KILL when .zshenv traps TERM.
-    out=$(timeout -k 2 10 zsh -c "$ZSH_PATH_QUERY" < /dev/null 2> /dev/null) || status=$?
-    if (( status == 124 || status == 137 )); then
-        die 1 "zsh did not answer within 10 seconds; check the zsh start-up files, such as .zshenv"
-    fi
-    while IFS= read -r line; do
+    exec {fd}< <(
+        rc=0
+        timeout -k 2 10 zsh -c "$ZSH_PATH_QUERY" 37>&1 < /dev/null > /dev/null 2>&1 || rc=$?
+        printf '\n%s%s\n' "$end" "$rc"
+    )
+    # Past the limits of timeout.
+    deadline=SECONDS+15
+    while (( SECONDS < deadline )) && IFS= read -r -t 15 -u "$fd" line; do
+        if [[ $line == "$end"* ]]; then
+            status=${line#"$end"}
+            break
+        fi
         if [[ $line != TLOGGER_Q:*=* ]]; then
             continue
         fi
@@ -721,7 +748,11 @@ resolve_paths() {
                 found[${line%%=*}]=${line#*=}
                 ;;
         esac
-    done <<< "$out"
+    done
+    exec {fd}<&-
+    if [[ ! $status =~ ^[0-9]{1,3}$ ]] || (( status == 124 || status == 137 )); then
+        die 1 "zsh did not answer within 10 seconds; check the zsh start-up files, such as .zshenv"
+    fi
     for key in ZDOTDIR XDG_DATA_HOME XDG_CONFIG_HOME XDG_STATE_HOME; do
         if [[ -z ${found[$key]+set} ]]; then
             die 1 "zsh reported no $key (exit status $status); check the zsh start-up files, such as .zshenv"
@@ -1707,6 +1738,21 @@ code_present() {
     [[ -L $CURRENT_LINK || -e $CURRENT_LINK || -e $RELEASES_DIR || -L $RELEASES_DIR ]]
 }
 
+# Take the write permission of group and others from the data folder and everything in the releases
+# folder that gives it: whoever may write there runs code in every new terminal of this user. Exits
+# 1, naming it, when something stays open; what is closed already is left alone. Follows no symlink.
+close_code() {
+    local left
+    find "$DATA_DIR" -maxdepth 0 -perm /022 -exec chmod go-w -- {} + 2> /dev/null || true
+    find "$RELEASES_DIR" ! -type l -perm /022 -exec chmod go-w -- {} + 2> /dev/null || true
+    left=$(find "$DATA_DIR" -maxdepth 0 -perm /022 -print -quit 2> /dev/null
+        find "$RELEASES_DIR" ! -type l -perm /022 -print -quit 2> /dev/null) || true
+    if [[ -n $left ]]; then
+        die 1 "cannot take the write permission of group and others from" \
+            "$(shown "${left%%$'\n'*}")"
+    fi
+}
+
 # Install this source tree's release, point current at it and prune old releases. Skips the
 # copy when the source tree is that release or the release already matches its MANIFEST. Sets
 # CODE_NOTE for the summary, and SWITCHED_FROM when current pointed at another release.
@@ -1715,6 +1761,7 @@ install_code() {
     make_parent "$DATA_HOME"
     ensure_dir "$DATA_DIR" 755
     ensure_dir "$RELEASES_DIR" 755
+    close_code
     previous=$(current_release)
     if [[ $previous =~ $VERSION_RE && $previous != "$VERSION_STR" ]]; then
         SWITCHED_FROM=$previous
@@ -2339,7 +2386,8 @@ check_migration_options() {
 
 # Parse the install options into OPT_MODE, OPT_DRY_RUN, OPT_YES, OPT_PRINT_ONLY and the migration
 # options. --remove-block takes the next two arguments as they are, whatever they start with.
-# Exits 2 on an unknown or repeated option or a bad value; -h and --help print the usage and exit 0.
+# Exits 2 on an unknown option, a repeated migration option or a bad value; of two --mode the last
+# one counts; -h and --help print the usage and exit 0.
 parse_install_options() {
     local value
     while (( $# )); do
@@ -2524,7 +2572,8 @@ print_install_summary() {
         backup: "$backup_note" \
         uninstall: "tlogger uninstall, in a new terminal; or $(shown "$CURRENT_LINK/bin/tlogger") uninstall"
     if [[ -n $SWITCHED_FROM ]]; then
-        printf '  %-10s %s\n' open: "terminals already open keep tlogger $SWITCHED_FROM until you close them"
+        printf '  %-10s %s\n' open: "terminals already open keep the release they loaded,\
+ $SWITCHED_FROM or an older one, until you close them"
     fi
     if [[ -n $STALE_MOVED ]]; then
         printf '  %-10s %s\n' moved: "$(shown "$OPT_QUARANTINE") to $(shown "$STALE_MOVED"), mode 0600; its mode was 0$STALE_MODE"
@@ -3023,15 +3072,33 @@ cmd_version() {
 #                         DOCTOR
 # =======================================================
 
-# Print PATH as a config line logdir_mount=PATH, in the ~ form, noting that the config wants the
-# full path when PATH lies under HOME.
+# Print PATH, a mount point, as a config line logdir_mount=PATH, in the ~ form, noting that the
+# config wants the full path when PATH lies under HOME, and the real one, which the kernel lists,
+# when HOME is a symlink or runs through one.
 mount_hint() {
-    local hint
+    local hint home
     hint=$(shown "$1")
-    if [[ $hint != "$1" ]]; then
+    home=$(strip_slashes "${HOME-}")
+    if [[ $hint != "$1" && $1 != "$home" && $1 != "$home"/* ]]; then
+        hint+=' (with ~ written out as its real path, from readlink -f ~, in logdir too)'
+        printf 'logdir_mount=%s\n' "$hint"
+    elif [[ $hint != "$1" ]]; then
         printf 'logdir_mount=%s (with ~ written out as the full path)\n' "$hint"
     else
         printf 'logdir_mount=%s\n' "$hint"
+    fi
+}
+
+# Set REPLY to a hint for the log folder LOGDIR, which as written does not lie in MOUNT, when only
+# HOME, as it is in one and with its symlinks resolved in the other, keeps them apart; else to
+# nothing.
+real_path_hint() {
+    local logdir mount
+    logdir=$(shown "$1")
+    mount=$(shown "$2")
+    REPLY=
+    if [[ $logdir == "$mount" || $logdir == "$mount"/* ]]; then
+        REPLY='; write both with the real path of ~, as readlink -f prints it'
     fi
 }
 
@@ -3353,8 +3420,8 @@ shadow_note() {
 }
 
 # Print the volume check of the log folder LOGDIR, placed by doctor_place, for the logdir_mount
-# MOUNT, empty for none. Sets MOUNT_OK to 1 when MOUNT is mounted and holds LOGDIR as written,
-# which is how the guard at the start of a recording compares them.
+# MOUNT, empty for none. Sets MOUNT_OK to 1 when MOUNT is mounted, not hidden by another mount, and
+# holds LOGDIR as written, which is how the guard at the start of a recording compares them.
 doctor_volume() {
     local logdir=$1 mount=$2 point i text
     local -i row=-1
@@ -3371,7 +3438,14 @@ doctor_volume() {
             doctor_line warn volume "$text is not mounted; mount it before you record$REPLY"
             return 0
         fi
-        if [[ ${MI_TYPE[row]} == autofs ]]; then
+        mount_row_of "$mount"
+        row=$ROW
+        if (( row >= 0 )) && [[ ${MI_POINT[row]} != "$mount" ]]; then
+            text+=" is hidden by another mount, on $(shown "${MI_POINT[row]}"), so a recording"
+            doctor_line warn volume "$text refuses; unmount that one"
+            return 0
+        fi
+        if (( row >= 0 )) && [[ ${MI_TYPE[row]} == autofs ]]; then
             text+=" is an automount point that is not mounted yet; open it, then run tlogger"
             doctor_line warn volume "$text doctor again"
             return 0
@@ -3382,11 +3456,13 @@ doctor_volume() {
             return 0
         fi
         if [[ $logdir != "$mount" && $logdir != "${mount%/}"/* ]]; then
+            real_path_hint "$logdir" "$mount"
             text="the log folder does not lie on $text, so a recording refuses; fix logdir or"
-            doctor_line warn volume "$text logdir_mount"
+            doctor_line warn volume "$text logdir_mount$REPLY"
             return 0
         fi
-        MOUNT_OK=1
+        # Without a row, the line below is unknown, and a recording refuses.
+        MOUNT_OK=$(( row >= 0 ))
     fi
     if [[ -n $PLACE_STUCK ]]; then
         doctor_stuck volume "$PLACE_STUCK"
@@ -4351,6 +4427,9 @@ replay_through_filter() {
         while IFS= read -r line; do
             if [[ -n $home && $home != / ]]; then
                 line=${line//"$home/"/\~/}
+            fi
+            if [[ -n $HOME_REAL && $HOME_REAL != / ]]; then
+                line=${line//"$HOME_REAL/"/\~/}
             fi
             msg "scriptreplay: $line"
         done < "$WORK/scriptreplay.err"
@@ -5471,12 +5550,14 @@ cmd_list() {
 
 # Exit 1 unless the volume that logdir_mount names, when the config sets it, is mounted and holds
 # the log folder LOGDIR as written: the bash form of the plugin's _tlogger_mount_ok, so that no
-# copy of the logs lands on the disk beneath a volume that is not mounted. The last row of
-# TLOGGER_PROC/self/mountinfo (default /proc) for that mount point counts; an automount point not
-# mounted yet counts as not mounted, and so does a mountinfo that cannot be read. Reads mountinfo
-# alone and looks at nothing under the mount point, so that it never mounts an automount.
+# copy of the logs lands on the disk beneath a volume that is not mounted. The row of
+# TLOGGER_PROC/self/mountinfo (default /proc) that the kernel reaches for that path, as mount_row_of
+# finds it, must be one for that mount point, so that a volume that a later mount hides does not
+# count; an automount point not mounted yet counts as not mounted, and so does a mountinfo that
+# cannot be read. Reads mountinfo alone and looks at nothing under the mount point, so that it never
+# mounts an automount.
 check_logdir_mount() {
-    local mount=$CONFIG_LOGDIR_MOUNT type='' i
+    local mount=$CONFIG_LOGDIR_MOUNT i
     local -i mounted=0
     if [[ -z $mount ]]; then
         return 0
@@ -5484,20 +5565,29 @@ check_logdir_mount() {
     read_mountinfo || true
     for i in "${!MI_POINT[@]}"; do
         if [[ ${MI_POINT[i]} == "$mount" ]]; then
-            mounted=1 type=${MI_TYPE[i]}
+            mounted=1
         fi
     done
     if (( ! mounted )); then
         die 1 "the volume $(shown "$mount") of the log folder is not mounted"
     fi
-    if [[ $type == autofs ]]; then
+    mount_row_of "$mount"
+    if (( ROW < 0 )); then
+        die 1 "cannot tell whether the volume $(shown "$mount") of the log folder is hidden by" \
+            "another mount"
+    fi
+    if [[ ${MI_POINT[ROW]} != "$mount" ]]; then
+        die 1 "the volume $(shown "$mount") of the log folder is hidden by another mount"
+    fi
+    if [[ ${MI_TYPE[ROW]} == autofs ]]; then
         die 1 "the volume $(shown "$mount") of the log folder is not mounted yet (automount);" \
             "open it, then run this command again"
     fi
     # The root file system holds every absolute path.
     if [[ $mount != / && $LOGDIR != "$mount" && $LOGDIR != "$mount"/* ]]; then
+        real_path_hint "$LOGDIR" "$mount"
         die 1 "the log folder $(shown "$LOGDIR") does not lie on the volume $(shown "$mount")" \
-            "that logdir_mount names"
+            "that logdir_mount names$REPLY"
     fi
 }
 
@@ -6868,6 +6958,9 @@ main() {
     trap 'exit 129' HUP
     trap 'exit 130' INT
     trap 'exit 143' TERM
+    if [[ -n ${HOME-} ]]; then
+        HOME_REAL=$(readlink -f -- "$HOME" 2> /dev/null) || HOME_REAL=
+    fi
     (( $# )) || usage_error "no command given"
     cmd=$1
     shift

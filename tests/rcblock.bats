@@ -317,7 +317,8 @@ scan() {
     local awk line words='git docker kubectl typescript terraform autosuggestions highlighting'
     words+=' completions history substring search colored pages'
     for line in "plugins=($words)" "plugins=($words" "plugins=($words zsh-x)" \
-        "plugins=($words script -q" "echo $words script" "echo $words script |" "local $words script" "local $words script -" \
+        "plugins=($words script -q" "echo $words script" "echo $words script |" \
+        "local $words script" "local $words script -" \
         "echo \"$words script" "printf '%s' \"$words\" '$words' script ("; do
         printf '%s\n' "$line" > "$BATS_TEST_TMPDIR/rc"
         for awk in "${AWKS[@]}"; do

@@ -9,7 +9,8 @@
 # Lines are key=value, blank or '#' comments; whitespace around a value is trimmed, a repeated key
 # keeps its first value and an unknown key is ignored. An exported TLOGGER_<KEY in upper case> that
 # is not empty wins over the file. An invalid value, or a line that is not key=value, gets one
-# warning on stderr, and the key keeps its default. The key error holds, for _tlogger_preflight to
+# warning on stderr, which says when it keeps recordings from starting, and the key keeps its
+# default. The key error holds, for _tlogger_preflight to
 # refuse a recording with, the first of these faults: a file that was not read, in a folder that
 # cannot be searched among them; a line that is not key=value and names logdir, logdir_mount or
 # engagement in any case; or a second line of one of them with another value. It is empty otherwise,
@@ -104,7 +105,6 @@ _tlogger_load_config() {
             continue
         fi
         if [[ $line != [a-z][a-z0-9_]#=* ]]; then
-            print -ru2 -- "tlogger: warning: $shown_file line $n is not a key=value line; ignored"
             # The longest name first; logdir is part of logdir_mount.
             key=
             if [[ $line == *${~ld}[^A-Za-z0-9/=]#${~mt}* ]]; then
@@ -114,6 +114,11 @@ _tlogger_load_config() {
             elif [[ $line == *${~en}* ]]; then
                 key=engagement
             fi
+            why=ignored
+            if [[ -n $key ]]; then
+                why='no recording starts until it is fixed'
+            fi
+            print -ru2 -- "tlogger: warning: $shown_file line $n is not a key=value line; $why"
             if [[ -n $key && -z $err ]]; then
                 err="$shown_file line $n is not a key=value line; write it as $key=VALUE,"
                 err+=' with no space before the key or the ='
@@ -125,7 +130,7 @@ _tlogger_load_config() {
             continue
         fi
         if (( ${+raw[$key]} )); then
-            print -ru2 -- "tlogger: warning: $shown_file line $n repeats the key $key; ignored"
+            why=ignored
             value=${${${line#*=}##[[:space:]]#}%%[[:space:]]#}
             # Trailing slashes make no other value of a folder; / alone is one.
             if [[ $key == (logdir|logdir_mount) ]]; then
@@ -136,10 +141,13 @@ _tlogger_load_config() {
                     raw[$key]=${raw[$key]%/}
                 done
             fi
-            if [[ $key == (logdir|logdir_mount|engagement) && -z $err && $value != "$raw[$key]" ]]
-            then
-                err="$shown_file line $n sets $key again, to another value; keep one line"
+            if [[ $key == (logdir|logdir_mount|engagement) && $value != "$raw[$key]" ]]; then
+                why='no recording starts until it is fixed'
+                if [[ -z $err ]]; then
+                    err="$shown_file line $n sets $key again, to another value; keep one line"
+                fi
             fi
+            print -ru2 -- "tlogger: warning: $shown_file line $n repeats the key $key; $why"
             continue
         fi
         value=${line#*=}
