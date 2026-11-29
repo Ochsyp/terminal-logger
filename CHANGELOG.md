@@ -7,6 +7,11 @@ Each version is the GitHub release `vX.Y.Z`.
 
 ## [Unreleased]
 
+### Changed
+
+- `VERSION` is `1.0.1-dev` after the release of 1.0.0, so an install from a checkout of `main`
+  names a development version again.
+
 ## [1.0.0] - 2026-11-29
 
 The first stable release: engagements and `tlogger doctor`, archiving and removing sessions with a
