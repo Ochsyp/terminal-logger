@@ -12,6 +12,21 @@ Each version is the GitHub release `vX.Y.Z`.
 - `VERSION` is `1.0.1-dev` after the release of 1.0.0, so an install from a checkout of `main`
   names a development version again.
 
+### Fixed
+
+- A sealed session whose `SEAL` is gone is `changed` for `verify` and `list`, and no longer
+  `unsealed` or `ended`, while its `MANIFEST` line is there. `seal` refuses such a session before
+  it changes any file of it, unless its logs still match that line; then it gets its `SEAL` again.
+  Beside a `MANIFEST` that cannot be read, `seal` refuses a session that may have been sealed.
+- `verify --all` names a session whose folder became a symlink or a file, as `missing` or `moved`,
+  and a `MANIFEST` that cannot be read, which makes `verify` exit 1. It no longer stops at a
+  `SHA256SUMS` or `SEAL` that cannot be read, and exits 1 when its sort fails.
+- `seal` and `verify` no longer take a file name with a line end or a space for names of a
+  session, refuse or name a folder that cannot be listed, and print file names without their
+  control characters. A path whose last part holds a control character names no session.
+- `seal` flushes the logs and `SEAL` to the disk before `SEAL` gets its name, so that a power cut
+  leaves no empty `SEAL`. `list` no longer says `sealed` when nothing could be read.
+
 ## [1.0.0] - 2026-11-29
 
 The first stable release: engagements and `tlogger doctor`, archiving and removing sessions with a
