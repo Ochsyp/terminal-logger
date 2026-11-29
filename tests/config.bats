@@ -37,6 +37,17 @@ load_config() {
         done' zsh "$REPO_ROOT/lib/config.zsh" < /dev/null
 }
 
+# Load the config as load_config does, but print what makes a recording refuse, on one line: the
+# error, or none.
+load_error() {
+    # zsh expands these, not bash.
+    # shellcheck disable=SC2016
+    run --separate-stderr zsh -f -c '
+        source "$1" || exit 1
+        _tlogger_load_config || exit 1
+        print -r -- "${_tlogger_cfg[error]:-none}"' zsh "$REPO_ROOT/lib/config.zsh" < /dev/null
+}
+
 # Load the config as load_config does, but print record_ssh and record_tmux, on one line.
 load_policies() {
     # zsh expands these, not bash.
@@ -449,6 +460,111 @@ bash_config_error() {
     assert_config manual "$DEFAULT_LOGDIR" yes 200 /usr/bin/script
     [ "$stderr" = 'tlogger: warning: ~/.config/tlogger/config is not readable; using the defaults' ]
     chmod 600 "$CONFIG"
+}
+
+@test "a config that was not read, or a line that may have meant the log folder, is an error" {
+    local line key want tilde='~' conf
+    conf="$tilde/.config/tlogger/config"
+    need symlinks
+    need modes
+    # Lines that are not key=value and name logdir, logdir_mount or engagement, in any case.
+    for line in 'logdir_mount = /srv/work' ' logdir_mount=/srv/work' 'LOGDIR_MOUNT=/srv/work' \
+        'logdir_mount: /srv/work' 'export logdir_mount=/srv/work' 'LogDirMount = /srv/work' \
+        'logdir-mount = /srv/work' 'logdir mount = /srv/work'; do
+        printf '%s\n' 'mode=auto' "$line" 'logdir=/srv/work/logs' > "$CONFIG"
+        load_error
+        want="$conf line 2 is not a key=value line; write it as"
+        want+=' logdir_mount=VALUE, with no space before the key or the ='
+        [ "$output" = "$want" ]
+    done
+    for line in 'logdir = /srv/work/logs' 'engagement = acme'; do
+        key=${line%% *}
+        printf '%s\n' "$line" > "$CONFIG"
+        load_error
+        want="$conf line 1 is not a key=value line; write it as"
+        [ "$output" = "$want $key=VALUE, with no space before the key or the =" ]
+    done
+    # A second line of one of these keys with another value, an empty first one among them.
+    printf '%s\n' 'logdir_mount=' 'logdir_mount=/srv/work' > "$CONFIG"
+    load_error
+    [ "$output" = "$conf line 2 sets logdir_mount again, to another value; keep one line" ]
+    printf '%s
+' 'logdir=' 'logdir=/' > "$CONFIG"
+    load_error
+    [[ $output == *'line 2 sets logdir again, to another value; keep one line' ]]
+    # The hint names the key that the line may have meant.
+    printf '%s
+' 'logdir = /srv/mount/x' > "$CONFIG"
+    load_error
+    [[ $output == *'write it as logdir=VALUE, '* ]]
+    # A preset does not make a faulty file good.
+    printf '%s
+' 'logdir_mount=' 'logdir_mount=/srv/work' > "$CONFIG"
+    TLOGGER_LOGDIR_MOUNT=/srv/work load_error
+    [[ $output == *'sets logdir_mount again'* ]]
+    # A file that was not read.
+    want='no setting of it counts until that is fixed'
+    printf 'mode=auto\n' > "$HOME/real-config"
+    rm "$CONFIG"
+    ln -s "$HOME/real-config" "$CONFIG"
+    load_error
+    [ "$output" = "$conf is a symlink or not a regular file; $want" ]
+    rm "$CONFIG"
+    printf 'mode=auto\n' > "$CONFIG"
+    chmod 000 "$CONFIG"
+    load_error
+    chmod 600 "$CONFIG"
+    [ "$output" = "$conf is not readable; $want" ]
+    # A folder on the way that cannot be searched may hide a config; both readers say so.
+    for line in "$CONF_DIR" "$HOME/.config"; do
+        chmod 600 "$line"
+        load_error
+        chmod 700 "$line"
+        [ "$output" = "$conf lies in a folder that you cannot search; $want" ]
+        chmod 600 "$line"
+        run_tlogger list
+        chmod 700 "$line"
+        [ "$status" -eq 1 ]
+        [[ $stderr == *"$conf lies in a folder that you cannot search; fix it by hand" ]]
+        load_error
+        [ "$output" = none ]
+    done
+    # A folder that is a symlink to nothing may hide one as well.
+    mv "$CONF_DIR" "$HOME/real-config-dir"
+    ln -s "$HOME/elsewhere/gone" "$CONF_DIR"
+    load_error
+    [ "$output" = "$conf lies in a folder that you cannot search; $want" ]
+    run_tlogger list
+    [ "$status" -eq 1 ]
+    [[ $stderr == *"$conf lies in a folder that you cannot search; fix it by hand" ]]
+    # A missing folder hides nothing.
+    rm "$CONF_DIR"
+    load_error
+    [ "$output" = none ]
+}
+
+@test "a working config, other faults and no config at all are no error" {
+    local text
+    load_error
+    [ "$output" = none ]
+    for text in 'logdir=/srv/work/logs'$'\n''logdir_mount=/srv/work'$'\n''engagement=acme' \
+        'logdir_mount= /srv/work ' 'logdir_mount=' '# logdir_mount = /srv/work' \
+        'logdir_mount=/srv/work'$'\n''logdir_mount=/srv/work' 'just text' 'mode = auto' \
+        'logdir=/srv/work'$'\n''logdir=/srv/work/' \
+        'mode=auto'$'\n''mode=manual' 'logdir=relative' 'colour=blue' 'logdir_mount=relative'; do
+        printf '%s\n' "$text" > "$CONFIG"
+        load_error
+        if [[ $output != none ]]; then
+            printf 'for the config\n%s\nthe error is: %s\n' "$text" "$output" >&2
+            return 1
+        fi
+    done
+}
+
+@test "lib/config.zsh takes the names of the presets from a list, not from the case of a locale" {
+    # A Turkish locale maps i to a dotted capital I, which no exported TLOGGER_ name holds, and I
+    # to a dotless one. Comments may name the flags.
+    run ! grep -nE '^[^#]*(\(U\)|:u\}|\(#i\))' "$REPO_ROOT/lib/config.zsh"
 }
 
 @test "lib/config.zsh and read_config read the same mode, logdir, engagement and logdir_mount" {

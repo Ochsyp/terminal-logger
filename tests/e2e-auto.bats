@@ -346,3 +346,111 @@ EOF
     [ -f "$DIR/SEAL" ]
     grep -qF "  ${DIR##*/}/SHA256SUMS" "$SESSIONS/acme/MANIFEST"
 }
+
+@test "a logdir_mount line that cannot be read gives the red notice, and a usable NOREC shell" {
+    local n tilde='~' want
+    printf 'logdir_mount = /srv/work\n' >> "$CONFIG"
+    n=$(wc -l < "$CONFIG")
+    want="$tilde/.config/tlogger/config line $n is not a key=value line; write it as"
+    assert_auto_refused "$want logdir_mount=VALUE, with no space before the key or the ="
+    # Without that line, the same setup records.
+    sed -i '$d' "$CONFIG"
+    drive << 'EOF'
+pty_auto_shell
+pty_send exit
+pty_wait_gone $PTY_OUTER
+EOF
+    one_session
+}
+
+@test "a seal that fails keeps the terminal open, names the session, and exit does not close it" {
+    # A folder named MANIFEST is no MANIFEST, so the seal fails.
+    mkdir -p "$SESSIONS"
+    chmod 700 "$SESSIONS"
+    mkdir -m 700 "$SESSIONS/MANIFEST"
+    drive << 'EOF'
+pty_auto_shell
+pty_send exit
+pty_expect "session $PTY_ID is not fully sealed, for the reason above; tlogger seal $PTY_ID tries again"
+pty_expect 'tlogger: recording ended, and its seal failed; this terminal stays open and is NOT recorded'
+pty_run 'print -r -- "${E2E_RC_DONE-unset} $$"'
+pty_out_is "1 $PTY_OUTER" || pty_fail "the outer shell is gone or did not load the rest of its rc: $PTY_OUT"
+pty_run 'tlogger status'
+pty_out_has 'state: NOREC, this terminal is NOT recorded' || pty_fail 'the outer shell is not NOREC'
+# With the cause gone, the command the notice names seals the session.
+pty_run "rmdir ~/.local/state/tlogger/sessions/MANIFEST; tlogger seal $PTY_ID"
+(( PTY_STATUS == 0 )) || pty_fail "tlogger seal returned $PTY_STATUS: $PTY_OUT"
+EOF
+    one_session
+    [ -f "$DIR/exited" ]
+    [ -f "$DIR/SEAL" ]
+}
+
+@test "a terminal whose release is gone seals with the current release, and closes" {
+    drive << 'EOF'
+pty_auto_shell
+data=$HOME/.local/share/tlogger
+v=${"$(<$data/current/VERSION)"}
+# As two upgrades leave it: the release this terminal loaded is gone, and current is another one.
+mv $data/releases/$v $data/releases/9.9.9
+ln -sfn releases/9.9.9 $data/current
+pty_send exit
+pty_expect "tlogger: sealed session $PTY_ID; "
+pty_wait_gone $PTY_OUTER
+EOF
+    one_session
+    [ -f "$DIR/SEAL" ]
+}
+
+@test "a terminal whose release is gone without another one stays open and says so" {
+    drive << 'EOF'
+pty_auto_shell
+rm $HOME/.local/share/tlogger/current
+mv $HOME/.local/share/tlogger/releases $HOME/gone
+pty_send exit
+pty_expect "session $PTY_ID is not sealed: the tlogger release of this terminal is gone; install tlogger again, then run tlogger seal $PTY_ID"
+pty_expect 'tlogger: recording ended, and its seal failed; this terminal stays open and is NOT recorded'
+pty_run 'tlogger list'
+(( PTY_STATUS == 1 )) || pty_fail "tlogger list returned $PTY_STATUS"
+pty_out_has 'is missing; run tlogger install from a checkout' || pty_fail 'tlogger list does not say what is missing'
+EOF
+    one_session
+    [ -f "$DIR/exited" ]
+    [ ! -e "$DIR/SEAL" ]
+}
+
+@test "a recorder without --logging-format, a shared folder and full disks are refused" {
+    local bin="$BATS_TEST_TMPDIR/stand-ins" real
+    local tilde='~' where
+    where="$tilde/.local/state/tlogger/sessions"
+    mkdir -p "$bin"
+    printf '#!/bin/sh\necho old script\n' > "$bin/old-script"
+    real=$(command -v mktemp)
+    # A mktemp that makes the session folder as a file system without POSIX modes would.
+    # shellcheck disable=SC2016 # sh expands these, in the stand-in.
+    printf '%s\n' '#!/bin/sh' "dir=\$($real \"\$@\") || exit" \
+        'case $dir in */sessions/*) chmod 755 "$dir" ;; esac' 'echo "$dir"' > "$bin/mktemp"
+    # A df that reports DF_INODES free inodes, and fails without DF_INODES.
+    # shellcheck disable=SC2016 # sh expands these, in the stand-in.
+    printf '%s\n' '#!/bin/sh' 'case $1 in' \
+        '-Pi) echo "Filesystem Inodes IUsed IFree IUse% Mounted on"' \
+        '   echo "/dev/x 1000 901 ${DF_INODES:-99999} 91% /" ;;' \
+        '*) [ -n "$DF_INODES" ] || exit 1' \
+        '   echo "Filesystem 1024-blocks Used Available Capacity Mounted on"' \
+        '   echo "/dev/x 99999999 1 99999998 1% /" ;;' 'esac' > "$bin/df"
+    chmod 755 "$bin"/*
+    assert_auto_refused "the recorder $bin/old-script lacks --logging-format, which util-linux 2.35 and newer have" \
+        "TLOGGER_RECORDER=$bin/old-script"
+    mv "$bin/df" "$bin/df-off"
+    assert_auto_refused "cannot keep the session private in $where" "PATH=$bin:$PATH"
+    rm "$bin/mktemp"
+    mv "$bin/df-off" "$bin/df"
+    assert_auto_refused "fewer than 100 free inodes in $where" "PATH=$bin:$PATH" DF_INODES=99
+    # Free space that cannot be read is a warning, and the terminal records.
+    E2E_ENV="PATH=$bin:$PATH" drive << 'EOF'
+pty_open ${=E2E_ENV}
+pty_expect 'tlogger: warning: cannot read the free space in ~/.local/state/tlogger/sessions; recording anyway'
+pty_session
+EOF
+    one_session
+}

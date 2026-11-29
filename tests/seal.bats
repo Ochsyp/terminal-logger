@@ -88,6 +88,18 @@
 # (one line). seal flushes the logs, SHA256SUMS and the new SEAL to the disk before SEAL gets its
 # name.
 #
+# seal lists the files of a session after its recorder has gone, since a recording that ends may
+# still write a marker before, and looks again just before SEAL gets its name: a file that came
+# since refuses the session, which stays unsealed and can be sealed again:
+#   tlogger: session <id> changed while it was sealed; run tlogger seal <id> again
+# A MANIFEST that awk cannot read is one that cannot be read: seal refuses, as above.
+#
+# With an exported TLOGGER_LOGDIR that names another folder than the config's, every command that
+# takes the log folder from the config says so on stderr, and does its work in the config's folder:
+#   tlogger: note: TLOGGER_LOGDIR is set, and in this terminal it wins over the config; this
+#   command reads <log folder>, the config's log folder
+# (one line).
+#
 # verify and seal look at each entry of a session folder by itself, so that a name with a line
 # end never passes for two names. A folder of a sealed session that cannot be read is changed,
 # '<id>: cannot read its folder', and seal refuses any folder that cannot be read. A name that
@@ -1575,6 +1587,111 @@ STAND_IN
     [ ! -e "$dir/MANIFEST" ]
     run_tlogger verify "$dir/$name"
     assert_refused 1 'tlogger: the name of the session folder holds a control character'
+}
+
+@test "a marker that a recording writes as it ends is sealed with the rest" {
+    local id=20261112T100000Z-a1B2c3 dir real
+    make_session "$id"
+    : > "$LOGS/MANIFEST"
+    # An awk first on PATH, which seal runs before it looks at the recorder: it writes the marker
+    # that a recording still writes then.
+    dir="$BATS_TEST_TMPDIR/stand-ins"
+    mkdir -p "$dir"
+    real=$(command -v awk)
+    cat > "$dir/awk" << STAND_IN
+#!/usr/bin/env bash
+[[ -e \$LATE_MARKER ]] || printf 'x\\n' > "\$LATE_MARKER"
+exec $real "\$@"
+STAND_IN
+    chmod 755 "$dir/awk"
+    require_test_home
+    run --separate-stderr env PATH="$dir:$PATH" LATE_MARKER="$LOGS/$id/stop-requested" \
+        bash "$TLOGGER" seal "$id" < /dev/null
+    [ "$status" -eq 0 ]
+    grep -q '  stop-requested$' "$LOGS/$id/SHA256SUMS"
+    run_tlogger verify "$id"
+    [ "$status" -eq 0 ]
+}
+
+@test "a file that comes while seal works refuses the session, and the next seal takes it" {
+    local id=20261112T100000Z-a1B2c3 dir real
+    make_session "$id"
+    dir="$BATS_TEST_TMPDIR/stand-ins"
+    mkdir -p "$dir"
+    real=$(command -v sync)
+    cat > "$dir/sync" << STAND_IN
+#!/usr/bin/env bash
+[[ -e \$LATE_MARKER ]] || printf 'x\\n' > "\$LATE_MARKER"
+exec $real "\$@"
+STAND_IN
+    chmod 755 "$dir/sync"
+    require_test_home
+    run --separate-stderr env PATH="$dir:$PATH" LATE_MARKER="$LOGS/$id/stop-requested" \
+        bash "$TLOGGER" seal "$id" < /dev/null
+    assert_refused 1 "tlogger: session $id changed while it was sealed; run tlogger seal $id again"
+    [ ! -e "$LOGS/$id/SEAL" ]
+    [ ! -e "$LOGS/MANIFEST" ]
+    [ -z "$(find "$LOGS/$id" -name '*.part.*')" ]
+    run_tlogger verify "$id"
+    [ "$status" -eq 4 ]
+    run_tlogger seal "$id"
+    [ "$status" -eq 0 ]
+    run_tlogger verify "$id"
+    [ "$status" -eq 0 ]
+    [ "$output" = "$id  ok" ]
+}
+
+@test "seal refuses a session that was sealed when awk cannot read the MANIFEST" {
+    local id=20261112T100000Z-a1B2c3 dir before want
+    make_session "$id"
+    run_tlogger seal "$id"
+    [ "$status" -eq 0 ]
+    rm -f -- "$LOGS/$id/SEAL"
+    chmod 600 "$LOGS/$id/commands.tsv"
+    printf 'x' >> "$LOGS/$id/commands.tsv"
+    dir="$BATS_TEST_TMPDIR/stand-ins"
+    mkdir -p "$dir"
+    printf '#!/bin/sh\nexit 2\n' > "$dir/awk"
+    chmod 755 "$dir/awk"
+    before=$(modes_of "$LOGS/$id"; cat "$LOGS/$id"/*)
+    require_test_home
+    run --separate-stderr env PATH="$dir:$PATH" bash "$TLOGGER" seal "$id" < /dev/null
+    want="tlogger: cannot read $SHOWN/MANIFEST, so seal cannot tell whether session $id was sealed"
+    assert_refused 1 "$want before"
+    [ "$(modes_of "$LOGS/$id"; cat "$LOGS/$id"/*)" = "$before" ]
+    # A session that is sealed already gets no second line either.
+    make_session 20261112T110000Z-bbbbbb
+    run_tlogger seal 20261112T110000Z-bbbbbb
+    [ "$status" -eq 0 ]
+    before=$(cat "$LOGS/MANIFEST")
+    run --separate-stderr env PATH="$dir:$PATH" \
+        bash "$TLOGGER" seal 20261112T110000Z-bbbbbb < /dev/null
+    want="tlogger: session 20261112T110000Z-bbbbbb is sealed, but cannot read $SHOWN/MANIFEST;"
+    assert_refused 1 "$want tlogger seal 20261112T110000Z-bbbbbb adds its line once that is fixed"
+    [ "$(cat "$LOGS/MANIFEST")" = "$before" ]
+}
+
+@test "a command that reads the config's log folder says so when TLOGGER_LOGDIR names another" {
+    local id=20261112T100000Z-a1B2c3 note
+    make_session "$id"
+    run_tlogger seal "$id"
+    [ "$status" -eq 0 ]
+    note="tlogger: note: TLOGGER_LOGDIR is set, and in this terminal it wins over the config;"
+    note+=" this command reads $SHOWN, the config's log folder"
+    TLOGGER_LOGDIR=/srv/elsewhere run_tlogger list
+    [ "$status" -eq 0 ]
+    [ "$stderr" = "$note" ]
+    TLOGGER_LOGDIR=/srv/elsewhere run_tlogger verify --all
+    [ "$status" -eq 0 ]
+    [ "$output" = "$id  ok  $SHOWN" ]
+    [ "$stderr" = "$note" ]
+    # A value that names the same folder, a path to a session and an empty value get no note.
+    TLOGGER_LOGDIR=" $LOGS/ " run_tlogger list
+    [ -z "$stderr" ]
+    TLOGGER_LOGDIR=/srv/elsewhere run_tlogger verify "$LOGS/$id"
+    [ -z "$stderr" ]
+    TLOGGER_LOGDIR='' run_tlogger list
+    [ -z "$stderr" ]
 }
 
 @test "help names seal, verify and list" {

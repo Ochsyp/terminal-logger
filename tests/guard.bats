@@ -496,6 +496,26 @@ assert_handshake_refuses() {
     done
 }
 
+@test "the volume guard refuses a log folder that leaves the volume through .. or a symlink" {
+    local dir
+    need symlinks
+    fake_mountinfo "$ROOT_ROW" "$(mount_row "$HOME/evidence" ext4)"
+    for dir in evidence/../plain evidence/a/./b evidence/..; do
+        assert_mount_ok "$HOME/evidence" "$HOME/$dir" \
+            "refused: the log folder ~/$dir holds . or ..; write its real path"
+    done
+    # A symlink on the volume that leads off it, and one that stays on it.
+    mkdir -p "$HOME/evidence/inside" "$HOME/plain"
+    ln -s "$HOME/plain" "$HOME/evidence/out"
+    ln -s "$HOME/evidence/inside" "$HOME/evidence/in"
+    assert_mount_ok "$HOME/evidence" "$HOME/evidence/out/tlogger" \
+        'refused: the log folder ~/evidence/out/tlogger leads off the volume ~/evidence that logdir_mount names'
+    assert_mount_ok "$HOME/evidence" "$HOME/evidence/in/tlogger" ok
+    # Names that only hold dots are fine.
+    assert_mount_ok "$HOME/evidence" "$HOME/evidence/..a/b.." ok
+    [ ! -e "$HOME/plain/tlogger" ]
+}
+
 @test "the volume guard passes a log folder that is the mounted volume or lies on it" {
     fake_mountinfo "$ROOT_ROW" "$(mount_row /srv/work tmpfs)" \
         "$(mount_row "$HOME/evidence" ext4 '')"
@@ -505,7 +525,7 @@ assert_handshake_refuses() {
     # The root file system holds every log folder.
     assert_mount_ok / "$HOME/evidence/tlogger" ok
     assert_mount_ok / /srv/work/tlogger ok
-    # The guard reads mountinfo alone and creates nothing.
+    # The guard creates nothing.
     [ ! -e "$HOME/evidence" ]
 }
 
@@ -538,4 +558,27 @@ assert_handshake_refuses() {
     assert_check_dir "$SESSIONS" 'log folder' \
         "refused: the log folder ~/$rel is writable by its group or by others"
     chmod 700 "$SESSIONS"
+}
+
+@test "a marker that cannot be written leaves no file, and an existing one is never replaced" {
+    need command ln
+    # zsh expands these, not bash.
+    # shellcheck disable=SC2016
+    T_DIR="$BATS_TEST_TMPDIR/markers" run_guard '' '
+        mkdir $T_DIR
+        # No byte may be written in this subshell, as on a full disk.
+        ( trap "" XFSZ; ulimit -f 0; _tlogger_write_new $T_DIR/full text )
+        print -r -- "full: $? ${(M)${:-$T_DIR/full}:#*}($(ls $T_DIR))"
+        _tlogger_write_new $T_DIR/new "a line"
+        print -r -- "new: $? $(<$T_DIR/new) $(ls -l $T_DIR/new | cut -c 1-10)"
+        _tlogger_write_new $T_DIR/new "another"
+        print -r -- "again: $? $(<$T_DIR/new)"
+        ln -s $T_DIR/target $T_DIR/link
+        _tlogger_write_new $T_DIR/link "a line"
+        print -r -- "link: $? ${${:-$T_DIR/target}:t} $(ls $T_DIR | tr "\n" " ")"'
+    [ "$status" -eq 0 ]
+    [[ ${lines[0]} == 'full: 1 '*'()' ]]
+    [ "${lines[1]}" = 'new: 0 a line -rw-------' ]
+    [ "${lines[2]}" = 'again: 1 a line' ]
+    [ "${lines[3]}" = 'link: 1 target link new ' ]
 }
