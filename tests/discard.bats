@@ -18,7 +18,7 @@
 # holds the session: the log folder, an engagement folder in it, or any folder for a path.
 #
 # tlogger discard SESSION [--confirm ID]
-# - It removes ONE session that cannot be sealed, unsealed or unknown, with a record. SESSION is
+# - It removes ONE session that is not sealed, unsealed or unknown, with a record. SESSION is
 #   required, never the newest by default: a session id, looked up as seal, verify and show do
 #   (resolve_session: the log folder and its engagement folders), or a path to a session folder.
 #   --confirm=ID is accepted too. -h and --help print the usage and exit 0.

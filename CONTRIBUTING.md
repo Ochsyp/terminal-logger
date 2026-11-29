@@ -118,8 +118,9 @@ bats tests/
   skipped when it is not installed.
 - Tests that need a real zsh, zsh's `zsh/zpty` module, util-linux `script` or `scriptreplay`
   2.35 or newer, a `python3` that runs, a POSIX `python3` that kill can signal or that imports
-  `pyte`, the Linux `/proc`, symlinks, POSIX file modes, hard links, mawk, gawk or
-  `/etc/skel/.zshrc` call `need` from `tests/helpers.bash`. They skip on a machine without them,
+  `pyte`, the Linux `/proc`, symlinks, POSIX file modes, hard links, mawk, gawk, flock, mkfifo,
+  less, tmux, screen or `/etc/skel/.zshrc` call `need` from `tests/helpers.bash`. They skip on a
+  machine without them,
   such as Git for Windows, and fail when `TLOGGER_CI=1` is set. `need python3` runs the first
   `python3` on PATH, so the stub that the Windows Store puts there, which only exits 9009, does
   not count. Where zsh is missing, `tests/stub-bin/zsh` answers the questions `bin/tlogger` asks
@@ -215,6 +216,10 @@ bats tests/
   `unlink` that `bin/tlogger` runs, fail every `rm`, and fail `unlink` on one named file, as on
   an immutable one, so that a prune cut short can be tested without root; one test answers
   prune's question in a pseudo-terminal.
+- `tests/discard.bats` checks `discard`: its refusals, its question, the line in `PRUNED` before
+  the first removal and a removal cut short. Stand-ins first on PATH log every `rm`, `unlink`,
+  `rmdir` and `sync` that `bin/tlogger` runs, fail every `rm`, and fail `unlink` on one named file.
+  `TLOGGER_NOW`, for tests only, gives the time in seconds that its 10-minute rule takes for now.
 - `tests/view.bats` runs `libexec/tlogger_view.py` as `bin/tlogger` does, `python3 -I` on the
   file, on synthetic sessions that each test builds with the `session_` functions of
   `tests/helpers.bash` and `printf '%b'`: progress lines, an autosuggestion redraw, an erased
@@ -321,7 +326,8 @@ rules:
 
 ### Python rules
 
-`libexec/tlogger_view.py` renders, filters and cleans the timing for `scriptreplay`. A machine
+`libexec/tlogger_view.py` renders, filters, cleans the timing for `scriptreplay`, and writes and
+checks the archives of `archive` and `prune`. A machine
 without `pyte` skips the render tests, so CI is often the first place a change to it runs:
 
 - `bin/tlogger` runs it only as `"$PYTHON" -I "$SRC_ROOT/libexec/tlogger_view.py"`, where
@@ -469,7 +475,8 @@ keeps the release before it. It refuses an unpacked release whose manifest names
 than its `VERSION`, and it refuses to replace a newer release.
 
 After each release, the first pull request sets `VERSION` to `X.Y.(Z+1)-dev`. An install from a
-checkout is named after `VERSION`, so a checkout never passes for a released version.
+checkout is named after `VERSION`, so a checkout of `main` after that pull request never passes for
+a released version. A checkout of the release commit itself, or of `main` until then, does.
 
 ## Release audit
 

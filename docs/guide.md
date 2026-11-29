@@ -43,7 +43,9 @@ mounted. It changes nothing. Each line says `ok`, `warn` with what to do, or `un
 to check by hand. It ends with `No warnings. Nothing was changed.` when every check is `ok`.
 
 **Guard the volume.** When the logs live on a volume of their own, such as a LUKS volume mounted
-at `/srv/work`, name its mount point in `~/.config/tlogger/config` beside the log folder:
+at `/srv/work`, name its mount point in `~/.config/tlogger/config` beside the log folder. Change
+the `logdir=` line that `install` wrote, and add the `logdir_mount=` line below it; a second line
+of one key is an error. Write no spaces around the `=`:
 
 ```text
 logdir=/srv/work/tlogger
@@ -74,8 +76,10 @@ address. Each command's start time also goes into the recording itself, without 
 screen, and appears as a stamp line in the transcript.
 
 **Pause for anything private.** `tlogger stop` ends the recording, and the prompt shows `NOREC`.
-`tlogger start` records again, in a new session. Nothing typed while the terminal is paused
-reaches the logs.
+`tlogger start` records again, in a new session. Nothing typed in the paused shell reaches the
+logs. The pause holds for that shell alone: in auto mode, `zsh`, `exec zsh` or `source ~/.zshrc` in
+the same terminal starts a new recording, and so does every new terminal. For longer private work,
+open a terminal with `TLOGGER_MODE=manual` in its environment.
 
 **Watch the prompt.** `REC` in green means this terminal is recorded, `NOREC` in red that it is
 not, and `EXT` in cyan that another recorder records it. When a recording cannot start, the
@@ -84,7 +88,8 @@ terminal says why in red and stays usable. Fix the cause, or record by hand with
 ## After the engagement
 
 **Look at a session.** The session id is the folder name in the log folder, or in the
-engagement folder. Leave it out to use the newest session.
+engagement folder. Leave it out to use the newest session, which in a recorded terminal is often
+the one being recorded there: take the id from `tlogger list` instead.
 
 - `tlogger render <id>` writes `transcript.txt`, a plain-text transcript, into the session's
   folder.
@@ -97,13 +102,15 @@ engagement folder. Leave it out to use the newest session.
 
 1. Run `tlogger engagement --none`, so that the next sessions go into the log folder again, or
    `tlogger engagement` with the next job's name, for that job's folder.
-2. Close every terminal that records into acme, or run `tlogger stop` in each.
+2. End every terminal that records into acme with `exit` or Ctrl+D, or run `tlogger stop` in each.
+   Closing the window instead leaves its session unsealed.
 3. Open a new terminal. It records into the log folder, or into the next job's folder, not into
    acme.
 
-**Check the seals.** Each session was sealed as its recording ended, and the terminal printed
-its sum. `tlogger list` shows every session and its state. In the new terminal,
-`tlogger seal --all` seals the ones that ended unexpectedly, and `tlogger verify --all` checks
+**Check the seals.** A session that ended with `exit`, Ctrl+D or `tlogger stop` was sealed then,
+and the terminal printed its sum. One whose window was closed, or that ended unexpectedly in
+another way, is not sealed yet. `tlogger list` shows every session and its state. In the new
+terminal, `tlogger seal --all` seals those, and `tlogger verify --all` checks
 every sealed session; it must print `ok` for each, between the session id and its folder. Keep
 a copy of `MANIFEST` from the engagement folder, or the sums the terminal printed, with the
 engagement's records, apart from the logs: only that copy shows a later change. Sessions
