@@ -1301,6 +1301,14 @@ STAND_IN
     want+=' holds; seal refuses it'
     [ "$stderr" = "$want" ]
     [ ! -e "$LOGS/$d/SEAL" ]
+    # Nor does a name that joins two names of a session with a space.
+    rm -f -- "$LOGS/$d/"$'transcript.txt\ntiming'
+    : > "$LOGS/$d/output.raw timing"
+    run_tlogger seal "$d"
+    [ "$status" -eq 1 ]
+    want="tlogger: session $d holds output.raw timing, which no session holds; seal refuses it"
+    [ "$stderr" = "$want" ]
+    [ ! -e "$LOGS/$d/SEAL" ]
 }
 
 @test "seal and verify print no escape sequence of a file name or of SHA256SUMS" {
