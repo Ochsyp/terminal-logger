@@ -134,6 +134,17 @@ pty_close
 EOF
 }
 
+@test "Ctrl+C in the pager cuts nothing off a transcript that is kept" {
+    need command less
+    page_session
+    drive << 'EOF'
+term_shell
+show_interrupted
+shell_works
+pty_close
+EOF
+}
+
 @test "show pages a session in a folder that cannot be written in, also after Ctrl+C in the pager" {
     need command less
     if (( EUID == 0 )); then
@@ -149,16 +160,7 @@ EOF
     chmod 755 "$HOME/bin/failing-python"
     drive << 'EOF'
 term_shell
-show_begin
-pty_expect '# DERIVED transcript'
-pty_expect page-line-001
-pty_type $'\x03'
-pty_type G
-pty_expect page-line-200
-pty_type q
-pty_end $SHOW_FRAME
-# bash notes the Ctrl+C once less has ended, as it does for a transcript that is kept.
-(( PTY_STATUS == 130 )) || pty_fail "show returned $PTY_STATUS after Ctrl+C and q"
+show_interrupted
 show_begin
 pty_expect page-line-001
 show_quit
