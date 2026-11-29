@@ -19,6 +19,10 @@
 #   last 'No warnings. Nothing was changed.' when every check is ok, else a line that ends with
 #   ' Nothing was changed.'
 # Exit 0 when every check is ok, 1 on any warn or unknown, 2 on a usage error. Notes go to stderr.
+# Doctor says ok only for what it knows. So the mount that holds a folder is the one that the
+# kernel reaches by the parent ids of mountinfo, not a deeper one that a later mount hides; an fstab
+# entry counts without a final newline; every device of a btrfs file system is followed; and a
+# folder that cannot be written, or that the first recording cannot create, is a warning.
 
 bats_require_minimum_version 1.5.0
 
@@ -137,17 +141,39 @@ fake_disks() {
 }
 
 # Add a line to the fake mountinfo for the file system TYPE from SOURCE on the device MAJ:MIN,
-# mounted at MOUNT, as Linux writes it: a backslash, space, tab or newline in the mount point
-# as \134, \040, \011 or \012.
+# mounted at MOUNT with the mount options OPTIONS and the superblock options SUPER (default
+# rw,relatime and rw), as Linux writes it: a backslash, space, tab or newline in the mount point
+# as \134, \040, \011 or \012, and as parent the id of the mount that holds the mount point:
+# MOUNT_PARENT, or the last row at the longest mount point above it, or 1, which no row has.
 mount_row() {
-    local majmin=$1 mount=$2 type=$3 source=$4
+    local majmin=$1 mount=$2 type=$3 source=$4 options=${5-rw,relatime} super=${6-rw}
+    local parent=1 id point best=''
     mount=${mount//\\/\\134}
     mount=${mount// /\\040}
     mount=${mount//$'\t'/\\011}
     mount=${mount//$'\n'/\\012}
+    while read -r id _ _ _ point _; do
+        if [[ -n ${MOUNT_PARENT-} ]]; then
+            parent=$MOUNT_PARENT
+            break
+        fi
+        if [[ $point == / || $mount == "$point" || $mount == "$point"/* ]] &&
+            (( ${#point} >= ${#best} )); then
+            parent=$id best=$point
+        fi
+    done < "$PROC/self/mountinfo"
     MOUNT_ID=$(( MOUNT_ID + 1 ))
-    printf '%s 1 %s / %s rw,relatime shared:%s - %s %s rw\n' "$MOUNT_ID" "$majmin" "$mount" \
-        "$MOUNT_ID" "$type" "$source" >> "$PROC/self/mountinfo"
+    printf '%s %s %s / %s %s shared:%s - %s %s %s\n' "$MOUNT_ID" "$parent" "$majmin" "$mount" \
+        "$options" "$MOUNT_ID" "$type" "$source" "$super" >> "$PROC/self/mountinfo"
+}
+
+# Make the fake sysfs list the block devices NAME... as the devices of one btrfs file system.
+fake_btrfs() {
+    local name dir="$SYS/fs/btrfs/5ca1ab1e-0000-4000-8000-000000000020/devices"
+    mkdir -p "$dir"
+    for name in "$@"; do
+        ln -s "$SYS/class/block/$name" "$dir/$name"
+    done
 }
 
 # Mount / from the Kali installer's encrypted LVM: ext4 on dm-1, LVM on LUKS2.
@@ -399,6 +425,139 @@ assert_doctor() {
     assert_check log encryption warn
 }
 
+@test "every device of a btrfs file system counts: one plain disk is a warning" {
+    mount_row 0:45 / btrfs /dev/dm-0
+    fake_btrfs dm-0
+    run_tlogger doctor
+    assert_doctor 0
+    assert_check log encryption ok LUKS2
+    # A second device, the plain sdb1, then a second LUKS device instead.
+    fake_btrfs sdb1
+    run_tlogger doctor
+    assert_doctor 1
+    assert_check log encryption warn 'no encryption found above' sdb1
+    rm "$SYS"/fs/btrfs/*/devices/sdb1
+    fake_dm dm-4 254:4 CRYPT-LUKS2-5ca1ab1e000000000000000000000004-luks-two sdb1
+    fake_btrfs dm-4
+    run_tlogger doctor
+    assert_doctor 0
+    assert_check log encryption ok LUKS2
+}
+
+@test "a btrfs file system whose devices doctor cannot all see is unknown" {
+    mount_row 0:45 / btrfs /dev/dm-0
+    # sysfs does not list the file system.
+    run_tlogger doctor
+    assert_doctor 1
+    assert_check log encryption unknown 'every device of this btrfs'
+    # One of its devices is missing.
+    fake_btrfs dm-0 sdz9
+    run_tlogger doctor
+    assert_doctor 1
+    assert_check log encryption unknown 'every device of this btrfs'
+}
+
+@test "an NVMe drive with native multipath is a disk, not a virtual device" {
+    local dir="$SYS/devices/virtual/nvme-subsystem/nvme-subsys0/nvme0n1"
+    mkdir -p "$dir/slaves"
+    fake_links "$dir" nvme0n1 259:0 disk
+    mount_row 259:0 / ext4 /dev/nvme0n1
+    run_tlogger doctor
+    assert_doctor 1
+    assert_check log encryption warn 'no encryption found above nvme0n1'
+}
+
+@test "a mount that a later mount of its parent hides does not hold the log folder" {
+    root_on_lvm
+    mount_row 254:0 "$V/work/evidence" ext4 "$LUKS_SOURCE"
+    mkdir -p "$V/work/evidence/tlogger"
+    chmod 700 "$V/work/evidence/tlogger"
+    write_config "logdir=$V/work/evidence/tlogger"$'\n'"logdir_mount=$V/work/evidence"$'\n'
+    run_tlogger doctor
+    assert_doctor 0
+    assert_check log encryption ok LUKS2
+    # The plain sdb1 over V/work: the path now lies on it.
+    mount_row 8:17 "$V/work" ext4 /dev/sdb1
+    run_tlogger doctor
+    assert_doctor 1
+    assert_check log volume warn "$V/work"
+    assert_check log encryption warn 'no encryption found above sdb1'
+    # And a volume on top of that one holds it again.
+    MOUNT_PARENT=$MOUNT_ID mount_row 254:0 "$V/work/evidence" ext4 "$LUKS_SOURCE"
+    run_tlogger doctor
+    assert_doctor 0
+    assert_check log encryption ok LUKS2
+}
+
+@test "a volume mounted over another at the same point is the one that holds the log folder" {
+    volume_at ext4 254:0 "$LUKS_SOURCE"
+    run_tlogger doctor
+    assert_doctor 0
+    mount_row 8:17 "$V/evidence" ext4 /dev/sdb1
+    run_tlogger doctor
+    assert_doctor 1
+    assert_check log encryption warn 'no encryption found above sdb1'
+}
+
+@test "a log folder that you cannot write in, or on a read-only volume, is a warning" {
+    if (( EUID == 0 )); then
+        skip "it needs a user other than root"
+    fi
+    root_on_lvm
+    chmod 500 "$LOGS"
+    run_tlogger doctor
+    chmod 700 "$LOGS"
+    assert_doctor 1
+    assert_check log folder warn 'cannot write in it' 'a recording refuses' 'mode 500'
+    # Read-only by the mount, and by the superblock.
+    : > "$PROC/self/mountinfo"
+    mount_row 254:1 / ext4 /dev/mapper/vg0-root ro,relatime rw
+    run_tlogger doctor
+    assert_doctor 1
+    assert_check log folder warn 'mounted read-only'
+    : > "$PROC/self/mountinfo"
+    mount_row 254:1 / ext4 /dev/mapper/vg0-root rw,relatime ro,errors=remount-ro
+    run_tlogger doctor
+    assert_doctor 1
+    assert_check log folder warn 'mounted read-only'
+    # errors=remount-ro alone is no read-only mount.
+    : > "$PROC/self/mountinfo"
+    mount_row 254:1 / ext4 /dev/mapper/vg0-root rw,relatime rw,errors=remount-ro
+    run_tlogger doctor
+    assert_doctor 0
+}
+
+@test "a missing log folder that the first recording cannot create is a warning" {
+    if (( EUID == 0 )); then
+        skip "it needs a user other than root"
+    fi
+    root_on_lvm
+    rmdir "$LOGS"
+    run_tlogger doctor
+    assert_doctor 0
+    assert_check log folder ok 'the first recording creates it'
+    chmod 500 "${LOGS%/*}"
+    run_tlogger doctor
+    chmod 700 "${LOGS%/*}"
+    assert_doctor 1
+    assert_check log folder warn 'does not exist yet' 'cannot create it'
+    # With a file in the way of its folders.
+    rmdir "${LOGS%/*}"
+    : > "${LOGS%/*}"
+    run_tlogger doctor
+    assert_doctor 1
+    assert_check log folder warn 'cannot create it'
+    [ -f "${LOGS%/*}" ]
+}
+
+@test "a log folder with . or .. in its path is a warning while logdir_mount is set" {
+    volume_at ext4 254:0 "$LUKS_SOURCE"
+    write_config "logdir=$V/evidence/../evidence/tlogger"$'\n'"logdir_mount=$V/evidence"$'\n'
+    run_tlogger doctor
+    assert_doctor 1
+    assert_check log volume warn 'holds . or ..' 'a recording refuses'
+}
+
 @test "ecryptfs and gocryptfs count as encrypted" {
     volume_at ecryptfs 0:74 "$V/.Private"
     run_tlogger doctor
@@ -648,6 +807,17 @@ assert_doctor() {
     run_tlogger doctor
     assert_doctor 1
     assert_check log volume warn "logdir_mount=$V/case files"
+}
+
+@test "the last fstab entry counts without a final newline" {
+    root_on_lvm
+    printf '%s\n%s' '# a comment' "/dev/mapper/evidence $V/evidence ext4 noauto 0 2" > "$FSTAB"
+    mkdir -p "$V/evidence/tlogger"
+    chmod 700 "$V/evidence/tlogger"
+    write_config "logdir=$V/evidence/tlogger"$'\n'
+    run_tlogger doctor
+    assert_doctor 1
+    assert_check log volume warn "the fstab entry $V/evidence" "logdir_mount=$V/evidence"
 }
 
 @test "a log folder on the disk beneath an unmounted volume is named with its number of entries" {

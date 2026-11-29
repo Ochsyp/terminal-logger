@@ -84,16 +84,38 @@ run_check() {
 @test "release-check refuses an archive that holds a development file or an unknown entry" {
     local extra
     build_archive "$VERSION_TEXT"
-    for extra in tests/x.bats .github/x ci/x CONTRIBUTING.md notes.txt docs/notes.md; do
+    for extra in tests/x.bats .github/x ci/x CONTRIBUTING.md notes.txt docs/notes.md bin/x lib/x \
+        libexec/x lib/x/y docs/guide.md/x .hidden lib/.hidden 'README.md CHANGELOG.md'; do
         rm -rf "$BUILD/tree"
         unpack
+        if [[ $extra == docs/guide.md/x ]]; then
+            rm "$TREE/docs/guide.md"
+        fi
         mkdir -p "$TREE/$(dirname "$extra")"
         : > "$TREE/$extra"
         repack
         run_check
         [ "$status" -eq 1 ]
-        [[ $stderr == *"${extra%%/*}"* ]]
+        [[ $stderr == *"the archive holds $extra, which no release holds"* ]]
     done
+}
+
+@test "release-check refuses an empty folder, and a listed file that is a symlink" {
+    need symlinks
+    build_archive "$VERSION_TEXT"
+    unpack
+    mkdir "$TREE/lib/empty"
+    repack
+    run_check
+    [ "$status" -eq 1 ]
+    [[ $stderr == *'the archive holds lib/empty, which no release holds'* ]]
+    rmdir "$TREE/lib/empty"
+    mv "$TREE/lib/config.zsh" "$BUILD/config.zsh"
+    ln -s tlogger.zsh "$TREE/lib/config.zsh"
+    repack
+    run_check
+    [ "$status" -eq 1 ]
+    [[ $stderr == *'lib/config.zsh is not a regular file'* ]]
 }
 
 @test "release-check refuses a manifest, a VERSION or a folder that names another version" {
