@@ -360,6 +360,15 @@ shown_name() {
     fi
 }
 
+# Exit 1 when NAME, of a session folder, holds a control character, a C1 control in UTF-8 among
+# them, whatever the locale.
+refuse_control_name() {
+    local LC_ALL=C
+    if [[ $1 == *[[:cntrl:]]* || $1 == *$'\xc2'[$'\x80'-$'\x9f']* ]]; then
+        die 1 "the name of the session folder holds a control character"
+    fi
+}
+
 # Print PATH without trailing slashes; / stays /.
 # Pure string work: it never looks at the file system.
 strip_slashes() {
@@ -3760,7 +3769,7 @@ resolve_session() {
         case ${dir##*/} in
             . | ..) die 1 "name the session folder itself in the path, not . or .." ;;
             # The name goes into messages and into the MANIFEST, one line per session.
-            *[[:cntrl:]]*) die 1 "the name of the session folder holds a control character" ;;
+            *) refuse_control_name "${dir##*/}" ;;
         esac
         # The folder that holds it may also be root's, as the root of a mounted disk is.
         parent=${dir%/*}
@@ -4448,19 +4457,24 @@ seal_run() {
         return 0
     fi
     seal_check "$dir" || return 1
-    recorder_state "$dir"
-    case $LIVE in
-        yes)
-            SEAL_RESULT=live
-            WHY="session $id is still being recorded"
-            return 1
-            ;;
-        unknown)
-            WHY="session $id has no recorder file, so tlogger cannot tell whether it is still"
-            WHY+=" being recorded"
-            return 1
-            ;;
-    esac
+    # A line in the MANIFEST shows that the session was sealed before. Its recorder file is one of
+    # the sealed files, so the sums below decide, and not what that file says now.
+    line=$(manifest_line "$manifest" "$id")
+    if [[ -z $line ]]; then
+        recorder_state "$dir"
+        case $LIVE in
+            yes)
+                SEAL_RESULT=live
+                WHY="session $id is still being recorded"
+                return 1
+                ;;
+            unknown)
+                WHY="session $id has no recorder file, so tlogger cannot tell whether it is still"
+                WHY+=" being recorded"
+                return 1
+                ;;
+        esac
+    fi
     if [[ -L $manifest || ( -e $manifest && ! -f $manifest ) ]]; then
         WHY="$(shown "$manifest") is a symlink or not a regular file"
         return 1
@@ -4471,6 +4485,18 @@ seal_run() {
             paths+=("$dir/$f")
         fi
     done
+    # Beside a MANIFEST that cannot be read, a SHA256SUMS or a log of mode 0400, which seal leaves,
+    # may be the only proof of a first seal.
+    if manifest_bad "$manifest"; then
+        for f in "$dir/SHA256SUMS" "${paths[@]}"; do
+            if [[ $f == */SHA256SUMS && -e $f ]] ||
+                [[ $f != */SHA256SUMS && $(stat -c %a -- "$f" 2> /dev/null) == 400 ]]; then
+                WHY="cannot read $(shown "$manifest"), so seal cannot tell whether session $id was"
+                WHY+=" sealed before"
+                return 1
+            fi
+        done
+    fi
     tmp=$(mktemp "$dir/SHA256SUMS.part.XXXXXX" 2> /dev/null) || {
         WHY="cannot write in $(shown "$dir")"
         return 1
@@ -4484,9 +4510,8 @@ seal_run() {
         WHY="cannot read the logs of session $id"
         return 1
     }
-    # A line in the MANIFEST shows that the session was sealed before, and SHA256SUMS, when it is
-    # still there, what changed since: neither it nor a log may be touched then.
-    line=$(manifest_line "$manifest" "$id")
+    # SHA256SUMS, when a session sealed before still has it, shows what changed since: neither it
+    # nor a log may be touched then.
     if [[ -n $line ]]; then
         sum=$(sha256_of "$tmp") || sum=
         if [[ ${line%% *} != "$sum" ]]; then
@@ -4533,8 +4558,14 @@ seal_run() {
         return 1
     fi
     sync -- "$dir" 2> /dev/null || true
+    # A line with this sum is there already when the session was sealed before. A read-only
+    # MANIFEST is fine then.
+    if [[ -n $line ]]; then
+        SEAL_RESULT=sealed SEAL_SUM=$sum
+        return 0
+    fi
     manifest_add "$manifest" "$id" "$sum" 1 || return 1
-    # A line there already, from an earlier seal of the same session, must have this sum.
+    # A line added meanwhile, by a seal of the same session without the lock, must have this sum.
     if (( ! MANIFEST_ADDED )); then
         line=$(manifest_line "$manifest" "$id")
         if [[ ${line%% *} != "$sum" ]]; then
@@ -4655,7 +4686,9 @@ verify_session() {
             printf '%s  %s%s\n' "$id" "$VERDICT" "${VERIFY_FOLDER:+  $VERIFY_FOLDER}"
             return 0
         fi
-        msg "$id: SEAL is missing, but the MANIFEST names this session"
+        if [[ -x $dir ]]; then
+            msg "$id: SEAL is missing, but the MANIFEST names this session"
+        fi
         own=(SHA256SUMS)
         changed=1
     fi
@@ -4663,7 +4696,10 @@ verify_session() {
         msg "$id: cannot read its folder"
         changed=1
     fi
-    if [[ -L $dir/SHA256SUMS || ! -f $dir/SHA256SUMS ]]; then
+    if [[ ! -x $dir ]]; then
+        # Nothing in it can be looked at, so nothing in it may be called missing.
+        :
+    elif [[ -L $dir/SHA256SUMS || ! -f $dir/SHA256SUMS ]]; then
         msg "$id: SHA256SUMS is missing"
         changed=1
     elif [[ ! -r $dir/SHA256SUMS ]]; then
@@ -6165,7 +6201,8 @@ discard_check() {
             fi
         done
         if (( ! ok )); then
-            die 1 "session $id holds $name, which is no file of a session; discard removes only" \
+            die 1 "session $id holds $(shown_name "$name"), which is no file of a session;" \
+                "discard removes only" \
                 "a session's own files"
         fi
     done

@@ -80,12 +80,18 @@
 # file, mode and the MANIFEST as they were:
 #   tlogger: session <id> was sealed, but its SEAL is missing and its logs do not match its line
 #   in the MANIFEST; tlogger verify <id> names what changed
+# (one line). The recorder file does not count then, and a read-only MANIFEST is fine, as it holds
+# the line. Beside a MANIFEST that cannot be read, seal refuses a session that holds a SHA256SUMS or
+# a log of mode 0400, which may have been sealed, and writes nothing:
+#   tlogger: cannot read <folder>/MANIFEST, so seal cannot tell whether session <id> was sealed
+#   before
 # (one line). seal flushes the logs, SHA256SUMS and the new SEAL to the disk before SEAL gets its
 # name.
 #
 # verify and seal look at each entry of a session folder by itself, so that a name with a line
-# end never passes for two names, and a folder that cannot be read is changed, '<id>: cannot read
-# its folder', and refused by seal. A name that comes from a folder or from SHA256SUMS and holds
+# end never passes for two names. A folder of a sealed session that cannot be read is changed,
+# '<id>: cannot read its folder', and seal refuses any folder that cannot be read. A name that
+# comes from a folder or from SHA256SUMS and holds
 # anything but printable ASCII is shown as printf %q quotes it in the C locale, so that no byte of
 # it reaches the terminal. A SHA256SUMS that cannot be read is changed, '<id>: cannot read
 # SHA256SUMS', and the other sessions are checked all the same; list says changed. A path whose
@@ -98,7 +104,8 @@
 # exit 1, nothing on stdout, and this line alone on stderr:
 #   tlogger: the folder <log folder>/<NAME> holds sessions, but <NAME> is a reserved name;
 #   rename it to a valid engagement name
-# (one line). Such a folder without a session-named entry is passed over, as before, and a
+# (one line). Such a folder without a session-named entry is passed over, as before, except that
+# verify names a folder MANIFEST, which is no MANIFEST it can read, and a
 # regular file named PRUNED in the log folder is the record prune --none writes.
 #
 # seal takes an exclusive flock on each session folder it works on, through a read-only fd on
@@ -150,9 +157,11 @@ setup() {
 }
 
 # Run after each test by bats.
-# Ends a lock that hold_lock still holds.
+# Ends a lock that hold_lock still holds, and opens the folders a test closed, so that bats can
+# remove them when the test failed before it did.
 teardown() {
     release_lock
+    chmod -R u+rwX "$LOGS" 2> /dev/null || true
 }
 
 # Print the notice that seal prints for the session SESSION, an id or ENGAGEMENT/ID in the log
@@ -473,6 +482,51 @@ STAND_IN
     [ "$output" = "$id  changed" ]
 }
 
+@test "seal refuses a session whose SEAL is gone, whatever its recorder file says" {
+    local id=20261112T100000Z-a1B2c3 want
+    want="tlogger: session $id was sealed, but its SEAL is missing and its logs do not match its"
+    want+=" line in the MANIFEST; tlogger verify $id names what changed"
+    make_session "$id"
+    run_tlogger seal "$id"
+    [ "$status" -eq 0 ]
+    rm -f -- "$LOGS/$id/SEAL" "$LOGS/$id/recorder"
+    run_tlogger seal --all
+    assert_refused 1 "$want"
+    printf '4343 2000 %s 34818\n' "$BOOT" > "$LOGS/$id/recorder"
+    fake_process 4343 2000
+    run_tlogger seal --all
+    assert_refused 1 "$want"
+    [ ! -e "$LOGS/$id/SEAL" ]
+}
+
+@test "seal refuses a session that may have been sealed beside a MANIFEST that cannot be read" {
+    local a=20261112T100000Z-aaaaaa b=20261112T110000Z-bbbbbb want keep before
+    make_session "$a"
+    run_tlogger seal "$a"
+    [ "$status" -eq 0 ]
+    rm -f -- "$LOGS/$a/SEAL"
+    chmod 600 "$LOGS/$a/commands.tsv"
+    printf 'x' >> "$LOGS/$a/commands.tsv"
+    chmod 000 "$LOGS/MANIFEST"
+    want="tlogger: cannot read $SHOWN/MANIFEST, so seal cannot tell whether session $a was sealed"
+    # With its SHA256SUMS, and by its logs of mode 0400 alone.
+    for keep in 1 0; do
+        if (( ! keep )); then
+            rm -f -- "$LOGS/$a/SHA256SUMS"
+        fi
+        before=$(modes_of "$LOGS/$a"; cat "$LOGS/$a"/*)
+        run_tlogger seal "$a"
+        assert_refused 1 "$want before"
+        [ "$(modes_of "$LOGS/$a"; cat "$LOGS/$a"/*)" = "$before" ]
+    done
+    # A session without a trace of a seal is sealed, and its line waits for the MANIFEST.
+    make_session "$b"
+    run_tlogger seal "$b"
+    [ "$status" -eq 1 ]
+    [[ $stderr == "tlogger: session $b is sealed, but cannot "*"$SHOWN/MANIFEST"* ]]
+    [ -f "$LOGS/$b/SEAL" ]
+}
+
 @test "seal gives a session whose SEAL is gone its SEAL again when its logs match the MANIFEST" {
     local id=20261112T100000Z-a1B2c3 sums
     make_session "$id"
@@ -480,6 +534,8 @@ STAND_IN
     [ "$status" -eq 0 ]
     sums=$(cat "$LOGS/$id/SHA256SUMS")
     rm -f -- "$LOGS/$id/SEAL"
+    # The line is there already, so a read-only MANIFEST does not matter.
+    chmod 400 "$LOGS/MANIFEST"
     run_tlogger seal "$id"
     [ "$status" -eq 0 ]
     [ "$stderr" = "$(sealed_notice "$id")" ]
@@ -1384,6 +1440,13 @@ STAND_IN
     [ "$status" -eq 1 ]
     [[ $output == *"$a  changed  $SHOWN"* ]]
     [[ $stderr == *"tlogger: $a: cannot read its folder"* ]]
+    # A folder that cannot be entered: no file in it is called missing.
+    chmod 600 "$LOGS/$a"
+    run_tlogger verify --all
+    chmod 700 "$LOGS/$a"
+    [ "$status" -eq 1 ]
+    [[ $output == *"$a  changed  $SHOWN"* ]]
+    [[ $stderr == *"tlogger: $a: cannot read its folder"* && $stderr != *"$a: "*'missing'* ]]
     run_tlogger seal "$b"
     chmod 700 "$LOGS/$b"
     [ "$status" -eq 1 ]

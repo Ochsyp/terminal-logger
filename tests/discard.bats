@@ -33,9 +33,10 @@
 # - Then it resolves the session; resolve_session's own refusals and exit codes stand (no log
 #   folder: exit 3; no such session, no session id, a folder that is a symlink or holds no
 #   output.raw: exit 1, with its messages). So a session folder that is a symlink is refused by
-#   resolve_session's line '<folder> is a symlink, which tlogger does not follow'. A session
-#   folder whose name holds a space or a control character, which only a path can name, is
-#   refused next, as a PRUNED line cannot hold it:
+#   resolve_session's line '<folder> is a symlink, which tlogger does not follow', and one whose
+#   name holds a control character by 'the name of the session folder holds a control character'.
+#   A session folder whose name holds a space, which only a path can name, is refused next, as a
+#   PRUNED line cannot hold it:
 #     tlogger: the name of <folder> holds a space or a control character, which a PRUNED line
 #     cannot hold; rename it
 #   (one line). A session named by a path whose <parent>, or the folder above <parent>, is the

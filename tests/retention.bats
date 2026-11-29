@@ -1328,12 +1328,14 @@ assert_kept() {
     run_tlogger seal "${s[11]}"
     [ "$status" -eq 0 ]
     # Moved away, and sealed again under its id with other logs: the archive has the old sum.
-    # seal refuses a second MANIFEST line for one id, so the line is added by hand, as for a
-    # session sealed again elsewhere and copied back with its line.
+    # seal refuses a second sum for an id that the MANIFEST names, so the session is sealed in
+    # another folder and moved here, its line added by hand.
     mv "$LOGS/acme/${s[14]}" "$HOME/old/${s[14]}"
-    make_session "acme/${s[14]}" 3
-    run_tlogger seal "${s[14]}"
-    [ "$status" -eq 1 ]
+    mkdir -m 700 "$HOME/new"
+    make_session "$HOME/new/${s[14]}" 3
+    run_tlogger seal "$HOME/new/${s[14]}"
+    [ "$status" -eq 0 ]
+    mv "$HOME/new/${s[14]}" "$LOGS/acme/${s[14]}"
     printf '%s  %s/SHA256SUMS\n' "$(sha_of "$LOGS/acme/${s[14]}/SHA256SUMS")" "${s[14]}" \
         >> "$LOGS/acme/MANIFEST"
     # Ended unsealed, its recorder 4343 gone; still recorded by 4242; without a recorder file.
