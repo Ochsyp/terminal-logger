@@ -125,7 +125,7 @@ bats tests/
   Windows Store puts there, which only exits 9009, does not count. Where zsh is missing,
   `tests/stub-bin/zsh` answers the questions `bin/tlogger` asks zsh; the stub refuses to run under
   `TLOGGER_CI=1`. On Git for Windows, `MSYS=winsymlinks:sys bats tests/` lets the symlink tests run.
-- The comment at the top of each `.bats` file says what it tests and how, and for most of them the
+- The comment at the top of each `.bats` file says what it tests and how, and for some of them the
   texts that they pin. What follows concerns more than one file, or a check by hand.
 - These variables exist for the tests only: `TLOGGER_PROC` (default `/proc`), `TLOGGER_SYSFS`
   (default `/sys`), `TLOGGER_FSTAB` (default `/etc/fstab`) and `TLOGGER_IP` name what tlogger reads
@@ -149,20 +149,21 @@ bats tests/
   writes and builds archives that tlogger did not write, whole or tampered. The same tampered
   sessions go to `verify` and to `archive --verify`, which must give the same verdicts.
 - The e2e files record or view for real, without tmux. They install tlogger from the work tree into
-  the test's HOME and drive an interactive zsh in a pseudo-terminal through zsh's own `zsh/zpty`
-  module, with the functions in `tests/helpers/pty.zsh`. The driver types lines, waits for output at
-  most 20 seconds a time and runs under `timeout`, and it frames each command with marker commands
-  that give its output and exit status. Every e2e file runs its drivers through `drive` in
-  `tests/helpers.bash`; a file sets `DRIVE_PRELUDE` to a zsh file of its own driver helpers, as
-  `tests/e2e-view-tty.bats` does with `tests/helpers/view-tty.zsh`, and a lint test keeps it that
-  way. A wait that gives up, or that sees the shell in the terminal end first, fails the test with
-  the end of the terminal output, control characters shown as `^X`; the whole transcript is the file
-  `screen` in the test's temp folder, which `bats --no-tempdir-cleanup` keeps. The rc is
-  `tests/fixtures/e2e-zshrc`, which turns the line editor off, or the rc built from
-  `/etc/skel/.zshrc`. `tests/e2e-prompt.bats` matches only whole notices, the segment and the line
-  end after it, with or without their colour codes, so that the redraws of the line editor do not
-  matter. `tests/e2e-view-tty.bats` needs `less`, which only the test container installs; the tool
-  itself does not require it.
+  the test's HOME, but for most tests of `tests/e2e-view-tty.bats`, which view made-up sessions, and
+  drive an interactive zsh in a pseudo-terminal through zsh's own `zsh/zpty` module, with the
+  functions in `tests/helpers/pty.zsh`. The driver types lines, waits for output at most 20 seconds
+  a time and runs under `timeout`, and it frames each command with marker commands that give its
+  output and exit status. Every e2e file runs its drivers through `drive` in `tests/helpers.bash`; a
+  file sets `DRIVE_PRELUDE` to a zsh file of its own driver helpers, as `tests/e2e-view-tty.bats`
+  does with `tests/helpers/view-tty.zsh`, and a lint test keeps it that way. A wait that gives up,
+  or that sees the shell in the terminal end first, fails the test with the end of the terminal
+  output, control characters shown as `^X`; the whole transcript is the file `screen` in the test's
+  temp folder, which `bats --no-tempdir-cleanup` keeps. The rc, but for that of
+  `tests/e2e-auto.bats`, is `tests/fixtures/e2e-zshrc`, which turns the line editor off, or the rc
+  built from `/etc/skel/.zshrc`. `tests/e2e-prompt.bats` matches only whole notices, the segment and
+  the line end after it, with or without their colour codes, so that the redraws of the line editor
+  do not matter. `tests/e2e-view-tty.bats` needs `less`, which only the test container installs; the
+  tool itself does not require it.
 - `tests/e2e-auto.bats` runs on `tests/fixtures/e2e-auto-zshrc`, which sets `E2E_RC_DONE` after the
   tlogger block, so that a test can tell which shell loaded the rest of the rc. In auto mode
   `script` passes on what was typed before it started, so a line typed into a new terminal runs in
