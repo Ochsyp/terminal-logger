@@ -4405,8 +4405,10 @@ seal_session() {
     return "$rc"
 }
 
-# Seal the session folder DIR. Refuses a session whose recorder still runs or has no recorder
-# file, and one that seal_check refuses. Writes SHA256SUMS over the SEAL_FILES the session holds,
+# Seal the session folder DIR. Refuses a session that seal_check refuses; one that holds a
+# SHA256SUMS or a log of mode 0400, and so may have been sealed, beside a MANIFEST that cannot be
+# read; and, unless the MANIFEST names it, one whose recorder still runs or that has no recorder
+# file. Writes SHA256SUMS over the SEAL_FILES the session holds,
 # in their order, through a temp file and a rename; makes them and SHA256SUMS 0400; writes SEAL,
 # 0400, with the tlogger version, the UTC time and the SHA-256 of SHA256SUMS, as a temp file;
 # flushes them all to the disk with sync before SEAL gets its name; and appends
@@ -4457,6 +4459,28 @@ seal_run() {
         return 0
     fi
     seal_check "$dir" || return 1
+    if [[ -L $manifest || ( -e $manifest && ! -f $manifest ) ]]; then
+        WHY="$(shown "$manifest") is a symlink or not a regular file"
+        return 1
+    fi
+    for f in "${SEAL_FILES[@]}"; do
+        if [[ -f $dir/$f ]]; then
+            files+=("$f")
+            paths+=("$dir/$f")
+        fi
+    done
+    # Beside a MANIFEST that cannot be read, a SHA256SUMS or a log of mode 0400, which seal leaves,
+    # may be the only proof of a first seal.
+    if manifest_bad "$manifest"; then
+        for f in "$dir/SHA256SUMS" "${paths[@]}"; do
+            if [[ $f == */SHA256SUMS && ( -e $f || -L $f ) ]] ||
+                [[ $f != */SHA256SUMS && $(stat -c %a -- "$f" 2> /dev/null) == 400 ]]; then
+                WHY="cannot read $(shown "$manifest"), so seal cannot tell whether session $id was"
+                WHY+=" sealed before"
+                return 1
+            fi
+        done
+    fi
     # A line in the MANIFEST shows that the session was sealed before. Its recorder file is one of
     # the sealed files, so the sums below decide, and not what that file says now.
     line=$(manifest_line "$manifest" "$id")
@@ -4474,28 +4498,6 @@ seal_run() {
                 return 1
                 ;;
         esac
-    fi
-    if [[ -L $manifest || ( -e $manifest && ! -f $manifest ) ]]; then
-        WHY="$(shown "$manifest") is a symlink or not a regular file"
-        return 1
-    fi
-    for f in "${SEAL_FILES[@]}"; do
-        if [[ -f $dir/$f ]]; then
-            files+=("$f")
-            paths+=("$dir/$f")
-        fi
-    done
-    # Beside a MANIFEST that cannot be read, a SHA256SUMS or a log of mode 0400, which seal leaves,
-    # may be the only proof of a first seal.
-    if manifest_bad "$manifest"; then
-        for f in "$dir/SHA256SUMS" "${paths[@]}"; do
-            if [[ $f == */SHA256SUMS && -e $f ]] ||
-                [[ $f != */SHA256SUMS && $(stat -c %a -- "$f" 2> /dev/null) == 400 ]]; then
-                WHY="cannot read $(shown "$manifest"), so seal cannot tell whether session $id was"
-                WHY+=" sealed before"
-                return 1
-            fi
-        done
     fi
     tmp=$(mktemp "$dir/SHA256SUMS.part.XXXXXX" 2> /dev/null) || {
         WHY="cannot write in $(shown "$dir")"

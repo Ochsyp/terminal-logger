@@ -777,8 +777,10 @@ gone. `seal` refuses a session without that file, and a folder that cannot be re
 that no session holds, or a log that is a symlink or another user's file; `transcript.txt`, which
 is not sealed, does not count. It also refuses a session that was sealed before, as its `MANIFEST`
 line shows, whose `SEAL` is gone and whose logs no longer match that line, before it changes any
-file of it; when they match, the session gets its `SEAL` again. A recording that ended unexpectedly
-is not sealed by itself; its notice says to run `tlogger seal`.
+file of it; when they match, the session gets its `SEAL` again. Beside a `MANIFEST` that cannot be
+read, it refuses a session that holds a `SHA256SUMS` or a log of mode 0400, which may have been
+sealed before. A recording that ended unexpectedly is not sealed by itself; its notice says to run
+`tlogger seal`.
 
 | Verdict | Meaning |
 |---|---|

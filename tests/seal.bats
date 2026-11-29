@@ -519,6 +519,10 @@ STAND_IN
         assert_refused 1 "$want before"
         [ "$(modes_of "$LOGS/$a"; cat "$LOGS/$a"/*)" = "$before" ]
     done
+    # A missing recorder file does not hide it.
+    rm -f -- "$LOGS/$a/recorder"
+    run_tlogger seal --all
+    assert_refused 1 "$want before"
     # A session without a trace of a seal is sealed, and its line waits for the MANIFEST.
     make_session "$b"
     run_tlogger seal "$b"

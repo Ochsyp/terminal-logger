@@ -17,6 +17,7 @@ Each version is the GitHub release `vX.Y.Z`.
 - A sealed session whose `SEAL` is gone is `changed` for `verify` and `list`, and no longer
   `unsealed` or `ended`, while its `MANIFEST` line is there. `seal` refuses such a session before
   it changes any file of it, unless its logs still match that line; then it gets its `SEAL` again.
+  Beside a `MANIFEST` that cannot be read, `seal` refuses a session that may have been sealed.
 - `verify --all` names a session whose folder became a symlink or a file, as `missing` or `moved`,
   and a `MANIFEST` that cannot be read, which makes `verify` exit 1. It no longer stops at a
   `SHA256SUMS` or `SEAL` that cannot be read, and exits 1 when its sort fails.
