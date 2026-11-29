@@ -103,6 +103,25 @@ run_check() {
     done
 }
 
+@test "release-check refuses an entry that is there twice, and a hard link" {
+    build_archive "$VERSION_TEXT"
+    unpack
+    cp "$ARCHIVE" "$BUILD/whole.tar.gz"
+    tar --force-local -cf "$BUILD/twice.tar" -C "${TREE%/*}" "${TREE##*/}"
+    tar --force-local -rf "$BUILD/twice.tar" -C "${TREE%/*}" "${TREE##*/}/LICENSE"
+    gzip -c "$BUILD/twice.tar" > "$ARCHIVE"
+    run_check
+    [ "$status" -eq 1 ]
+    [[ $stderr == *'the archive holds an entry twice'* ]]
+    need hardlinks
+    rm "$TREE/LICENSE"
+    ln "$TREE/README.md" "$TREE/LICENSE"
+    repack
+    run_check
+    [ "$status" -eq 1 ]
+    [[ $stderr == *'the archive holds a hard link'* ]]
+}
+
 @test "release-check refuses an empty folder, and a listed file that is a symlink" {
     need symlinks
     build_archive "$VERSION_TEXT"

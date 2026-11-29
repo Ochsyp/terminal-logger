@@ -3060,7 +3060,9 @@ read_mountinfo() {
         fi
         type='' source='' super=''
         read -r -a f <<< "$left" || true
-        read -r type source super _ <<< "${line#* - }" || true
+        read -r type source _ <<< "${line#* - }" || true
+        # The last field, also behind an empty source.
+        super=${line##* }
         if (( ${#f[@]} < 5 )) || [[ -z $type ]]; then
             continue
         fi
@@ -3083,35 +3085,38 @@ read_mountinfo() {
 
 # Set ROW to the mountinfo row that holds PATH, as the kernel walks to it: from the root mount,
 # whose parent is no row, down to the mounts on it, each time the one whose mount point comes first
-# on the way to PATH. A deeper mount that a later one hides is never reached. -1 when no row holds
-# PATH, or when a mount whose parent no row names may hold it. Without a root mount among the rows,
-# the row whose mount point is the longest prefix of PATH, the last one when two tie.
+# on the way to PATH, the last of two at one point. A deeper mount that a later one hides is never
+# reached, and neither is one stacked on / itself, as a process keeps the root it has. Without a
+# root mount among the rows, as in a chroot, the walk starts with the mounts whose parent is no
+# row. -1 when no row holds PATH, when there are two root mounts, or when a mount whose parent is no
+# row may hold PATH beside a root mount.
 mount_row_of() {
     local path=$1 point i
-    local -i len=-1 next cur=-1 steps=0 best=-1
+    local -i len next cur=-1 steps=0 roots=0
     ROW=-1
     for i in "${!MI_POINT[@]}"; do
-        point=${MI_POINT[i]}
-        if [[ $point == / || $path == "$point" || $path == "$point"/* ]] &&
-            (( ${#point} >= len )); then
-            best=$i len=${#point}
-        fi
-        if [[ $point == / && ( ${MI_PARENT[i]} == "${MI_ID[i]}" ||
-            -z ${MI_KNOWN[${MI_PARENT[i]}]-} ) ]]; then
+        if [[ ${MI_POINT[i]} == / ]] && mount_is_top "$i"; then
             cur=$i
+            roots+=1
         fi
     done
-    if (( cur < 0 )); then
-        ROW=$best
+    if (( roots > 1 )); then
         return 0
     fi
-    while (( steps++ < ${#MI_POINT[@]} )); do
+    while (( steps++ <= ${#MI_POINT[@]} )); do
         next=-1 len=-1
         for i in "${!MI_POINT[@]}"; do
             point=${MI_POINT[i]}
-            if (( i != cur )) && [[ ${MI_PARENT[i]} == "${MI_ID[cur]}" ]] &&
-                [[ $point == / || $path == "$point" || $path == "$point"/* ]] &&
-                (( next < 0 || ${#point} <= len )); then
+            if [[ $point == / || ( $path != "$point" && $path != "$point"/* ) ]]; then
+                continue
+            fi
+            # Below the mount found so far, or at the top without one.
+            if (( cur >= 0 )); then
+                [[ ${MI_PARENT[i]} == "${MI_ID[cur]}" && $i != "$cur" ]] || continue
+            else
+                mount_is_top "$i" || continue
+            fi
+            if (( next < 0 || ${#point} <= len )); then
                 next=$i len=${#point}
             fi
         done
@@ -3120,15 +3125,34 @@ mount_row_of() {
         fi
         cur=$next
     done
+    if (( roots && cur >= 0 )); then
+        for i in "${!MI_POINT[@]}"; do
+            point=${MI_POINT[i]}
+            if [[ $point != / && ( $path == "$point" || $path == "$point"/* ) ]] &&
+                mount_is_top "$i"; then
+                return 0
+            fi
+        done
+    fi
     ROW=$cur
+}
+
+# Succeed when the parent of the mountinfo row I is no row, or the row itself.
+mount_is_top() {
+    [[ ${MI_PARENT[$1]} == "${MI_ID[$1]}" || -z ${MI_KNOWN[${MI_PARENT[$1]}]-} ]]
+}
+
+# Succeed when an automount point among the rows, other than /, is at or above PATH, for a PATH
+# whose row is not known: a look at it might mount one.
+autofs_above() {
+    local i
     for i in "${!MI_POINT[@]}"; do
-        point=${MI_POINT[i]}
-        if [[ $point != / && -z ${MI_KNOWN[${MI_PARENT[i]}]-} ]] &&
-            [[ $path == "$point" || $path == "$point"/* ]] &&
-            (( ${#point} >= ${#MI_POINT[cur]} )); then
-            ROW=-1
+        if [[ ${MI_TYPE[i]} == autofs && ${MI_POINT[i]} != / ]] &&
+            [[ $1 == "${MI_POINT[i]}" || $1 == "${MI_POINT[i]}"/* ]]; then
+            return 0
         fi
     done
+    return 1
 }
 
 # Succeed when the file system type TYPE keeps its files on another host.
@@ -3193,7 +3217,8 @@ doctor_place() {
         # The rest as written: a deeper mount that holds it, as a key of an indirect automount
         # map that is mounted, lets doctor look at next.
         mount_row_of "$next${rest:+/$rest}"
-        if (( ROW >= 0 )) && [[ ${MI_TYPE[ROW]} == autofs && ${MI_POINT[ROW]} != / ]]; then
+        if (( ROW >= 0 )) && [[ ${MI_TYPE[ROW]} == autofs && ${MI_POINT[ROW]} != / ]] ||
+            { (( ROW < 0 )) && autofs_above "$next${rest:+/$rest}"; }; then
             tail=$part${rest:+/$rest}
             break
         fi
@@ -3236,7 +3261,8 @@ doctor_place() {
     fi
     mount_row_of "$PLACE_REAL"
     PLACE_ROW=$ROW
-    if (( ROW >= 0 )) && [[ ${MI_TYPE[ROW]} == autofs ]]; then
+    if (( ROW >= 0 )) && [[ ${MI_TYPE[ROW]} == autofs ]] ||
+        { (( ROW < 0 )) && autofs_above "$PLACE_REAL"; }; then
         PLACE_AUTOFS=1
     elif (( ROW >= 0 )) && network_type "${MI_TYPE[ROW]}"; then
         PLACE_NET=1
@@ -3261,7 +3287,7 @@ doctor_line() {
 # holds the PATHs, whatever is not mounted above it. / and entries that are no path, such as
 # swap, do not count.
 fstab_unmounted() {
-    local file=${TLOGGER_FSTAB:-/etc/fstab} spec point path i best=''
+    local file=${TLOGGER_FSTAB:-/etc/fstab} spec point path best=''
     local -i mounted best_mounted=0
     if [[ -f $file && -r $file ]]; then
         while read -r spec point _ || [[ -n $spec ]]; do
@@ -3279,11 +3305,11 @@ fstab_unmounted() {
             for path in "$@"; do
                 if [[ $path == "$point" || $path == "$point"/* ]]; then
                     mounted=0
-                    for i in "${!MI_POINT[@]}"; do
-                        if [[ ${MI_POINT[i]} == "$point" && ${MI_TYPE[i]} != autofs ]]; then
-                            mounted=1
-                        fi
-                    done
+                    mount_row_of "$point"
+                    if (( ROW >= 0 )) &&
+                        [[ ${MI_POINT[ROW]} == "$point" && ${MI_TYPE[ROW]} != autofs ]]; then
+                        mounted=1
+                    fi
                     best=$point best_mounted=$mounted
                     break
                 fi
@@ -3447,15 +3473,26 @@ doctor_read_only() {
         "read-write"
 }
 
-# Run COMMAND, test with its arguments, as doctor_tool does; returns 0 or 1 as test does, and 2 when
-# the time ran out.
+# Run test with the arguments, as doctor_tool does; returns 0 or 1 as test does, 2 when the time ran
+# out and 3 when test could not say.
 doctor_test() {
     local -i rc=0
     doctor_tool test "$@" || rc=$?
     if timed_out "$rc"; then
         return 2
+    elif (( rc > 1 )); then
+        return 3
     fi
-    (( rc == 0 ))
+    return "$rc"
+}
+
+# Print the folder check of a look that failed with RC, 2 or 3 of doctor_test, at PATH.
+doctor_no_look() {
+    if (( $1 == 2 )); then
+        doctor_stuck folder "$2"
+    else
+        doctor_line unknown folder "doctor cannot look at it; check its owner and mode by hand"
+    fi
 }
 
 # Print the folder check of the missing folder DIR, which the first recording creates: its deepest
@@ -3472,8 +3509,8 @@ doctor_create() {
             rc=0
             doctor_test -L "$anc" || rc=$?
         fi
-        if (( rc == 2 )); then
-            doctor_stuck folder "$anc"
+        if (( rc > 1 )); then
+            doctor_no_look "$rc" "$anc"
             return 0
         fi
         if (( rc == 0 )); then
@@ -3483,8 +3520,8 @@ doctor_create() {
     for test in -d -w -x; do
         rc=0
         doctor_test "$test" "$anc" || rc=$?
-        if (( rc == 2 )); then
-            doctor_stuck folder "$anc"
+        if (( rc > 1 )); then
+            doctor_no_look "$rc" "$anc"
             return 0
         fi
         if (( rc )); then
@@ -3505,7 +3542,7 @@ doctor_create() {
 # DIR see doctor_create when CREATE is 1, as the first recording creates it; else it is a warning.
 # Looks at DIR under timeout; it changes nothing.
 doctor_folder() {
-    local dir=$1 info hex uid mode test
+    local dir=$1 info hex uid mode test text
     local -i create=$2 rc=0 kind
     if [[ -n $PLACE_STUCK ]]; then
         doctor_stuck folder "$PLACE_STUCK"
@@ -3562,13 +3599,18 @@ doctor_folder() {
         for test in -w -x; do
             rc=0
             doctor_test "$test" "$dir" || rc=$?
-            if (( rc == 2 )); then
-                doctor_stuck folder "$dir"
+            if (( rc > 1 )); then
+                doctor_no_look "$rc" "$dir"
                 return 0
             fi
             if (( rc )); then
-                doctor_line warn folder "exists, yours, mode $mode, but you cannot write in it," \
-                    "so a recording refuses; chmod 700 $(shown "$dir") opens it to you"
+                text="exists, yours, mode $mode, but you cannot write in it, so a recording"
+                text+=" refuses;"
+                if (( (8#$mode & 8#300) != 8#300 )); then
+                    doctor_line warn folder "$text chmod 700 $(shown "$dir") opens it to you"
+                else
+                    doctor_line warn folder "$text check by hand why"
+                fi
                 return 0
             fi
         done
@@ -3677,6 +3719,12 @@ btrfs_devices() {
     for list in "$sysfs"/fs/btrfs/*/devices; do
         if [[ -n $own && -e $list/${own##*/} ]]; then
             BTRFS_ALL=1
+            # A degraded file system has no link for a device that is gone, but says so here.
+            for entry in "${list%/*}"/devinfo/*/missing; do
+                if [[ -e $entry && $(head -c 1 -- "$entry" 2> /dev/null) != 0 ]]; then
+                    BTRFS_ALL=0
+                fi
+            done
             for entry in "$list"/*; do
                 if [[ -e $entry ]]; then
                     BTRFS_DEVICES+=("$entry")

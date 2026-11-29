@@ -411,7 +411,8 @@ class Tokenizer:
 # plain: digits, ';' and ':', with no private marker and no intermediate byte.
 _CSI_FINALS = frozenset("@ABCDEFGHJKLMPSTXdfmrsu`")
 _PLAIN_PARAMS = re.compile("[0-9;:]*")
-_ED_PARAMS = re.compile("0*[012]?(?:[;:]0*[012]?)*")
+# Each parameter matches in one way only, so that no long sequence costs time.
+_ED_PARAMS = re.compile("0*[12]?(?:[;:]0*[12]?)*")
 
 # The modes that the filter lets CSI h and CSI l set and reset: ANSI and DEC private ones.
 _MODE_PARAMS = re.compile("(\\?)?([0-9;]*)")

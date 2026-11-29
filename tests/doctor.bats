@@ -489,6 +489,86 @@ assert_doctor() {
     assert_check log encryption ok LUKS2
 }
 
+@test "a mount stacked on / does not hold the log folder, and two root mounts are unknown" {
+    # A process keeps the root it has: the one below.
+    mount_row 8:2 / ext4 /dev/sda2
+    mount_row 254:1 / ext4 /dev/mapper/vg0-root
+    run_tlogger doctor
+    assert_doctor 1
+    assert_check log encryption warn 'no encryption found above sda2'
+    # Two mounts at / whose parents are no rows.
+    : > "$PROC/self/mountinfo"
+    MOUNT_PARENT=1 mount_row 254:1 / ext4 /dev/mapper/vg0-root
+    MOUNT_PARENT=2 mount_row 254:1 / ext4 /dev/mapper/vg0-root
+    run_tlogger doctor
+    assert_doctor 1
+    assert_check log volume unknown 'no row of /proc/self/mountinfo'
+    assert_check log encryption unknown
+}
+
+@test "without a root mount, as in a chroot, a hidden mount does not hold the log folder either" {
+    MOUNT_PARENT=1 mount_row 254:0 "$V/work/evidence" ext4 "$LUKS_SOURCE"
+    mkdir -p "$V/work/evidence/tlogger"
+    chmod 700 "$V/work/evidence/tlogger"
+    write_config "logdir=$V/work/evidence/tlogger"$'\n'"logdir_mount=$V/work/evidence"$'\n'
+    run_tlogger doctor
+    assert_doctor 0
+    MOUNT_PARENT=1 mount_row 8:17 "$V/work" ext4 /dev/sdb1
+    run_tlogger doctor
+    assert_doctor 1
+    assert_check log encryption warn 'no encryption found above sdb1'
+}
+
+@test "a mount whose parent is unknown beside a root mount makes the checks unknown, untouched" {
+    root_on_lvm
+    MOUNT_PARENT=99 mount_row 254:0 "$V/evidence" ext4 "$LUKS_SOURCE"
+    mkdir -p "$V/evidence/tlogger"
+    chmod 700 "$V/evidence/tlogger"
+    write_config "logdir=$V/evidence/tlogger"$'\n'"logdir_mount=$V/evidence"$'\n'
+    run_tlogger doctor
+    assert_doctor 1
+    assert_check log volume unknown 'no row of /proc/self/mountinfo'
+    assert_check log encryption unknown
+    # With an automount point among them, no tool looks at the path.
+    : > "$PROC/self/mountinfo"
+    root_on_lvm
+    mount_row 0:60 "$V/evidence" autofs systemd-1
+    MOUNT_PARENT=99 mount_row 0:61 "$V/evidence/tlogger" autofs systemd-1
+    log_calls
+    run_tlogger doctor
+    assert_doctor 1
+    assert_check log folder unknown
+    [ -z "$(calls_on "$V/evidence")" ]
+}
+
+@test "an fstab entry whose mount a later mount hides counts as not mounted" {
+    root_on_lvm
+    mount_row 254:0 "$V/work/evidence" ext4 "$LUKS_SOURCE"
+    mount_row 254:0 "$V/work" ext4 "$LUKS_SOURCE"
+    printf '%s\n' "/dev/mapper/evidence $V/work/evidence ext4 noauto 0 2" > "$FSTAB"
+    mkdir -p "$V/work/evidence/tlogger"
+    chmod 700 "$V/work/evidence/tlogger"
+    write_config "logdir=$V/work/evidence/tlogger"$'\n'"logdir_mount=$V/work"$'\n'
+    run_tlogger doctor
+    assert_doctor 1
+    assert_check log volume warn "the fstab entry $V/work/evidence"
+}
+
+@test "a degraded btrfs, whose missing device has no link, is unknown" {
+    local dir="$SYS/fs/btrfs/5ca1ab1e-0000-4000-8000-000000000020"
+    mount_row 0:45 / btrfs /dev/dm-0
+    fake_btrfs dm-0
+    mkdir -p "$dir/devinfo/1" "$dir/devinfo/2"
+    printf '0\n' > "$dir/devinfo/1/missing"
+    printf '0\n' > "$dir/devinfo/2/missing"
+    run_tlogger doctor
+    assert_doctor 0
+    printf '1\n' > "$dir/devinfo/2/missing"
+    run_tlogger doctor
+    assert_doctor 1
+    assert_check log encryption unknown 'every device of this btrfs'
+}
+
 @test "a volume mounted over another at the same point is the one that holds the log folder" {
     volume_at ext4 254:0 "$LUKS_SOURCE"
     run_tlogger doctor

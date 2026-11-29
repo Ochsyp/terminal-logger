@@ -54,6 +54,17 @@ if [[ ${#top[@]} -ne 1 || ${top[0]} != "$name-$version" ]]; then
     exit 1
 fi
 tree=$tmp/$name-$version
+if [[ -L $tree || ! -d $tree ]]; then
+    printf 'ci/release-check: %s is not a folder\n' "$name-$version" >&2
+    exit 1
+fi
+# No member may be there twice, nor be a hard link, which unpacking would hide.
+if [[ -n $(tar --force-local -tzf "$archive" | LC_ALL=C sort | uniq -d) ]]; then
+    fail "the archive holds an entry twice"
+fi
+if tar --force-local -tvzf "$archive" | grep -q '^h'; then
+    fail "the archive holds a hard link"
+fi
 
 shopt -u dotglob
 
