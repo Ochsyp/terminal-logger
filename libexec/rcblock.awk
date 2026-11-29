@@ -37,14 +37,35 @@ function add_error(error_kind, line_no) {
     err_line[n_error] = line_no
 }
 
+# Return TEXT without its quotes, and with a Q for each quoted text that holds a space or a tab.
+function unquoted(text,    i, c, quote, held, out) {
+    quote = held = out = ""
+    for (i = 1; i <= length(text); i++) {
+        c = substr(text, i, 1)
+        if (quote == "" && (c == "\"" || c == "'")) {
+            quote = c
+            held = ""
+        } else if (c == quote) {
+            out = out (held ~ /[ \t]/ ? "Q" : held)
+            quote = ""
+        } else if (quote != "") {
+            held = held c
+        } else {
+            out = out c
+        }
+    }
+    return out (quote != "" ? held : "")
+}
+
 # Return TEXT with each of its parts that PATTERN matches, and that KEEP, unless it is empty, does
-# not match, replaced by a ;, so that what follows it is read as a new command. A } stays.
+# not match without its quotes, replaced by a ;, so that what follows it is read as a new command. A
+# } stays.
 function cut_forms(text, pattern, keep,    head, part) {
     head = ""
     while (match(text, pattern)) {
         part = substr(text, RSTART, RLENGTH)
         head = head substr(text, 1, RSTART - 1)
-        if (keep != "" && part ~ keep)
+        if (keep != "" && unquoted(part) ~ keep)
             head = head part
         else
             head = head (part ~ /[}]$/ ? ";}" : ";")
@@ -75,11 +96,12 @@ function without_names(text,    start, stop, name, word, quoted) {
     text = cut_forms(text, start "(local|typeset|declare|export|readonly|integer|float|unset)" \
                      "([ \t]+-[A-Za-z]+)*([ \t]+" name ")*[ \t]+script([ \t]+" name ")*" stop, "")
     text = cut_forms(text, start "(echo|print|printf)([ \t]+(" word "|" quoted "))+" stop,
-                     "(print|printf)([ \t]+-[A-Za-z]+)*[ \t]+-[A-Za-z]*[zpv]")
+                     "^[^A-Za-z]*([a-z]+[ \t]+)?(print|printf)[ \t](.*[ \t])?" \
+                     "-[A-Za-z0-9]*[zpv]")
     text = cut_forms(text, start "(source|[.])[ \t]+script" stop, "")
     text = cut_forms(text, "[ \t](=|==|!=)[ \t]+script[ \t]+[]]", "")
     return cut_forms(text, start "plugins[+]?=[(][ \t]*" name "([ \t]+" name ")*[ \t]*[)]",
-                     "[(][ \t]*script")
+                     "[(][ \t]*((exec|command|builtin|noglob|nohup|setsid|env|nice)[ \t]+)*script")
 }
 
 # Return 1 when TEXT runs script, /bin/script or /usr/bin/script as a command, else 0. The word must

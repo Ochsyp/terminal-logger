@@ -143,9 +143,10 @@ or not writable: it prints the block to add by hand at the top, and exits 1. Wit
 place, the next `install` sets up the rest and leaves that file as it is. `install` also refuses
 while another line of the rc runs util-linux `script`, the sign of another session recorder. The
 word as a plain name or text does not count, as in `for script in …`, `local script` or
-`echo "the script is here"`. A line with a substitution or a pipe in it may still count although it
-runs no recorder: name the variable otherwise there. `install` takes the write permission of group
-and others from the folders and files of the code.
+`echo "the script is here"`. Some lines that run no recorder still count, for example one with a
+substitution, a redirection or a pipe, `command -v script`, for which `(( $+commands[script] ))`
+alone does not count, and the word in an array other than a `plugins` line of plain names. `install`
+takes the write permission of group and others from the folders and files of the code.
 
 In a new zsh terminal, `tlogger status` names the plugin version and shows whether the terminal is
 recorded; [Recording](#recording) describes the commands. Outside zsh,

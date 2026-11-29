@@ -314,6 +314,12 @@ scan() {
         'if [ "$1" = script ]; then true; fi'
         'plugins=(git script zsh)'
         'plugins=(sudo script git)'
+        'print "copy -p script now"'
+        'print -u2 "the script failed -v"'
+        'print -r -- "the script -p is done"'
+        "printf 'usage: foo -v script args'"
+        'if true; then print "run script -v for details"; fi'
+        'echo "please print the script -v now"'
         'if (( $+commands[script] )); then true; fi'
     )
     scan "$(printf '%s\n' "${lines[@]}")"$'\n'
