@@ -1273,7 +1273,7 @@ STAND_IN
 
 @test "a file name with a line end never passes for names of a session, for verify and seal" {
     local a=20261112T100000Z-aaaaaa b=20261112T110000Z-bbbbbb c=20261112T120000Z-cccccc
-    local d=20261112T130000Z-dddddd
+    local d=20261112T130000Z-dddddd want
     make_session "$a"
     make_session "$b"
     make_session "$c"
@@ -1297,8 +1297,9 @@ STAND_IN
     : > "$LOGS/$d/"$'transcript.txt\ntiming'
     run_tlogger seal "$d"
     [ "$status" -eq 1 ]
-    [ "$stderr" = "tlogger: session $d holds \$'transcript.txt\\ntiming', which no session"\
-" holds; seal refuses it" ]
+    want="tlogger: session $d holds \$'transcript.txt\\ntiming', which no session"
+    want+=' holds; seal refuses it'
+    [ "$stderr" = "$want" ]
     [ ! -e "$LOGS/$d/SEAL" ]
 }
 
@@ -1327,8 +1328,9 @@ STAND_IN
     : > "$LOGS/$b/my notes.txt"
     run_tlogger seal "$b"
     [ "$status" -eq 1 ]
-    [ "$stderr" = "tlogger: session $b holds my notes.txt, which no session holds;"\
-" seal refuses it" ]
+    want="tlogger: session $b holds my notes.txt, which no session holds;"
+    want+=' seal refuses it'
+    [ "$stderr" = "$want" ]
 }
 
 @test "a SHA256SUMS or SEAL that cannot be read is changed, and the next session is checked" {
