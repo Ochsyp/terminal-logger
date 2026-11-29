@@ -703,6 +703,10 @@ def cmd_filter(args):
         tokenizer.finish()
         emit(text.encode("utf-8"))
     finally:
+        # From here on, no signal raises Stop, not even one before _ignore_signals is done, so that
+        # none skips RESTORE.
+        global _stopping
+        _stopping = True
         if suspend:
             signal.signal(signal.SIGTSTP, signal.SIG_IGN)
         _ignore_signals()
@@ -905,6 +909,10 @@ _MARKER = "[full-screen program: %dx%d, not kept here; replay shows it]"
 # newlines cannot grow a line, and the memory it takes, without bound.
 _JOIN_MAX = 65536
 
+# The most texts that a row keeps in _cut to go out before it, and what says that there were more.
+_CUT_MAX = 16
+_CUT_NOTE = "[more text of this line, cut by a narrower terminal, not kept here; replay shows it]"
+
 # The most characters that a cell takes combining marks up to: a character and its marks. pyte
 # normalizes the whole cell for each mark it adds, so without the cap a run of marks would cost
 # time that grows with its square, and a cell would grow with the run.
@@ -956,8 +964,12 @@ def load_screen_class():
         it. Nothing of the alternate screen is kept: one marker line stands for it, before the
         row the cursor returns to. A resize that narrows the screen first writes out the rows
         above the cursor's line up to the last one that reaches past the new width, and
-        remembers their clipped text in _done, so that clipping loses no text and no row goes
-        out twice. Only the main screen keeps these marks.
+        remembers their clipped text in _done, so that no row goes out twice. The cursor's line
+        and the rows below may be drawn again or go on, so _cut keeps the text that such a row
+        had before the clipping until the row goes out: in place of the row when nothing changed
+        it, before the row when something was added to it, and not at all when it was drawn
+        again from its start, up to the last column or an erase, as a line editor does, or
+        erased whole. Only the main screen keeps these marks.
         """
 
         def __init__(self, columns, lines, emit):
@@ -967,8 +979,12 @@ def load_screen_class():
             self._notes = {}  # row -> marker lines that go out before that row
             self._tail = []  # marker lines that go out after the last row
             self._done = {}  # row -> its clipped text, written out early by a resize
-            self._wrap = set()  # rows that an autowrap continued on the next row
+            # row -> [texts to go out before it, its text before a clipping or None, the columns
+            # that were drawn again since, from the first on without a gap]
+            self._cut = {}
+            self._wrap = {}  # row that an autowrap continued on the next -> its width then
             self._pending = ""  # the start of a line whose rows continue
+            self._next = 0  # the row that continues _pending
             self._drawing = False  # True while draw runs, so that index can tell an autowrap
             self._wrap_char = None  # the character that the next autowrap happens on
             super().__init__(columns, lines)
@@ -995,7 +1011,7 @@ def load_screen_class():
                             self._draw_ascii(run)
                         elif not (unicodedata.combining(run) and self._cell_full()):
                             self._wrap_char = run
-                            self.draw(run)
+                            self._draw(run)
             finally:
                 self._drawing = False
 
@@ -1005,16 +1021,13 @@ def load_screen_class():
 
             pyte 0.8's draw adds it to the cell before the cursor, or at the left edge to the
             last cell of the row above. With the cursor past the last column, draw first wraps,
-            and that cell still holds what the last cell of the cursor's row holds now. Below
-            the scroll region, the wrap's cursor_down stops at the bottom margin, so the mark
-            joins the last cell of the row above the margin.
+            and that cell still holds what the last cell of the cursor's row holds now, but on
+            the last line below the scroll region, where the cursor stays, so that the mark joins
+            the last cell of the row above.
             """
             x, y = min(self.cursor.x, self.columns), self.cursor.y
-            if x >= self.columns and modes.DECAWM in self.mode:
-                bottom = self.margins.bottom if self.margins else self.lines - 1
-                if y > bottom:
-                    y = bottom
-                    x = 0
+            if x >= self.columns and modes.DECAWM in self.mode and self._stuck():
+                x = 0
             if x > 0:
                 x -= 1
             elif y > 0:
@@ -1032,18 +1045,52 @@ def load_screen_class():
             naming it, since it is the one that the autowrap happens on.
             """
             if modes.DECAWM not in self.mode:
-                self.draw(run)
+                self._draw(run)
                 return
             i, n = 0, len(run)
             while i < n:
                 if self.cursor.x >= self.columns:
                     self._wrap_char = run[i]
-                    self.draw(run[i])
+                    self._draw(run[i])
                     i += 1
                 else:
                     end = min(n, i + self.columns - self.cursor.x)
-                    self.draw(run[i:end])
+                    self._draw(run[i:end])
                     i = end
+
+        def _draw(self, run):
+            """Draw RUN, which fills one row at most, and settle what _cut keeps of that row."""
+            if not self._cut or self._alt is not None:
+                self.draw(run)
+                return
+            x = self.cursor.x
+            if x >= self.columns and modes.DECAWM in self.mode:
+                x = 0
+            self.draw(run)
+            y = self.cursor.y
+            if unicodedata.combining(run[0]):
+                # It joins the cell before the cursor, or the last one of the row above.
+                self._changed(y if self.cursor.x else y - 1)
+                return
+            if x == 0 and self.cursor.x == 0:
+                return
+            self._changed(y)
+            cut = self._cut.get(y)
+            if cut is not None:
+                if x <= cut[2]:
+                    cut[2] = max(cut[2], self.cursor.x)
+                if cut[2] >= self.columns:
+                    del self._cut[y]
+
+        def _changed(self, y):
+            """Let the text that _cut keeps of row Y go out before the row, which changed."""
+            cut = self._cut.get(y)
+            if cut is not None and cut[1] is not None:
+                if len(cut[0]) < _CUT_MAX:
+                    cut[0].append(cut[1])
+                elif len(cut[0]) == _CUT_MAX:
+                    cut[0].append(_CUT_NOTE)
+                cut[1] = None
 
         def insert_characters(self, count=None):
             """Insert blanks as pyte does, and drop what that pushed past the last column.
@@ -1052,6 +1099,8 @@ def load_screen_class():
             screen would bring it back. Draw in insert mode comes through here too.
             """
             super().insert_characters(count)
+            if self._alt is None:
+                self._changed(self.cursor.y)
             row = self.buffer.get(self.cursor.y)
             if row:
                 for x in [x for x in row if x >= self.columns]:
@@ -1154,18 +1203,25 @@ def load_screen_class():
             elif final == "K":
                 self._erase_line(n)
             elif final == "L":
-                self._forget_marks(self.cursor.y)
+                self._move_rows(self.cursor.y, n or 1)
                 self.insert_lines(n)
             elif final == "M":
-                self._forget_marks(self.cursor.y)
+                self._move_rows(self.cursor.y, -(n or 1))
+                # pyte 0.8 lets a row stay whose row to take was never drawn on.
+                for y in range(self.cursor.y, self.lines):
+                    self.buffer[y]
                 self.delete_lines(n)
             elif final == "P":
+                if self._alt is None:
+                    self._changed(self.cursor.y)
                 self.delete_characters(n)
             elif final == "S" and len(p) == 1:
                 self._scroll_up(n)
             elif final == "T" and len(p) == 1:
                 self._scroll_down(n)
             elif final == "X":
+                if self._alt is None:
+                    self._changed(self.cursor.y)
                 self.erase_characters(n)
             elif final == "Z":
                 self._back_tab(n)
@@ -1209,19 +1265,50 @@ def load_screen_class():
 
         # -- scrolling and output ----------------------------------------------------------
 
+        def cursor_up(self, count=None):
+            """Move the cursor up, to the top margin, or from above it to the first line.
+
+            As in xterm: pyte moves a cursor above the scroll region down to its top.
+            """
+            top = self.margins.top if self.margins else 0
+            if self.cursor.y < top:
+                top = 0
+            self.cursor.y = max(self.cursor.y - (count or 1), top)
+            # A cursor past the last column is on it again, so that nothing wraps from this row.
+            self.ensure_hbounds()
+
+        def cursor_down(self, count=None):
+            """Move the cursor down, to the bottom margin, or from below it to the last line.
+
+            As in xterm: pyte moves a cursor below the scroll region up to its bottom.
+            """
+            bottom = self.margins.bottom if self.margins else self.lines - 1
+            if self.cursor.y > bottom:
+                bottom = self.lines - 1
+            self.cursor.y = min(self.cursor.y + (count or 1), bottom)
+            self.ensure_hbounds()
+
+        def _stuck(self):
+            """Succeed when the cursor is on the last line, below the scroll region, where an
+            index neither moves it nor scrolls."""
+            return (self.margins is not None and self.cursor.y >= self.lines - 1
+                    and self.cursor.y > self.margins.bottom)
+
         def index(self):
             """Move the cursor down a line, scrolling at the bottom margin.
 
             pyte calls it for LF, VT, FF and for an autowrap inside draw; IND and NEL call it
             too. On the main screen the row it leaves gets its wrap mark from how it is left:
             an autowrap sets it, unless a space wraps, as when zsh's PROMPT_SP pads a line
-            that output left unfinished; a line feed clears it.
+            that output left unfinished, or the cursor stays on its row; a line feed clears it.
             """
+            if not self._drawing:
+                self.ensure_hbounds()
             if self._alt is None:
-                if self._drawing and self._wrap_char != " ":
-                    self._wrap.add(self.cursor.y)
+                if self._drawing and self._wrap_char != " " and not self._stuck():
+                    self._wrap[self.cursor.y] = self.columns
                 else:
-                    self._wrap.discard(self.cursor.y)
+                    self._wrap.pop(self.cursor.y, None)
             self._scroll_once()
 
         def _scroll_once(self):
@@ -1231,6 +1318,8 @@ def load_screen_class():
                 self._write_notes(self._notes.pop(top, None))
                 self._write_row(top)
                 self._move_marks(top + 1, bottom, -1)
+                # The row above the region no longer continues in it.
+                self._wrap.pop(top - 1, None)
                 if bottom == self.lines - 1 and self._tail:
                     self._notes[bottom] = self._tail
                     self._tail = []
@@ -1240,13 +1329,16 @@ def load_screen_class():
             """Move the cursor up a line, scrolling down at the top margin, as RI does."""
             top = self.margins.top if self.margins else 0
             if self.cursor.y == top:
-                self._forget_marks(top)
+                self._move_rows(top, 1)
             self.reverse_index()
 
         def _scroll_up(self, count):
             """Scroll the region up COUNT lines, as SU does, writing out what leaves its top."""
             bottom = self.margins.bottom if self.margins else self.lines - 1
             x, y = self.cursor.x, self.cursor.y
+            if self._alt is None:
+                # What the bottom row continued on does not move with it.
+                self._wrap.pop(bottom, None)
             for _ in range(min(count or 1, self.lines)):
                 self.cursor.y = bottom
                 self._scroll_once()
@@ -1256,7 +1348,8 @@ def load_screen_class():
             """Scroll the region down COUNT lines, as SD does; rows pushed off its bottom go."""
             top = self.margins.top if self.margins else 0
             x, y = self.cursor.x, self.cursor.y
-            self._forget_marks(top)
+            self.cursor.y = top
+            self._move_rows(top, count or 1)
             for _ in range(min(count or 1, self.lines)):
                 self.cursor.y = top
                 self.reverse_index()
@@ -1265,8 +1358,8 @@ def load_screen_class():
         def _row_text(self, y, full=False):
             """Return the text of row Y: its cells joined, gaps as spaces, trailing ones cut.
 
-            With FULL, the row keeps every column, trailing spaces included, as a row that
-            continues on the next one needs.
+            With FULL, the row keeps every column that it had as it wrapped, trailing spaces
+            included, as a row that continues on the next one needs.
             """
             row = self.buffer.get(y)
             columns = self.columns
@@ -1281,8 +1374,7 @@ def load_screen_class():
                     parts.append(row[x].data)
                     pos = x + 1
             if full:
-                if pos < columns:
-                    parts.append(" " * (columns - pos))
+                parts.append(" " * (self._wrap.get(y, columns) - pos))
                 return "".join(parts)
             return "".join(parts).rstrip(" ")
 
@@ -1315,14 +1407,32 @@ def load_screen_class():
         def _write_row(self, y):
             """Write out row Y as it leaves the screen, unless a resize wrote it unchanged."""
             wrapped = y in self._wrap
-            self._wrap.discard(y)
             text = self._row_text(y, wrapped)
+            self._wrap.pop(y, None)
             done = self._done.pop(y, None)
+            cut = self._cut.pop(y, None)
             if done is not None:
                 if done == text.rstrip(" "):
+                    if y == self._next:
+                        self._end_line()
                     return
                 self._end_line()
+            if y != self._next:
+                self._end_line()
+            if cut is not None:
+                text = self._write_cut(cut, text)
             self._put_row(text, wrapped)
+            self._next = y + 1
+
+        def _write_cut(self, cut, text):
+            """Write what _cut kept of a row as lines, and return the TEXT that the row has.
+
+            The first of them ends the line that continues on the row, if any.
+            """
+            for early in cut[0]:
+                self._emit((self._pending + early).rstrip(" "))
+                self._pending = ""
+            return text if cut[1] is None else cut[1]
 
         def _flush(self):
             """Write out the whole main screen, top to bottom, and clear the marks.
@@ -1338,42 +1448,67 @@ def load_screen_class():
                 redo = done is not None and done != text.rstrip(" ")
                 if done is not None and not redo:
                     text = None
-                rows.append((self._notes.get(y), text, wrapped, redo))
+                rows.append((self._notes.get(y), text, wrapped, redo, self._cut.get(y), y))
             tail = self._tail
-            self._notes, self._done, self._wrap, self._tail = {}, {}, set(), []
+            self._notes, self._done, self._cut, self._wrap, self._tail = {}, {}, {}, {}, []
             first, last = 0, len(rows)
-            if not self._pending:
+            if not self._pending or self._next != 0:
                 while first < last and not rows[first][0] and rows[first][1] is not None \
-                        and not rows[first][1].strip(" "):
+                        and rows[first][4] is None and not rows[first][1].strip(" "):
                     first += 1
-            while last > first and not rows[last - 1][0] and \
+            while last > first and not rows[last - 1][0] and rows[last - 1][4] is None and \
                     (rows[last - 1][1] is None or not rows[last - 1][1].strip(" ")):
                 last -= 1
-            for notes, text, wrapped, redo in rows[first:last]:
+            for notes, text, wrapped, redo, cut, y in rows[first:last]:
                 self._write_notes(notes)
                 if redo:
                     self._end_line()
                 if text is not None:
+                    if y != self._next:
+                        self._end_line()
+                    self._next = y + 1
+                    if cut is not None:
+                        text = self._write_cut(cut, text)
                     self._put_row(text, wrapped)
             self._write_notes(tail)
             self._end_line()
 
         def _move_marks(self, low, high, delta):
-            """Move the notes, done texts and wrap marks of rows LOW..HIGH by DELTA rows."""
+            """Move the marks of rows LOW..HIGH, all kinds of them, by DELTA rows."""
             def moved(key):
                 return key + delta if low <= key <= high else key
             if self._notes:
                 self._notes = {moved(key): value for key, value in self._notes.items()}
             if self._done:
                 self._done = {moved(key): value for key, value in self._done.items()}
+            if self._cut:
+                self._cut = {moved(key): value for key, value in self._cut.items()}
             if self._wrap:
-                self._wrap = {moved(key) for key in self._wrap}
+                self._wrap = {moved(key): value for key, value in self._wrap.items()}
+            self._next = moved(self._next)
 
-        def _forget_marks(self, first):
-            """Drop the wrap and done marks of rows FIRST and below, whose rows move or go."""
-            if self._alt is None:
-                self._wrap = {y for y in self._wrap if y < first}
-                self._done = {y: text for y, text in self._done.items() if y < first}
+        def _move_rows(self, first, count):
+            """Move the marks but the notes of rows FIRST to the bottom margin by COUNT rows, as
+            their rows move, and drop those of rows that go. With the cursor outside the scroll
+            region nothing moves. A wrap mark there, or of the row above FIRST, is dropped."""
+            top, bottom = self.margins or (0, self.lines - 1)
+            if self._alt is not None or not top <= self.cursor.y <= bottom:
+                return
+            if self._pending and first <= self._next <= bottom:
+                self._end_line()
+            self._wrap = {y: w for y, w in self._wrap.items() if y < first - 1 or y > bottom}
+
+            def moved(marks):
+                out = {}
+                for y, value in marks.items():
+                    if first <= y <= bottom:
+                        y += count
+                        if not first <= y <= bottom:
+                            continue
+                    out[y] = value
+                return out
+            self._cut = moved(self._cut)
+            self._done = moved(self._done)
 
         # -- erasing ---------------------------------------------------------------------
 
@@ -1396,17 +1531,42 @@ def load_screen_class():
                     y = self.cursor.y
                     if how == 0:
                         keep = y if self.cursor.x > 0 else y - 1
-                        self._wrap = {r for r in self._wrap if r <= keep}
+                        self._wrap = {r: w for r, w in self._wrap.items() if r <= keep}
+                        self._cut = {r: cut for r, cut in self._cut.items() if r <= y}
                     else:
-                        self._wrap = {r for r in self._wrap if r >= y}
+                        self._wrap = {r: w for r, w in self._wrap.items() if r >= y}
+                        self._cut = {r: cut for r, cut in self._cut.items() if r >= y}
+                    self._cut_erased(how)
                 self.erase_in_display(how)
 
         def _erase_line(self, how):
             """Erase in line (EL); erasing all of a row, or all of it from its start, unwraps it."""
             if how in (0, 1, 2):
-                if self._alt is None and (how == 2 or (how == 0 and self.cursor.x == 0)):
-                    self._wrap.discard(self.cursor.y)
+                if self._alt is None:
+                    if how == 2 or (how == 0 and self.cursor.x == 0):
+                        self._wrap.pop(self.cursor.y, None)
+                    self._cut_erased(how)
                 self.erase_in_line(how)
+
+        def _cut_erased(self, how):
+            """Settle what _cut keeps of the cursor's row, which EL or ED HOW erases in part.
+
+            Erased whole, as from its start, nothing is left of it; to its end, what was clipped
+            is gone as well, and all of it when the row was drawn again up to there.
+            """
+            y = self.cursor.y
+            if how == 2 or (how == 0 and self.cursor.x == 0):
+                self._cut.pop(y, None)
+            elif how == 1:
+                self._changed(y)
+            elif y in self._cut:
+                if 0 < self.cursor.x <= self._cut[y][2]:
+                    del self._cut[y]
+                elif self.cursor.x >= self.columns - 1:
+                    # Where the clipping put the cursor: this erases nothing of the text.
+                    self._changed(y)
+                else:
+                    self._cut[y][1] = None
 
         def _full_reset(self):
             """RIS: write out the main screen, as a clear does, then reset everything."""
@@ -1545,11 +1705,11 @@ def load_screen_class():
         # -- resizing --------------------------------------------------------------------
 
         def _resize_main(self, lines, columns):
-            """Resize the main screen to LINES x COLUMNS, losing no text that left it.
+            """Resize the main screen to LINES x COLUMNS.
 
             See the class for a narrower screen. With fewer lines, the rows above the cursor
             that no longer fit go out as if scrolled off, and rows below the cursor that do
-            not fit are dropped, their markers kept for the end.
+            not fit are dropped, as they leave the screen, their markers kept for the end.
             """
             old_lines, old_columns = self.lines, self.columns
             cursor_y = min(self.cursor.y, old_lines - 1)
@@ -1566,12 +1726,26 @@ def load_screen_class():
                     wrapped = y in self._wrap
                     text = self._row_text(y, wrapped)
                     done = self._done.get(y)
+                    cut = self._cut.pop(y, None)
                     if done is None or done != text.rstrip(" "):
-                        if done is not None:
+                        if done is not None or y != self._next:
                             self._end_line()
+                        if cut is not None:
+                            text = self._write_cut(cut, text)
                         self._put_row(text, wrapped)
+                        self._next = y + 1
+                same = [y for y in range(start, old_lines)
+                        if self._done.get(y) == self._row_text(y)]
+                for y in range(start, old_lines):
+                    # The last column that stays, too, when a cursor past it comes back on it.
+                    past = y == cursor_y and self.cursor.x >= columns
+                    if self._reaches(y, columns - past):
+                        self._keep_cut(y)
+                for y, width in list(self._wrap.items()):
+                    if self._reaches(y, columns):
+                        self._wrap[y] = min(width, columns)
                 self._clip(columns)
-                for y in range(last + 1):
+                for y in list(range(last + 1)) + same:
                     self._done[y] = self._row_text(y)
             if lines < old_lines:
                 if cursor_y >= lines:
@@ -1589,7 +1763,9 @@ def load_screen_class():
                     moved.extend(self._notes.pop(y))
                 self._tail = moved + self._tail
                 self._done = {y: text for y, text in self._done.items() if y < lines}
-                self._wrap = {y for y in self._wrap if y < lines}
+                self._cut = {y: cut for y, cut in self._cut.items() if y < lines}
+                # The new last row continues on a row that is gone.
+                self._wrap = {y: width for y, width in self._wrap.items() if y < lines - 1}
             self.lines, self.columns = lines, columns
             self._after_resize(old_columns)
 
@@ -1607,6 +1783,17 @@ def load_screen_class():
                     del self.buffer[y]
             self.lines, self.columns = lines, columns
             self._after_resize(old_columns)
+
+        def _keep_cut(self, y):
+            """Keep the text of row Y in _cut, unless it went out or _cut keeps it already."""
+            text = self._row_text(y, y in self._wrap)
+            if self._done.get(y) == text.rstrip(" "):
+                return
+            cut = self._cut.setdefault(y, [[], None, 0])
+            if cut[1] is None:
+                cut[1:] = [text, 0]
+                # The row has to go out again.
+                self._done.pop(y, None)
 
         def _reaches(self, y, columns):
             """Succeed when row Y holds text in column COLUMNS or further right."""
@@ -1634,7 +1821,8 @@ def load_screen_class():
         def _after_resize(self, old_columns):
             """Reset the region, fit the tab stops to the width and keep the cursor in bounds.
 
-            Columns that a wider screen adds get tab stops every 8 columns, as at a reset.
+            Columns that a wider screen adds get tab stops every 8 columns, as at a reset. At the
+            same width, a cursor past the last column stays there.
             """
             self.margins = None
             columns = self.columns
@@ -1642,7 +1830,8 @@ def load_screen_class():
             if columns > old_columns:
                 stops.update(range(max(8, -(-old_columns // 8) * 8), columns, 8))
             self.tabstops = stops
-            self.ensure_hbounds()
+            if columns != old_columns:
+                self.ensure_hbounds()
             self.ensure_vbounds()
 
     return TranscriptScreen
@@ -1882,6 +2071,9 @@ def render(folder, version, to_stdout):
             os.rename(PART, FINAL, src_dir_fd=dfd, dst_dir_fd=dfd)
             created = False
     except BaseException:
+        # From here on, no signal raises Stop, not even one before _ignore_signals is done.
+        global _stopping
+        _stopping = True
         _ignore_signals()
         if part >= 0:
             os.close(part)

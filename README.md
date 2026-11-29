@@ -659,7 +659,7 @@ them:
 | Command | What it does |
 |---|---|
 | `tlogger render [--stdout] [SESSION]` | Writes the plain-text transcript of the session to `transcript.txt` in its folder and names it, as in `tlogger: transcript ~/.local/state/tlogger/sessions/20261104T101500Z-a1B2c3/transcript.txt`; `--stdout` prints the transcript instead and writes nothing |
-| `tlogger show [SESSION]` | Pages the transcript with `less`, after rendering it when `transcript.txt` is missing, older than the logs, or not what `render` writes (see below); without a terminal on stdout, prints it |
+| `tlogger show [SESSION]` | Pages the transcript with `less`, after rendering it when `transcript.txt` is missing, older than the logs, or not what `render` writes (see below); without a terminal on stdout, prints it. In a session folder that you cannot write in, as on a disk mounted read-only, it shows what it rendered, held in memory, without keeping it |
 | `tlogger replay [--speed N] [--maxdelay S] [SESSION]` | Replays the session in this terminal at its recorded pace with util-linux `scriptreplay`, through a filter; `--speed 2` replays twice as fast and `--speed 0.5` at half the pace, and `--maxdelay 1` waits at most a second between two outputs. Space pauses, Up and Down change the speed, Ctrl+C stops, and Ctrl+Z suspends it until `fg`. Keys still queued when a replay ends are discarded |
 
 `SESSION` is a session id, which names a folder in the log folder or an engagement folder in it,
@@ -668,10 +668,11 @@ holds a `/`, such as `./20261104T101500Z-a1B2c3` or `/media/evidence/case-1`; or
 newest session in the log folder and its engagement folders. In a recorded terminal, the newest
 session is often the one that is being recorded there: `render` and `show` then write a transcript
 into it,
-`verify` prints `recording` and exits 0 without checking anything, and `seal` refuses it. Name the
-session you mean by its id from `tlogger list`. A session folder must be a real
-folder of yours, not a symlink, with `output.raw` and `timing` as regular files of yours. Without
-a log folder or a session in it, the commands exit 3; with a `SESSION` they cannot use, 1.
+`verify` prints `recording` and exits 0 without checking anything, and `seal` refuses it. Each of
+them, and `replay`, then says so on stderr. Name the session you mean by its id from
+`tlogger list`. A session folder must be a real folder of yours, not a symlink, with `output.raw`
+and `timing` as regular files of yours. Without a log folder or a session in it, the commands exit
+3; with a `SESSION` they cannot use, 1.
 
 These commands, `list`, `seal` and `verify` check the log folder, each engagement folder and the
 folder that holds a session named by its path as a recording does: each must be a real folder
@@ -715,7 +716,12 @@ resizes included, and writes out each line as it leaves the screen: lines that s
 top, the screen that `clear`, `tput clear` or `reset` erases, and at the end the screen as it
 was left. So the transcript holds what the screen showed, not the steps that drew it: a progress
 line that rewrites itself leaves its last state, and a line that the line editor redrew, or a
-paste erased before Enter, leaves what remained. A line that wrapped at the edge of the screen
+paste erased before Enter, leaves what remained. When the terminal gets narrower, the part of a line
+past the new edge is kept, also of a line that is not finished; of one that goes on after that, the
+line as it was comes first, and then what the narrower screen showed, for at most 16 such changes of
+a line, and then a note. So a progress line that stops short of the edge and erases nothing also
+leaves its state before each narrowing. Rows below the cursor that a
+terminal with fewer rows drops are not kept. A line that wrapped at the edge of the screen
 comes back as one line, unless the wrap fell on a space. A full-screen program on the alternate
 screen, such as `vim`, `less` or `htop`, leaves one line in its place, and the screen before it
 comes back as it was:
