@@ -164,7 +164,8 @@
 #        tlogger: the archive <FILE> is not of <folder>: it holds the folder <archived name>
 #        tlogger: the archive <FILE> is not of <folder>: its MANIFEST is not the start of
 #        <folder>/MANIFEST
-#      (each one line).
+#      (each one line). FILE must not be <folder>/PRUNED:
+#        tlogger: the archive <FILE> is the file that prune writes; move it
 # - The plan, on stdout: one line per session of the selection, by id, then the stays line:
 #     <id>  remove
 #     <id>  finish
@@ -188,7 +189,8 @@
 #   4. its entries: 'it holds <entry>, which the seal does not cover', for any entry but the
 #      files its SHA256SUMS lists, SHA256SUMS, SEAL and transcript.txt;
 #   5. each entry: '<entry> is a symlink, which tlogger does not follow', '<entry> is not a
-#      regular file', '<entry> belongs to another user', '<entry> has more than one hard link'.
+#      regular file', '<entry> is the archive itself', '<entry> belongs to another user',
+#      '<entry> has more than one hard link'.
 #   A whole session that passes all five is 'remove', even when PRUNED holds a line for it, as
 #   after a restore or a prune stopped before its first removal: each removal gets its own line.
 # - It is all or nothing. When any line is keep, exit 1, with or without --delete, and this last
@@ -204,15 +206,27 @@
 #     tlogger: this cannot be undone; type the folder's name, <name>, to go ahead:
 #   Any other NAME or answer: exit 1, nothing changed, and stderr ends with: tlogger: nothing
 #   changed
-# - Then it looks at FILE again, before anything goes: it flushes FILE and the folder that holds it
-#   to the disk with sync, drops what the cache holds of it, and compares its SHA-256 with the one
-#   that was checked. Each of these exits 1, with nothing removed, and stderr ends with one of:
+# - Then it looks at FILE again, before anything goes: it flushes FILE, the folder that holds it and
+#   its file system to the disk with sync, asks the system to drop what the cache holds of it, and
+#   compares its SHA-256 with the one that was checked. A folder that its file system cannot flush,
+#   or that cannot be opened, is passed over, as is a FILE on an image (isofs, squashfs). Each of
+#   these exits 1, with nothing removed, and stderr ends with one of:
 #     tlogger: the archive <FILE> is not the one that was checked; nothing was removed; run the
 #     same prune again
 #     tlogger: cannot flush the archive <FILE> to its disk, so it may not be on it; nothing was
 #     removed; copy it to another disk, and prune with that copy
-#   (each one line). Before each session it compares device, inode, size and times of FILE, and
-#   stops when they changed, with the sessions from there on untouched:
+#   (each one line). An archive in memory (tmpfs, ramfs), with logs that are not, or on an overlay
+#   (overlayfs, aufs) that the logs are not on, exits 1 before the plan, with nothing changed, and
+#   would again here, as does one whose file system cannot be told:
+#     tlogger: the archive <FILE> lies in memory (<type>), not on a disk; copy it to a disk, and
+#     prune with that copy
+#     tlogger: the archive <FILE> lies on <type>, which may be in memory; copy it to a disk, and
+#     prune with that copy
+#     tlogger: cannot tell whether the archive <FILE> lies on a disk; copy it to another disk, and
+#     prune with that copy
+#   (each one line). Before it removes a session, after it checked it again, it compares device,
+#   inode, size and times of FILE, and stops when they changed, with the sessions from there on
+#   untouched:
 #     tlogger: the archive <FILE> is not the one that was checked; session <id> and the sessions
 #     after it stay; run the same prune again
 # - Then session by session, oldest first, with HUP, INT, PIPE, QUIT and TERM held off, it
@@ -248,7 +262,8 @@
 #   (one line). The MANIFEST, <folder> even when empty, the log folder, .archive and every
 #   archive stay as they are; once the folders are gone, verify --all gives
 #   '<id>  pruned  <folder>'.
-# - Exit codes: 0 done, or a dry run that --delete would carry out; 1 a refusal, a failure or a
+# - Exit codes: 0 done, or a dry run that --delete would carry out if FILE can be flushed, which a
+#   dry run does not try; 1 a refusal, a failure or a
 #   wrong name; 2 a usage error, no folder, or --delete without --confirm off a terminal; 3 no
 #   session selected, or no log folder.
 #
@@ -1875,7 +1890,7 @@ DRIVER
     make_stand_ins
     before=$(tree_of "$LOGS")
     # sync fails for the archive, and, in a second round, for its folder.
-    for want in "$ARCHIVE" "$ARCHIVES"; do
+    for want in "$ARCHIVE" "$(readlink -f -- "$ARCHIVES")"; do
         # shellcheck disable=SC2016 # The stand-in expands it.
         printf '%s\n' '#!/usr/bin/env bash' 'for f; do [[ $f != "$NO_SYNC" ]] || exit 1; done' \
             > "$STAND_INS/sync"
@@ -1891,6 +1906,200 @@ DRIVER
     # A dry run flushes nothing.
     NO_SYNC=$ARCHIVE run_watched prune acme --archive "$ARCHIVE"
     [ "$status" -eq 0 ]
+}
+
+@test "an archive in memory keeps every session, unless the logs lie in memory too" {
+    need modes
+    need python3
+    local want before real
+    sealed_engagement acme "$A"
+    make_archive acme
+    make_stand_ins
+    before=$(tree_of "$LOGS")
+    # stat says that what MEMORY matches lies on a tmpfs, or the type KIND, the rest on an ext4, or
+    # the type LOGS_KIND, and that the folder of the archive has the device DEVICE, and passes the
+    # rest on.
+    real=$(command -v stat)
+    # shellcheck disable=SC2016 # The stand-in expands it.
+    printf '%s\n' '#!/usr/bin/env bash' \
+        'if [[ " $* " == *" -f "* && ${!#} == $MEMORY ]]; then echo "${KIND-tmpfs}"; exit; fi' \
+        'if [[ " $* " == *" -f "* ]]; then echo "${LOGS_KIND-ext2/ext3}"; exit; fi' \
+        'if [[ " $* " == *" %d "* && ${!#} == */.archive && -n ${DEVICE-} ]]; then' \
+        '    echo "$DEVICE"; exit' 'fi' \
+        "exec '$real' \"\$@\"" > "$STAND_INS/stat"
+    chmod 755 "$STAND_INS/stat"
+    want="tlogger: the archive $SHOWN_ARCHIVE lies in memory (tmpfs), not on a disk; copy it to a"
+    want+=" disk, and prune with that copy"
+    MEMORY="*.tar.gz" run_watched prune acme --archive "$ARCHIVE"
+    [ "$status" -eq 1 ]
+    [ "$(last_stderr_line)" = "$want" ]
+    MEMORY="*.tar.gz" run_watched prune acme --archive "$ARCHIVE" --delete --confirm acme
+    [ "$status" -eq 1 ]
+    [ "$(last_stderr_line)" = "$want" ]
+    refute_removed
+    # An overlay that the logs do not lie on, and one that they do.
+    want="tlogger: the archive $SHOWN_ARCHIVE lies on overlayfs, which may be in memory; copy it to"
+    want+=" a disk, and prune with that copy"
+    KIND=overlayfs DEVICE=1 MEMORY="*.tar.gz" run_watched prune acme --archive "$ARCHIVE"
+    [ "$status" -eq 1 ]
+    [ "$(last_stderr_line)" = "$want" ]
+    # A file of an overlay mounted on the disk of the logs, and logs in memory.
+    KIND=overlayfs MEMORY="*.tar.gz" run_watched prune acme --archive "$ARCHIVE"
+    [ "$status" -eq 1 ]
+    [ "$(last_stderr_line)" = "$want" ]
+    KIND=overlayfs LOGS_KIND=tmpfs DEVICE=1 MEMORY="*.tar.gz" run_watched prune acme \
+        --archive "$ARCHIVE"
+    [ "$status" -eq 1 ]
+    [ "$(last_stderr_line)" = "$want" ]
+    KIND=overlayfs MEMORY="*" run_watched prune acme --archive "$ARCHIVE"
+    [ "$status" -eq 0 ]
+    # A type that cannot be told.
+    want="tlogger: cannot tell whether the archive $SHOWN_ARCHIVE lies on a disk; copy it to"
+    want+=" another disk, and prune with that copy"
+    KIND='' MEMORY="*.tar.gz" run_watched prune acme --archive "$ARCHIVE"
+    [ "$status" -eq 1 ]
+    [ "$(last_stderr_line)" = "$want" ]
+    [ "$(tree_of "$LOGS")" = "$before" ]
+    MEMORY="*" run_watched prune acme --archive "$ARCHIVE" --delete --confirm acme
+    [ "$status" -eq 0 ]
+}
+
+@test "prune flushes the folder of the archive itself, not that of a symlink to it" {
+    need modes
+    need python3
+    local want
+    sealed_engagement acme "$A"
+    make_archive acme
+    make_stand_ins
+    mkdir "$HOME/elsewhere"
+    ln -s "$ARCHIVE" "$HOME/elsewhere/link.tar.gz"
+    # shellcheck disable=SC2016 # The stand-in expands it.
+    printf '%s\n' '#!/usr/bin/env bash' 'for f; do [[ $f != "$NO_SYNC" ]] || exit 1; done' \
+        > "$STAND_INS/sync"
+    chmod 755 "$STAND_INS/sync"
+    NO_SYNC=$(readlink -f -- "$ARCHIVES") run_watched prune acme \
+        --archive "$HOME/elsewhere/link.tar.gz" --delete --confirm acme
+    [ "$status" -eq 1 ]
+    want="tlogger: cannot flush the archive ~/elsewhere/link.tar.gz to its disk, so it may not be"
+    want+=" on it; nothing was removed; copy it to another disk, and prune with that copy"
+    [ "$(last_stderr_line)" = "$want" ]
+    refute_removed
+}
+
+@test "archive-write refuses a list of ids on stdin that is not the number it was told" {
+    need modes
+    need python3
+    local list
+    sealed_engagement acme "$A" "$B"
+    for list in "$A\n" "$A\n$B\n$C\n" "$A\n$B"; do
+        # shellcheck disable=SC2059 # The list holds its line ends.
+        run python3 -I "$REPO_ROOT/libexec/tlogger_view.py" archive-write --name acme \
+            --out "$LOGS/acme/new.tar.gz" --stdin 2 -- "$LOGS/acme" < <(printf "$list")
+        [ "$status" -eq 2 ]
+        [[ $output == *"archive-write got other ids than the 2 it was told of"* ]]
+        [ ! -e "$LOGS/acme/new.tar.gz" ]
+    done
+}
+
+@test "prune keeps a session that holds the archive itself, and takes no PRUNED as one" {
+    need modes
+    need python3
+    local link="$HOME/link.tar.gz" before want
+    sealed_engagement acme "$A" "$B"
+    make_archive acme
+    # A transcript.txt is the one entry that the seal does not cover.
+    chmod 700 "$LOGS/acme/$A"
+    cp "$ARCHIVE" "$LOGS/acme/$A/transcript.txt"
+    ln -s "$LOGS/acme/$A/transcript.txt" "$link"
+    before=$(tree_of "$LOGS/acme")
+    for link in "$link" "$LOGS/acme/$A/transcript.txt"; do
+        run_tlogger prune acme --archive "$link" --delete --confirm acme
+        [ "$status" -eq 1 ]
+        [[ $output == *"$A  keep: transcript.txt is the archive itself"* ]]
+        [ "$(tree_of "$LOGS/acme")" = "$before" ]
+    done
+    rm -f -- "$LOGS/acme/$A/transcript.txt"
+    cp "$ARCHIVE" "$LOGS/acme/PRUNED"
+    chmod 600 "$LOGS/acme/PRUNED"
+    run_tlogger prune acme --archive "$LOGS/acme/PRUNED" --delete --confirm acme
+    [ "$status" -eq 1 ]
+    want="tlogger: the archive $SHOWN/acme/PRUNED is the file that prune writes; move it"
+    [ "$(last_stderr_line)" = "$want" ]
+    [ -f "$LOGS/acme/$A/SEAL" ]
+}
+
+@test "a file system that flushes no folder may hold the archive, one that fails may not" {
+    need modes
+    need python3
+    local what why want
+    for what in folder-EINVAL folder-ENOTSUP folder-EACCES; do
+        rm -rf -- "$LOGS/acme" "$ARCHIVES"
+        sealed_engagement acme "$A"
+        make_archive acme
+        make_stand_ins
+        why='Invalid argument'
+        [[ $what != *ENOTSUP ]] || why='Operation not supported'
+        [[ $what != *EACCES ]] || why='Permission denied'
+        # shellcheck disable=SC2016 # The stand-in expands it.
+        printf '%s\n' '#!/usr/bin/env bash' 'for f; do' \
+            '    if [[ $1 != -f && $f == */.archive ]]; then' \
+            "        echo \"sync: error syncing '\$f': $why\" >&2" '        exit 1' '    fi' 'done' \
+            > "$STAND_INS/sync"
+        chmod 755 "$STAND_INS/sync"
+        run_watched prune acme --archive "$ARCHIVE" --delete --confirm acme
+        [ "$status" -eq 0 ]
+        [ ! -e "$LOGS/acme/$A" ]
+    done
+    # The same fault of the file, another of the folder, and one of the whole file system.
+    for what in file folder all; do
+        rm -rf -- "$LOGS/acme" "$ARCHIVES"
+        sealed_engagement acme "$A"
+        make_archive acme
+        make_stand_ins
+        # shellcheck disable=SC2016 # The stand-in expands it.
+        printf '%s\n' '#!/usr/bin/env bash' 'case $WHAT in' \
+            '    file) [[ $1 == -f || ${!#} != *.tar.gz ]] || why="Invalid argument" ;;' \
+            '    folder) [[ ${!#} != */.archive ]] || why="Input/output error" ;;' \
+            '    all) [[ $1 != -f ]] || why="Input/output error" ;;' 'esac' \
+            '[[ -z ${why-} ]] || { echo "sync: error syncing: $why" >&2; exit 1; }' \
+            > "$STAND_INS/sync"
+        chmod 755 "$STAND_INS/sync"
+        WHAT=$what run_watched prune acme --archive "$ARCHIVE" --delete --confirm acme
+        [ "$status" -eq 1 ]
+        want="tlogger: cannot flush the archive $SHOWN_ARCHIVE to its disk, so it may not be on it;"
+        want+=" nothing was removed; copy it to another disk, and prune with that copy"
+        [ "$(last_stderr_line)" = "$want" ]
+        [ -f "$LOGS/acme/$A/SEAL" ]
+    done
+}
+
+@test "an archive that goes while prune checks a session stops it before that session" {
+    need modes
+    need python3
+    local real want
+    sealed_engagement acme "$A"
+    make_archive acme
+    make_stand_ins
+    # The last sum that prune takes is of the session, after the look at the archive.
+    real=$(command -v sha256sum)
+    printf '%s\n' '#!/usr/bin/env bash' "if [[ -e '$HOME/flushed' ]]; then" \
+        "    mv -- '$ARCHIVE' '$ARCHIVE.moved' 2> /dev/null" 'fi' "exec '$real' \"\$@\"" \
+        > "$STAND_INS/sha256sum"
+    # The sum of the archive itself follows dd, so it does not count.
+    printf '%s\n' '#!/usr/bin/env bash' "if [[ -e '$HOME/summed' ]]; then exit 0; fi" \
+        ": > '$HOME/summed'" > "$STAND_INS/dd"
+    real=$(command -v stat)
+    printf '%s\n' '#!/usr/bin/env bash' \
+        "if [[ -e '$HOME/summed' && \${!#} == '$ARCHIVE' ]]; then : > '$HOME/flushed'; fi" \
+        "exec '$real' \"\$@\"" > "$STAND_INS/stat"
+    chmod 755 "$STAND_INS/sha256sum" "$STAND_INS/dd" "$STAND_INS/stat"
+    run_watched prune acme --archive "$ARCHIVE" --delete --confirm acme
+    [ "$status" -eq 1 ]
+    want="tlogger: the archive $SHOWN_ARCHIVE is not the one that was checked; session $A and the"
+    want+=" sessions after it stay; run the same prune again"
+    [ "$(last_stderr_line)" = "$want" ]
+    [ -f "$LOGS/acme/$A/SEAL" ]
+    [ ! -e "$LOGS/acme/PRUNED" ]
 }
 
 @test "an archive that goes while prune works stops it, and the sessions after it stay" {
@@ -1995,7 +2204,7 @@ write_hooked() {
     shift
     mkdir -p "$ARCHIVES"
     chmod 700 "$ARCHIVES"
-    run --separate-stderr "$PYTHON3" -I -c '
+    run --separate-stderr "$PYTHON3" -I -B -c '
 import errno, importlib.util, os, signal, sys
 spec = importlib.util.spec_from_file_location("tlogger_view", sys.argv[1])
 m = importlib.util.module_from_spec(spec)
@@ -2045,6 +2254,20 @@ os.fsync = fsync"
         [ "$stderr" = 'tlogger: archive-write failed: No space left on device' ]
         [ -z "$(ls -A "$ARCHIVES")" ]
     done
+    # A fault of the second link, and a signal as the cleanup begins.
+    write_hooked 'real, count, ignore = os.link, [0], m._ignore_signals
+def link(*a, **k):
+    count[0] += 1
+    if count[0] == 2:
+        raise OSError(errno.EIO, "Input/output error")
+    real(*a, **k)
+os.link = link
+def late():
+    os.kill(os.getpid(), signal.SIGTERM)
+    ignore()
+m._ignore_signals = late' "$A"
+    [ "$status" -eq 1 ]
+    [ -z "$(ls -A "$ARCHIVES")" ]
     # Without a hook, both files come.
     write_hooked 'pass' "$A" "$B"
     [ "$status" -eq 0 ]
@@ -2098,11 +2321,40 @@ os.fsync = fsync"
     [ "$status" -eq 1 ]
     [ "$output" = "$A  changed" ]
     [[ $stderr == *"tlogger: $A: stop-requested is not a regular file"* ]]
-    # A MANIFEST alike, and a name that is no file of a session.
+    # A session that the archive holds no more of, and a MANIFEST.
     pack_case sparse --sparse "kept/$B/output.raw" 1125899906842624
     run --separate-stderr timeout 30 bash "$TLOGGER" archive --verify "$FILE" < /dev/null
     [ "$status" -eq 1 ]
     [[ $stderr == *"tlogger: $B: output.raw is not a regular file"* ]]
+    rm -f -- "$KEPT/MANIFEST"
+    pack_case sparse --sparse kept/MANIFEST 1125899906842624
+    run --separate-stderr timeout 30 bash "$TLOGGER" archive --verify "$FILE" < /dev/null
+    [ "$status" -eq 1 ]
+    [[ $stderr == *'its MANIFEST is not a regular file'* ]]
+}
+
+@test "archive --verify refuses headers of a sparse member that tarfile does not take as one" {
+    need modes
+    need python3
+    local value
+    sealed_engagement acme "$A"
+    copy_case headers
+    # tarfile would read that much of it, or nothing.
+    for value in 1 -5; do
+        pack_case headers --pax "kept/$A/stop-requested" GNU.sparse.realsize "$value"
+        run --separate-stderr timeout 30 bash "$TLOGGER" archive --verify "$FILE" < /dev/null
+        [ "$status" -eq 1 ]
+        [[ $stderr == *"tlogger: $A: stop-requested is not a regular file"* ]]
+    done
+    # A map that is no map.
+    for value in x 1,x; do
+        pack_case headers --pax "kept/$A/stop-requested" GNU.sparse.map "$value"
+        run --separate-stderr timeout 30 bash "$TLOGGER" archive --verify "$FILE" < /dev/null
+        [ "$status" -eq 1 ]
+        [ -z "$output" ]
+        [[ $stderr == *'holds no tar data that tlogger can read'* ]]
+        [[ $stderr != *'internal error'* ]]
+    done
 }
 
 @test "archive and archive --verify take names that are not UTF-8" {
