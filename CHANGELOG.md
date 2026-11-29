@@ -12,9 +12,10 @@ Each version is the GitHub release `vX.Y.Z`.
 The first stable release: engagements and `tlogger doctor`, archiving and removing sessions with a
 record, and a `verify --all` that names the folder of every line.
 
-**One thing to know when upgrading:** each line of `tlogger verify --all` now ends in the folder,
+**To know when upgrading:** each line of `tlogger verify --all` now ends in the folder,
 `<id>  <verdict>  <folder>`. A script of your own that reads those lines must read three fields,
-and not two. `tlogger verify SESSION` still prints two.
+and not two. `tlogger verify SESSION` still prints two. A sealed session whose folder was removed
+by hand now shows as `missing`, and makes `verify --all` exit 1.
 
 From 1.0.0 on, a change that breaks the commands and their options, the config, the exit codes, the
 files and modes of a session, the lines of `MANIFEST` and `PRUNED`, the output of `verify`, or the
@@ -60,12 +61,13 @@ contents of the release archive needs 2.0.0.
 - `list`, `seal`, `verify`, `render`, `show` and `replay` refuse a log folder or engagement folder
   that is a symlink, another user's, or writable by its group or by others without the sticky bit,
   as a recording does; so does the folder that holds a session named by its path, which may also be
-  root's. Such an engagement folder is no longer skipped silently. They do not need write
-  permission, so a folder closed to mode 0500 still lists and verifies.
+  root's. They do not need write permission, so a folder closed to mode 0500 still lists and
+  verifies.
 - A recording no longer creates a missing log folder other than the default. It refuses to record
   while the volume that `logdir_mount` names is not mounted, or while the engagement in the config
   is not a valid name; the terminal stays usable.
-- `PRUNED`, the record that `prune` and `discard` write, is no longer a valid engagement name.
+- A folder in the log folder named `MANIFEST` or `PRUNED` that holds sessions is refused, with a
+  request to rename it: both names are reserved, and neither is a valid engagement name.
 - Releases are not sealed from this one on. They rely on GitHub's immutable releases, `SHA256SUMS`
   and the build attestation, so installing one needs no key and no login; see the README. v0.2.0
   keeps its seal, the tag `seal/v0.2.0`.
