@@ -185,7 +185,7 @@ the dry run printed.
 |---|---|
 | `--remove-block START END` | Removes the lines from START to END. Each must equal one whole line of the rc, apart from a Windows line ending. Quote both. |
 | `--block-sha256 HASH` | Goes on only if the block is byte for byte the one the dry run showed. `--yes` needs it, outside a dry run. |
-| `--quarantine FILE` | Moves the file to `~/.local/state/tlogger/quarantine/` with mode 0600 and its timestamp. |
+| `--quarantine FILE` | Moves the file to `~/.local/state/tlogger/quarantine/`, or to `tlogger/quarantine/` under `XDG_STATE_HOME` when that is set, with mode 0600 and its timestamp. |
 
 Everything between the two lines goes, including lines you added there. Its exact bytes are saved
 first as `quarantine/removed-block.L<line>.<time>.<random>`, mode 0600.

@@ -125,6 +125,7 @@ Each version is the GitHub release `vX.Y.Z`.
 
 **README, the guide and the help, corrected**
 
+- The quarantine folder of `install --quarantine` follows `XDG_STATE_HOME`.
 - A pause holds for one shell. A terminal opened meanwhile in auto mode records itself, passwords
   included. A tmux pane inside a recorded terminal is recorded there even when the pane is paused.
 - `tlogger discard` removes a session that is not sealed. An `unsealed` one can be sealed with

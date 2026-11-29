@@ -519,8 +519,9 @@ Moving from an older logger, with install:
                       exactly, in quotes. The bytes are saved first, in the quarantine folder.
   --block-sha256 HASH Go on only if that block is the one the dry run showed. --yes needs it,
                       outside a dry run.
-  --quarantine FILE   Move the older logger's stale backup into the quarantine folder,
-                      ~/.local/state/tlogger/quarantine, with mode 0600.
+  --quarantine FILE   Move the older logger's stale backup, with mode 0600, into the quarantine
+                      folder, ~/.local/state/tlogger/quarantine, or tlogger/quarantine under
+                      XDG_STATE_HOME when that is set.
 --remove-block and --quarantine also work alone. --print-only takes none of the three.
 
 Uninstall options:
