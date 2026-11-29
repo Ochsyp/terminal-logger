@@ -329,20 +329,204 @@ wait_for() {
 @test "combining marks sent with the cursor below the scroll region keep the cap of 8 characters" {
     need pyte
     local marks start pad
-    # Region rows 1 to 10, an x in the last column of row 9, then 30000 times: a b in the last
-    # column of row 20, below the region, and a U+0301. At the pending wrap pyte moves the cursor
-    # down only to the bottom margin, so the mark joins the x, not the b.
-    printf -v marks '\e[20;80Hb\xcc\x81%.0s' {1..30000}
+    # Region rows 1 to 10, an x in the last column of row 23, then 30000 times: a b in the last
+    # column of row 24, the last line, and a U+0301. At the pending wrap the cursor stays on that
+    # line, below the region, so the mark joins the x above, not the b.
+    printf -v marks '\e[24;80Hb\xcc\x81%.0s' {1..30000}
     printf -v pad ' %.0s' {1..79}
     session_new "$SESSION"
-    session_out '\e[1;10r\e[9;80Hx'"$marks"
+    session_out '\e[1;10r\e[23;80Hx'"$marks"
     session_end
     start=$SECONDS
     render_stdout
     (( SECONDS - start < 30 ))
-    assert_lines "${pad}x"$'\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81' '' '' '' '' '' '' '' '' '' '' \
-        "${pad}b"
+    assert_lines "${pad}x"$'\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81' "${pad}b"
     [ ! -s "$ERRORS" ]
+}
+
+# Render the session that ARGS make, each one as session_out takes it, but WINCH:ROWS:COLUMNS for a
+# resize, in a session folder of its own.
+render_outs() {
+    local arg
+    N=$(( ${N:-0} + 1 ))
+    session_new "$BATS_TEST_TMPDIR/sessions/20261112T100000Z-$(printf 'case%02d' "$N")"
+    for arg in "$@"; do
+        case $arg in
+            WINCH:*)
+                arg=${arg#*:}
+                session_winch "${arg%:*}" "${arg#*:}"
+                ;;
+            *) session_out "$arg" ;;
+        esac
+    done
+    session_end
+    render_stdout
+}
+
+@test "a line feed, a wrap and CUD below the scroll region, and CUU above it, stay outside it" {
+    need pyte
+    local pad x15 a90
+    printf -v pad ' %.0s' {1..70}
+    printf -v x15 'x%.0s' {1..15}
+    printf -v a90 'a%.0s' {1..90}
+    # Row 5 is in the region, and nothing below may overwrite it.
+    render_outs 'one\r\ntwo\r\n\e[1;10r\e[10;1Hten\e[20;1Hstatus A\r\nline B\r\n'
+    assert_lines one two '' '' '' '' '' '' '' ten '' '' '' '' '' '' '' '' '' 'status A' 'line B'
+    render_outs '\e[1;10r\e[10;1Hten\e[20;71H'"$x15"'\r\nafter'
+    assert_lines ten '' '' '' '' '' '' '' '' '' "$pad$x15" after
+    render_outs '\e[1;10r\e[10;1Hten\e[20;1Ha\e[Bb\e[50Bc\e[Ed'
+    assert_lines ten '' '' '' '' '' '' '' '' '' a ' b' '' '' 'd c'
+    # CUU and CPL above a region that starts at row 5.
+    render_outs '\e[5;10r\e[5;1Hfive\e[3;1Hthree\e[2;1H\e[Aup\e[4;1H\e[2Fx'
+    assert_lines up x three '' five
+    # On the last line, below the region, neither scrolls: the row is overwritten, as on the screen.
+    render_outs 'top\e[1;10r\e[24;1Hone\r\ntwo'
+    [ "$(tail -n 1 "$TRANSCRIPT")" = two ]
+    [ "$(sed -n 2p "$TRANSCRIPT")" = top ]
+    render_outs 'top\e[1;10r\e[24;1H'"$a90"
+    [ "$(tail -n 1 "$TRANSCRIPT")" = "${a90:0:80}" ]
+}
+
+@test "a narrower terminal keeps the end of the cursor's line and of the rows below it" {
+    need pyte
+    local a70 a39 b60 c60 a200 pad
+    printf -v a70 'a%.0s' {1..70}
+    a39=${a70:0:39}
+    printf -v b60 'b%.0s' {1..60}
+    printf -v c60 'c%.0s' {1..60}
+    printf -v a200 'a%.0s' {1..200}
+    printf -v pad ' %.0s' {1..60}
+    render_outs "x\\r\\n$a70" WINCH:24:40 '\r\nnext\r\n'
+    assert_lines x "$a70" next
+    # In two steps, and wider again.
+    render_outs "x\\r\\n$a70" WINCH:24:60 WINCH:24:40 '\r\nnext'
+    assert_lines x "$a70" next
+    render_outs "x\\r\\n$a70" WINCH:24:40 WINCH:24:80 '\r\nnext'
+    assert_lines x "$a70" next
+    # A wrapped line that is not finished, and a row below the cursor.
+    render_outs "x\\r\\n$a200" WINCH:24:40 '\r\nnext'
+    assert_lines x "$a200" next
+    render_outs "top\\r\\n$b60\\r\\e[A" WINCH:24:40 '\e[2B\rnext\r\n'
+    assert_lines top "$b60" next
+    # Text past the new edge only.
+    render_outs "x\\r\\n${pad}far" WINCH:24:40 '\r\nnext'
+    assert_lines x "${pad}far" next
+    # With fewer rows as well, and cleared or on the alternate screen meanwhile.
+    render_outs "x\\r\\ny\\r\\n$a70" WINCH:2:40 '\r\nnext'
+    assert_lines x y "$a70" next
+    render_outs "x\\r\\n$a70" WINCH:24:40 '\e[H\e[2J$ '
+    assert_lines x "$a70" '$'
+    render_outs "x\\r\\n$a70" '\e[?1049h\e[Hhidden' WINCH:24:40 '\e[?1049l\r\nnext'
+    assert_lines x "$a70" '[full-screen program: 24x80, not kept here; replay shows it]' next
+    # A line that goes on: as it was, and then what the screen shows.
+    render_outs "x\\r\\n$a70" WINCH:24:40 'more\r\nnext'
+    assert_lines x "$a70" "${a39}more" next
+    # It scrolls off.
+    render_outs "$a70" WINCH:24:40 '\r\n'{01..30}
+    [ "$(sed -n 2p "$TRANSCRIPT")" = "$a70" ]
+}
+
+@test "a line that a program draws again or erases after a resize leaves what it drew last" {
+    need pyte
+    local c60 a70 pad
+    printf -v c60 'c%.0s' {1..60}
+    printf -v a70 'a%.0s' {1..70}
+    printf -v pad ' %.0s' {1..40}
+    # As zsh draws its prompt and the typed line again.
+    render_outs 'x\r\n$ '"$c60" WINCH:24:40 '\r\e[J$ ls\r\nout'
+    assert_lines x '$ ls' out
+    # A prompt with text at the right edge, in two steps: one line.
+    render_outs 'x\r\n$ ls'"$pad"'                    RIGHT' WINCH:24:60 "\\r\\e[J\$ ls${pad}RIGHT" \
+        WINCH:24:50 '\r\e[J$ ls               RIGHT\r\nout'
+    assert_lines x '$ ls               RIGHT' out
+    # A progress line that CR rewrites, and a line erased whole, or from the cursor on.
+    render_outs "x\\r\\n$a70" WINCH:24:40 '\rready\e[K\r\nout'
+    assert_lines x ready out
+    render_outs "x\\r\\n$a70" WINCH:24:40 '\e[2K\rready\r\nout'
+    assert_lines x ready out
+    render_outs "x\\r\\n$a70" WINCH:24:40 '\e[10G\e[K\r\nout'
+    assert_lines x aaaaaaaaa out
+}
+
+@test "scrolls of a part of the screen keep each line once, and join no other lines" {
+    need pyte
+    local a100 a80 a20 i
+    printf -v a100 'a%.0s' {1..100}
+    a80=${a100:0:80} a20=${a100:0:20}
+    # A region that starts below the top: its rows go out as they leave it.
+    render_outs 'r1\r\nr2\r\nr3\r\nr4\r\nr5\r\nr6\e[3;5r\e[5;1H\r\nx1\r\nx2\e[r'
+    assert_lines r3 r4 r1 r2 r5 x1 x2 r6
+    render_outs '\e[1;3r' L{1..6}'\r\n' '\e[r'
+    assert_lines L1 L2 L3 L4 L5 L6
+    # SU and SD, on the whole screen and in a region; what SD pushes off the bottom goes.
+    render_outs 'r1\r\nr2\r\nr3\r\nr4\e[2S\e[4;1Hnew'
+    assert_lines r1 r2 r3 r4 '' new
+    render_outs 'r1\r\nr2\r\nr3\r\nr4\e[2;3r\e[S\e[r'
+    assert_lines r2 r1 r3 '' r4
+    render_outs 'r1\r\nr2\e[T\e[1;1Hnew'
+    assert_lines new r1 r2
+    # RI at the top of the screen and of a region; IND and NEL.
+    render_outs 'r1\r\nr2\e[H\eMnew'
+    assert_lines new r1 r2
+    render_outs 'r1\r\nr2\r\nr3\e[2;3r\e[2;1H\eMnew\e[r'
+    assert_lines r1 new r2
+    render_outs 'ab\eDc\eEd'
+    assert_lines ab '  c' d
+    # A wrapped line stays one line when the whole screen scrolls.
+    render_outs "$a100"'\r\nend\e[S'
+    assert_lines "$a100" end
+    # But no line is joined with another that came to stand below its first part.
+    render_outs 'r1\r\n'"$a100"'\r\nr4\e[2;4r\e[4;1H\r\n\e[r'
+    assert_lines "$a80" r1 "$a20" r4
+    render_outs "$a100"'\r\nr3\r\nr4\e[2;4r\e[4;1H\r\nz\e[r'
+    assert_lines "$a20" "$a80" r3 r4 z
+    render_outs 'r1\r\n'"$a100"'\e[1;2r\e[S\e[r'
+    assert_lines r1 "$a80" '' "$a20"
+}
+
+@test "IL and DL move lines, join none over a wrapped one, and DL leaves no row behind" {
+    need pyte
+    local a100 a80 a20
+    printf -v a100 'a%.0s' {1..100}
+    a80=${a100:0:80} a20=${a100:0:20}
+    render_outs 'r1\r\nr2\r\nr3\e[2;1H\e[Lnew'
+    assert_lines r1 new r2 r3
+    render_outs 'r1\r\nr2\r\nr3\e[2;1H\e[M'
+    assert_lines r1 r3
+    render_outs "$a100"'\r\nend\e[2;1H\e[Lmid'
+    assert_lines "$a80" mid "$a20" end
+    render_outs "$a100"'\r\nend\e[2;1H\e[M'
+    assert_lines "$a80" end
+    # The last row, and more rows than there are.
+    render_outs 'r1\r\nr2\e[M'
+    assert_lines r1
+    render_outs 'r1\r\nr2\r\nr3\e[2;1H\e[5M'
+    assert_lines r1
+}
+
+@test "autowrap off, insert, newline and origin mode, and the saved cursor draw as on the screen" {
+    need pyte
+    local a85 a79
+    printf -v a85 'a%.0s' {1..85}
+    a79=${a85:0:79}
+    render_outs '\e[?7l'"$a85"'Z\e[?7h\r\nnext'
+    assert_lines "${a79}Z" next
+    render_outs 'world\r\e[4hhello \e[4l'
+    assert_lines 'hello world'
+    render_outs '\e[20hone\ntwo\e[20l'
+    assert_lines one two
+    render_outs 'r1\r\nr2\r\nr3\e[2;3r\e[?6h\e[1;1Hx\e[?6l\e[r'
+    assert_lines r1 x2 r3
+    render_outs 'ab\e[?1048h\r\ncd\e[?1048lX'
+    assert_lines abX cd
+    render_outs 'ab\e7\r\ncd\e8X'
+    assert_lines abX cd
+}
+
+@test "an alternate screen that is never left is shown by a marker at the end" {
+    need pyte
+    render_outs 'before\r\n\e[?1049h\e[Hhidden\r\nrest'
+    assert_lines before '[full-screen program: 24x80, not kept here; replay shows it]' ''
 }
 
 @test "a character that ICH pushes off the last column is gone, and DCH does not bring it back" {
@@ -662,13 +846,13 @@ wait_for() {
     refute_controls "$SESSION/transcript.txt"
 }
 
-@test "SIGTERM, SIGINT and SIGQUIT stop render, which removes its .part and exits 128+n" {
+@test "SIGTERM, SIGINT, SIGQUIT and SIGHUP stop render, which removes its .part and exits 128+n" {
     need pyte
     local sig pid status want
     session_new "$SESSION"
     add_short_lines 540000
     session_end
-    for sig in TERM INT QUIT; do
+    for sig in TERM INT QUIT HUP; do
         "$PYTHON3" -I "$VIEW" render --version "$VERSION_TEXT" -- "$SESSION" \
             < /dev/null > /dev/null 2> "$ERRORS" 3>&- &
         pid=$!
@@ -681,6 +865,7 @@ wait_for() {
         case $sig in
             INT) want=130 ;;
             QUIT) want=131 ;;
+            HUP) want=129 ;;
             *) want=143 ;;
         esac
         [ "$status" -eq "$want" ]
@@ -688,6 +873,41 @@ wait_for() {
         [ ! -e "$SESSION/transcript.txt.part" ]
         [ ! -e "$SESSION/transcript.txt" ]
     done
+}
+
+@test "a SIGHUP that was ignored when render started, as under nohup, stays ignored" {
+    need pyte
+    local pid status=0
+    session_new "$SESSION"
+    add_short_lines 54000
+    session_end
+    (
+        trap '' HUP
+        exec "$PYTHON3" -I "$VIEW" render --version "$VERSION_TEXT" -- "$SESSION"
+    ) < /dev/null > /dev/null 2> "$ERRORS" 3>&- &
+    pid=$!
+    wait_for "$SESSION/transcript.txt.part" || { cat "$ERRORS" >&2; false; }
+    kill -s HUP "$pid"
+    wait "$pid" || status=$?
+    [ "$status" -eq 0 ]
+    [ ! -s "$ERRORS" ]
+    [ "$(tail -n 1 "$SESSION/transcript.txt")" = 053999 ]
+}
+
+@test "a disk that fills up while render writes keeps the old transcript and leaves no .part" {
+    need pyte
+    session_new "$SESSION"
+    add_short_lines 54000
+    session_end
+    printf 'old\n' > "$SESSION/transcript.txt"
+    # A file of at most 4 KiB; Python ignores SIGXFSZ, so the write fails.
+    # shellcheck disable=SC2016 # The inner bash expands them.
+    run --separate-stderr bash -c 'ulimit -f 4 && exec "$1" -I "$2" render --version "$3" -- "$4"' _ \
+        "$PYTHON3" "$VIEW" "$VERSION_TEXT" "$SESSION"
+    [ "$status" -eq 1 ]
+    [ "$stderr" = 'tlogger: render failed: File too large' ]
+    [ "$(cat "$SESSION/transcript.txt")" = old ]
+    [ ! -e "$SESSION/transcript.txt.part" ]
 }
 
 @test "probe answers ok, and with --pyte no-pyte when pyte does not import" {

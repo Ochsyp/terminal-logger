@@ -626,6 +626,72 @@ exec '"$real_rm"' "$@"'
     [ "$(tail -n +2 "$SDIR/transcript.txt")" = 'fresh output' ]
 }
 
+@test "show shows a session in a folder that cannot be written in, and keeps nothing" {
+    need pyte
+    need modes
+    local before want
+    if (( EUID == 0 )); then
+        skip "it needs a user other than root"
+    fi
+    session_new "$LOGS/$ID"
+    session_out 'fresh output\r\n'
+    session_end
+    printf 'stale\n' > "$SDIR/transcript.txt"
+    touch -d '2001-01-01 00:00:00' "$SDIR/transcript.txt"
+    before=$(tree_of "$SDIR")
+    chmod 500 "$SDIR"
+    TLOGGER_PYTHON=$PYTHON3 run_tlogger show "$ID"
+    chmod 700 "$SDIR"
+    [ "$status" -eq 0 ]
+    [ "${output#*$'\n'}" = 'fresh output' ]
+    want="tlogger: session $ID: cannot write in its folder, so the transcript is not kept"
+    [ "$stderr" = "$want" ]
+    [ "$(tree_of "$SDIR")" = "$before" ]
+    refute_temp_left
+    # A log that cannot be rendered is an error all the same.
+    printf 'x' > "$SDIR/output.raw"
+    rm -f -- "$SDIR/timing"
+    ln -s output.raw "$SDIR/timing"
+    chmod 500 "$SDIR"
+    TLOGGER_PYTHON=$PYTHON3 run_tlogger show "$ID"
+    chmod 700 "$SDIR"
+    [ "$status" -eq 1 ]
+}
+
+@test "a command that takes the newest session says so when it is still being recorded" {
+    local note cmd old=20261111T090000Z-b2C3d4
+    PROC="$BATS_TEST_TMPDIR/proc"
+    BOOT=11111111-2222-4333-8444-555555555555
+    mkdir -p "$PROC/sys/kernel/random"
+    printf '%s\n' "$BOOT" > "$PROC/sys/kernel/random/boot_id"
+    export TLOGGER_PROC="$PROC"
+    make_session "$old"
+    fresh_transcript 'old one'
+    make_session "$ID"
+    fresh_transcript 'newest one'
+    note="tlogger: note: session $ID, the newest, is still being recorded; to name another one, take"
+    note+=" its id from tlogger list"
+    # Its recording has ended.
+    run_tlogger show
+    [ "$status" -eq 0 ]
+    [ -z "$stderr" ]
+    fake_process "${REC_PID:-4242}" "${REC_START:-1000}"
+    run_tlogger show
+    [ "$status" -eq 0 ]
+    [ "${output##*$'\n'}" = 'newest one' ]
+    [ "$stderr" = "$note" ]
+    for cmd in seal verify replay render; do
+        TLOGGER_PYTHON=$HOME/missing run_tlogger "$cmd"
+        [ "${stderr%%$'\n'*}" = "$note" ]
+    done
+    # Named, it gets no note, and neither does an older one.
+    run_tlogger show "$ID"
+    [ -z "$stderr" ]
+    run_tlogger show "$old"
+    [ "${output##*$'\n'}" = 'old one' ]
+    [ -z "$stderr" ]
+}
+
 @test "show does not page through a transcript.txt that is a symlink, which render refuses" {
     need pyte
     need symlinks
