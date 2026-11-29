@@ -1,6 +1,6 @@
-# A fake /proc tree for tests/guard.bats: made-up processes, a boot id and a session folder, so
-# that the plugin's process walk and handshake read known data. Sourced by the zsh under test with
-# TLOGGER_PROC set to an empty folder; that zsh writes the entry for its own $$ itself.
+# A fake /proc tree for tests/guard.bats and tests/journal.bats: made-up processes, a boot id and a
+# session folder, so that the plugin's process walk and handshake read known data. Sourced by the
+# zsh under test with TLOGGER_PROC set to an empty folder; that zsh adds the entry for its own $$.
 
 # The boot id of the fake tree, and the session folder fake_session creates, beside the tree.
 FAKE_BOOT=0b1e7c5a-4d2f-4c3b-9a8e-7f6d5c4b3a21

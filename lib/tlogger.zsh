@@ -1,7 +1,7 @@
-# tlogger plugin for zsh, sourced by the tlogger block at the top of the zsh rc: tlogger start
-# records this terminal with util-linux script, tlogger stop pauses, tlogger status shows the
-# state, auto mode records each new terminal, and its hooks journal the commands of a recorded
-# shell and put a REC, NOREC or EXT segment into PROMPT. Other subcommands go to bin/tlogger.
+# tlogger plugin for zsh, sourced by the tlogger block at the top of the zsh rc. tlogger start
+# records this terminal with util-linux script, tlogger stop pauses, and tlogger status shows the
+# state. Auto mode records each new terminal. The hooks journal the commands of a recorded shell and
+# put a REC, NOREC or EXT segment into PROMPT. Other subcommands go to bin/tlogger.
 
 # Only an interactive shell gets the command.
 [[ -o interactive ]] || return 0
@@ -17,23 +17,25 @@ fi
 # resolved, so that this shell keeps using the release it loaded.
 typeset -g _tlogger_release=${${(%):-%x}:A:h:h}
 
-# A session folder is <logdir>/<UTC time>-<6 random characters>, mode 0700, or, with an
-# engagement in the config, <logdir>/<engagement>/<UTC time>-<6 random characters>, the
-# engagement folder being mode 0700 when tlogger start creates it. script writes output.raw,
-# input.raw (unless record_input=no) and timing into it, and the recorded shells append to
-# commands.tsv, all mode 0600. The recorded shells add markers, mode 0600 each: recorder
-# ('<script pid> <starttime> <boot_id> <tty_nr>') and started from the handshake, exited from an
-# exit of the main recorded shell while its recorder and terminal last, and stop-requested from
-# tlogger stop. A marker always holds a line. TLOGGER_SESSION names the folder in every recorded
-# shell. TLOGGER_PROC (default /proc), TLOGGER_SYSFS (default /sys) and TLOGGER_IP exist only so
-# that the tests can point the process walk, the mount guard, the interface list and ip at fakes;
-# production never sets them.
+# A session folder, mode 0700, is <logdir>/<UTC time>-<6 random characters>, or, with an engagement
+# in the config, <logdir>/<engagement>/<UTC time>-<6 random characters>. An engagement folder that
+# the plugin creates has mode 0700 too. In the session folder, script writes output.raw, timing and,
+# unless record_input=no, input.raw, and the recorded shells append to commands.tsv, all mode 0600.
+#
+# The recorded shells also write markers into it, each with mode 0600 and always with a line in it:
+# recorder ('<script pid> <starttime> <boot_id> <tty_nr>') and started at the handshake, exited when
+# the main recorded shell exits while its recorder and terminal are still there, and stop-requested
+# at tlogger stop. TLOGGER_SESSION names the session folder in every recorded shell.
+#
+# TLOGGER_PROC (default /proc), TLOGGER_SYSFS (default /sys) and TLOGGER_IP exist only so that the
+# tests can point the process walk, the mount guard, the interface list and ip at fakes. Production
+# never sets them.
 
 # commands.tsv, the command journal, holds lines of fields separated by tabs. The preexec hook
 # of a recorded shell appends 'S <epoch> <UTC> <pid> <PWD> <vpn> <typed>' as a command starts,
-# and its precmd hook 'E <epoch> <pid> <status>' once it has ended. UTC is %Y-%m-%dT%H:%M:%SZ;
+# and its precmd hook 'E <epoch> <pid> <status>' once it has ended. UTC is %Y-%m-%dT%H:%M:%SZ.
 # PWD and typed are quoted as the (q+) flag quotes, so that a tab or a newline in them stays
-# inside its line; vpn is the VPN list, or - when the list is empty or stamp_vpn=off.
+# inside its line. vpn is the VPN list, or - when the list is empty or stamp_vpn=off.
 
 # Print 'tlogger: MESSAGE' on stderr, in COLOR (red, yellow or green; plain for none) when stderr
 # is a terminal and NO_COLOR is empty. The colour wraps the whole line, so the text stays one piece.
@@ -141,10 +143,10 @@ _tlogger_stat() {
 # Set _tlogger_state to this terminal's state, walking the process tree from $$ up without a
 # fork. REC: an ancestor is the recorder that $TLOGGER_SESSION/recorder names (pid, starttime,
 # boot_id and tty_nr match) and its child on the chain has this shell's tty_nr. EXT: another
-# ancestor named script has its child on this tty. NOREC otherwise, and for a shell without a
-# controlling terminal. Sets _tlogger_main to the session folder when this shell is the
-# recorder's own child, the main recorded shell, else empty. Unless REC, unsets TLOGGER_SESSION
-# and TLOGGER_HS*.
+# ancestor named script has its child on this tty. NOREC: everything else, a shell without a
+# controlling terminal included. Sets _tlogger_main to the session folder in the main recorded
+# shell, which is the recorder's own child, and to empty in any other. Unless REC, unsets
+# TLOGGER_SESSION and TLOGGER_HS*.
 _tlogger_tty_state() {
     emulate -L zsh
     local proc=${TLOGGER_PROC:-/proc} dir=${TLOGGER_SESSION-} boot= my_tty child_tty pid
@@ -186,14 +188,14 @@ _tlogger_tty_state() {
     fi
 }
 
-# Join the recording that tlogger start began, in the shell that script starts for it, for the
-# session folder DIR that TLOGGER_HS named; _tlogger_init has already restored TZ and unset
-# TLOGGER_HS*. DIR must be a fresh session folder directly under logdir, or in an engagement
-# folder directly under logdir: a real folder of this user's, named as an engagement may be named,
-# whatever engagement the config names now, so that a change while a terminal starts cannot break
-# its recording. The parent must be a script whose command line names its output.raw. Then writes
-# recorder and started, exports TLOGGER_SESSION and prints the REC line; on any failure warns,
-# writes no marker that says started, and returns 1. Needs _tlogger_cfg filled.
+# Join a recording, in the shell that script starts for it. DIR is the session folder that
+# TLOGGER_HS named; _tlogger_init has restored TZ and unset TLOGGER_HS* by now. DIR must be a fresh
+# session folder directly under logdir, or in an engagement folder directly under logdir. That must
+# be a real folder of this user's with a valid engagement name, whatever engagement the config names
+# now, so that a change while a terminal starts cannot break its recording. The parent must be a
+# script whose command line names the output.raw of DIR. Then writes recorder and started, exports
+# TLOGGER_SESSION and prints the REC line. On any failure it warns, writes no started marker and
+# returns 1. Needs _tlogger_cfg filled.
 _tlogger_handshake() {
     emulate -L zsh
     setopt extendedglob
@@ -307,14 +309,14 @@ _tlogger_drop_empty() {
     command rmdir -- $1 2> /dev/null
 }
 
-# The volume guard of logdir_mount=MOUNT for the log folder LOGDIR: MOUNT must be an absolute
-# path, the row of <TLOGGER_PROC>/self/mountinfo that the kernel reaches for that path must be one
-# for that mount point, decoded and compared as written, and not an automount point (autofs), and
-# LOGDIR must be MOUNT or lie in it. A volume that a later mount hides is not reached. Returns 0
-# when the check passes; otherwise sets REPLY to the reason and returns 1. A mountinfo that cannot
-# be read counts as not mounted. LOGDIR may hold no . or .., and no symlink may lead it off the
-# volume. Reads mountinfo, with $(<file) and without a fork, and touches nothing under MOUNT until
-# it is found mounted, so that it never mounts an automount.
+# The volume guard of logdir_mount=MOUNT for the log folder LOGDIR. Returns 0 when it passes;
+# otherwise sets REPLY to the reason and returns 1. MOUNT must be an absolute path. The row of
+# <TLOGGER_PROC>/self/mountinfo that the kernel reaches for MOUNT must have it as its mount point,
+# decoded and compared as written, and must not be an automount point (autofs). A volume that a
+# later mount hides is not reached, and a mountinfo that cannot be read counts as not mounted.
+# LOGDIR must be MOUNT or lie in it. It may hold no . or .., and no symlink may lead it off the
+# volume. Reads mountinfo with $(<file), without a fork, and touches nothing under MOUNT until it
+# is found mounted, so that it never mounts an automount.
 _tlogger_mount_ok() {
     emulate -L zsh
     local mount=$1 logdir=$2 content= line point type= found= up
@@ -325,7 +327,7 @@ _tlogger_mount_ok() {
         REPLY='logdir_mount in the config is not an absolute path'
         return 1
     fi
-    # The comparison below is one of text, which . and .. would lead off the volume.
+    # The comparison below is of text, so . and .. could lead off the volume unnoticed.
     if [[ $logdir/ == */(.|..)/* ]]; then
         _tlogger_shown $logdir
         REPLY="the log folder $REPLY holds . or ..; write its real path"
@@ -334,8 +336,8 @@ _tlogger_mount_ok() {
     { content=$(<${TLOGGER_PROC:-/proc}/self/mountinfo); } 2> /dev/null || content=
     # A row is 'ID PARENT MAJOR:MINOR ROOT MOUNT-POINT OPTIONS [OPTIONAL...] - TYPE SOURCE
     # SUPER-OPTIONS'. The kernel writes a space, a tab, a newline and a backslash in a path as
-    # \040, \011, \012 and \134, so that no field holds a space; \134 is decoded last, so that the
-    # text it gives is never decoded again.
+    # \040, \011, \012 and \134, so that no field holds a space. \134 is decoded last, so that its
+    # backslash never becomes part of another escape.
     for line in ${(f)content}; do
         f=(${(s: :)line})
         if (( $#f < 5 )) || [[ $line != *' - '?* ]]; then
@@ -363,11 +365,11 @@ _tlogger_mount_ok() {
         REPLY="the volume $REPLY of the log folder is not mounted"
         return 1
     fi
-    # The walk of mount_row_of in bin/tlogger: from the root mount, whose parent is no row, down to
-    # the mounts on it, each time the one whose mount point comes first on the way, the last of two
-    # at one point. Without a root mount among the rows, as in a chroot, it starts with the mounts
-    # whose parent is no row. With two root mounts, or with a mount whose parent is no row beside
-    # the root mount, it cannot tell.
+    # The walk of mount_row_of in bin/tlogger. It starts at the root mount, whose parent is no row,
+    # and goes down through the mounts on it. Each step takes the mount whose mount point comes
+    # first on the way, and of two at one point the last. Without a root mount among the rows, as in
+    # a chroot, it starts with the mounts whose parent is no row. With two root mounts, or with a
+    # mount whose parent is no row beside the root mount, it cannot tell.
     for (( i = 1; i <= $#ids; i++ )); do
         up=$parents[i]
         if [[ $up == "$ids[i]" ]] || (( ! ${+known[$up]} )); then
@@ -425,8 +427,8 @@ _tlogger_mount_ok() {
         REPLY="the log folder $REPLY does not lie on the volume $point that logdir_mount names"
         return 1
     fi
-    # Nor may a symlink on the volume lead off it. The volume is mounted by now, and what does not
-    # exist yet is taken as written.
+    # A symlink on the volume must not lead off it either. The volume is mounted by now. A part of
+    # the path that does not exist yet counts as written.
     if [[ $mount != / && ${logdir:P} != "${mount:P}" && ${logdir:P} != "${mount:P}"/* ]]; then
         point=$REPLY
         _tlogger_shown $logdir
@@ -436,11 +438,11 @@ _tlogger_mount_ok() {
     return 0
 }
 
-# Check the folder DIR that holds session folders, the log folder or an engagement folder in it,
-# as WHAT names it ('log folder' or 'engagement folder'): a real folder, not a symlink, this
-# user's and writable, in which neither its group nor others may write, unless the sticky bit
-# keeps each entry to its owner; they may read it. Returns 0 when it passes; otherwise sets REPLY
-# to the reason and returns 1. Prints and creates nothing. Loads zstat of zsh/stat.
+# Check the folder DIR, which holds session folders. WHAT is its name in messages, 'log folder' or
+# 'engagement folder'. DIR must be a real folder, not a symlink, this user's and writable. Its group
+# and others may read it, but may write in it only under the sticky bit, which keeps each entry to
+# its owner. Returns 0 when it passes; otherwise sets REPLY to the reason and returns 1. Prints and
+# creates nothing. Loads zstat of zsh/stat.
 _tlogger_check_dir() {
     emulate -L zsh
     local dir=$1 shown
@@ -464,8 +466,8 @@ _tlogger_check_dir() {
         return 1
     fi
     # Another user who may write in DIR could rename a session folder and put a symlink in its
-    # place; the sticky bit keeps each entry to its owner. zstat, loaded alone, reads the mode
-    # without a fork and leaves the stat command as it is.
+    # place. zstat, loaded alone, reads the mode without a fork and leaves the stat command as it
+    # is.
     if ! zmodload -F zsh/stat b:zstat 2> /dev/null ||
         ! zstat -L -A st +mode $dir 2> /dev/null; then
         REPLY="cannot read the mode of $shown"
@@ -478,15 +480,15 @@ _tlogger_check_dir() {
     return 0
 }
 
-# Make the checks tlogger start runs before it records, in this order: the kill switches, this
-# terminal's state, a terminal, the recorder, a config that cannot be trusted, the volume of
-# logdir_mount, the engagement name, logdir (created when missing only if it is the default or
-# logdir_mount is set) and who else may write in it, the engagement folder (created when missing)
-# and who else may write in it, and the free space and inodes where the session goes; then create
-# the session folder and its empty log files, and check that their modes keep them private. Sets
-# REPLY to the new folder, or to the reason a check failed and returns 1. Needs _tlogger_cfg filled.
-# Creates nothing but a missing logdir and engagement folder until the session folder, which it
-# removes again when that folder or a file in it is not private. Loads zstat of zsh/stat.
+# Make the checks that come before a recording, then create its session folder. The checks, in this
+# order: the kill switches, this terminal's state, a terminal, the recorder, a config that cannot be
+# trusted, the volume of logdir_mount, the engagement name, logdir and who else may write in it, the
+# engagement folder and who else may write in it, and the free space and inodes where the session
+# goes. A missing logdir is created only if it is the default or logdir_mount is set; a missing
+# engagement folder is created. Nothing else is created before the session folder and its empty log
+# files, which are removed again when their modes do not keep them private. Sets REPLY to the new
+# folder, or to the reason a check failed and returns 1. Needs _tlogger_cfg filled. Loads zstat of
+# zsh/stat.
 _tlogger_preflight() {
     emulate -L zsh
     setopt extendedglob
@@ -529,8 +531,8 @@ _tlogger_preflight() {
         REPLY="the recorder $shown_rec lacks --logging-format, which util-linux 2.35 and newer have"
         return 1
     fi
-    # A config that was not read, or a line that may have meant the log folder, may have turned the
-    # guard off or name another folder than the one meant.
+    # A config that was not read, or a faulty line for one of its folders, may turn the guard off or
+    # lead to another folder than the one meant.
     if [[ -n ${_tlogger_cfg[error]-} ]]; then
         REPLY=$_tlogger_cfg[error]
         return 1
@@ -541,8 +543,8 @@ _tlogger_preflight() {
         return 1
     fi
     # Letters, digits, . _ and -, at most 64 characters, starting with a letter or a digit; not
-    # MANIFEST, not PRUNED and not a session name. An invalid name refuses, rather than seal the
-    # session into another folder than the one meant.
+    # MANIFEST, not PRUNED and not a session name. An invalid name refuses the recording, so that no
+    # session goes into another folder than the one meant.
     if [[ -n $eng && ( $eng != [A-Za-z0-9][A-Za-z0-9._-](#c0,63) || $eng == MANIFEST ||
         $eng == PRUNED || $eng == [0-9](#c8)T[0-9](#c6)Z-[A-Za-z0-9](#c6) ) ]]; then
         REPLY='engagement in the config is not a valid name'
@@ -634,9 +636,9 @@ _tlogger_cli() {
     [[ -n $_tlogger_release && -x $REPLY ]]
 }
 
-# Seal the session folder DIR, whose recording has just ended or paused, with the seal command
-# that _tlogger_cli finds, which prints the session's sum, or why it could not. Says in yellow
-# when the session is not fully sealed, and what tries again, and returns 1 then.
+# Seal the session folder DIR, whose recording has just ended or paused, with the bin/tlogger that
+# _tlogger_cli finds. Its seal command prints the session's sum, or why it could not seal. When the
+# session is not fully sealed, says so in yellow, with the command that tries again, and returns 1.
 _tlogger_seal() {
     emulate -L zsh
     local REPLY
@@ -652,17 +654,17 @@ _tlogger_seal() {
     fi
 }
 
-# Record this terminal, for tlogger start (KIND start) or for autostart (KIND auto): find the zsh
-# binary, run the preflight, print the banner, which ends with '; engagement NAME' when the config
-# names one, and run the recorder in the foreground, with TZ=UTC0 for its timestamps and SHELL
-# set to that binary; then tell how the recording ended from the markers in the session folder,
-# never from the exit status or script's own messages, and seal a session that ended or paused
-# with _tlogger_seal. Prints the notice of each outcome, but none for a recording that ended and
-# was sealed in KIND auto, and the line of the seal. Sets REPLY to ended, unsealed (an end in KIND
-# auto whose seal failed), paused, unexpected, failed or refused, and reply to the recorder's exit
-# status, empty unless it ran; callers declare both local. Returns 0 when the recording ended or
-# was paused, 1 when a check refused it, it failed to start, it ended unexpectedly or it is
-# unsealed. Needs _tlogger_cfg filled.
+# Record this terminal, for tlogger start (KIND start) or for autostart (KIND auto). Finds the zsh
+# binary, runs the preflight and prints the banner, which ends with '; engagement NAME' when the
+# config names one. Then runs the recorder in the foreground, with TZ=UTC0 for its timestamps and
+# SHELL set to that binary. The markers in the session folder tell how the recording ended, never
+# the exit status or script's own messages. _tlogger_seal seals a session that ended or paused, and
+# prints the line of the seal.
+#
+# Prints a notice of each outcome, but in KIND auto none for a recording that ended and was sealed.
+# Sets REPLY to ended, unsealed (an end in KIND auto whose seal failed), paused, unexpected, failed
+# or refused, and reply to the recorder's exit status, empty unless it ran; callers declare both
+# local. Returns 0 for ended and paused, and 1 for the others. Needs _tlogger_cfg filled.
 _tlogger_record() {
     emulate -L zsh
     local kind=$1 dir id zsh_bin tzset=0 tzval= eng
@@ -818,14 +820,14 @@ _tlogger_status() {
         prompt: "$_tlogger_cfg[prompt]" stamp: "$_tlogger_cfg[stamp]" vpn: "$vpn"
 }
 
-# zshexit hook: in the main recorded shell, write exited into the session folder, so that the
-# shell that ran tlogger start can tell an exit from a crash. Only while the recorder is still
-# this shell's parent and the recorded terminal still its own: zsh runs the hook on a hangup too,
-# and a hangup, such as the death of the recorder, takes the terminal away, so that stat then
-# shows tty_nr 0 and the session counts as ended unexpectedly. Does nothing in any other shell.
-# It calls no shell function, only builtins, and so repeats what _tlogger_stat, _tlogger_utc and
-# _tlogger_write_new do: after an exit from inside nested functions, zsh runs the hook with that
-# exit still pending, and the first function the hook called would make the hook return early.
+# zshexit hook: in the main recorded shell, write exited into the session folder, so that the shell
+# that started the recording can tell an exit from a crash. Does nothing in any other shell. Writes
+# only while the recorder is still this shell's parent and the recorded terminal still its own. zsh
+# runs the hook on a hangup too, but a hangup, such as the death of the recorder, takes the terminal
+# away: stat then shows tty_nr 0, and the session counts as ended unexpectedly. The hook calls no
+# shell function, and so repeats what _tlogger_stat, _tlogger_utc and _tlogger_write_new do. After
+# an exit from inside nested functions, zsh runs the hook with that exit still pending, and the
+# first function the hook called would make it return early.
 _tlogger_zshexit() {
     emulate -L zsh
     local line stamp fd
@@ -860,17 +862,18 @@ _tlogger_zshexit() {
 }
 
 # Set _tlogger_vpn to the VPN list: each counted interface in name order, followed by its address
-# when ip shows one, as in 'tun0 192.0.2.10 wg0 198.51.100.7'; the names alone without ip or
-# without addresses; empty when no interface counts. An interface counts when <sysfs>/class/net
-# holds it, sysfs being TLOGGER_SYSFS (default /sys), and its name matches a vpn_ifaces pattern
-# and ^[A-Za-z0-9_.:-]{1,15}$; any other name is skipped, and no name is ever run. Its address is
-# its first IPv4 address without the prefix length, else its first IPv6 address, and counts only
-# when it holds address characters alone. The list is a cache: ip (_tlogger_ip, never looked up in
-# PATH) runs once, and only when the counted names and their ifindex files differ from
-# _tlogger_vpn_key or 60 seconds have passed since _tlogger_vpn_time, never while no interface
-# counts. When ip ran and showed no address for a counted interface, _tlogger_vpn_time goes 55
-# seconds back, so that ip runs again 5 seconds later, and no sooner. Reads sysfs without a fork
-# and prints nothing. Needs _tlogger_cfg filled.
+# when ip shows one, as in 'tun0 192.0.2.10 wg0 198.51.100.7'. The list is empty when no interface
+# counts. An interface counts when <TLOGGER_SYSFS>/class/net (default /sys) holds it and its name
+# matches a vpn_ifaces pattern and ^[A-Za-z0-9_.:-]{1,15}$. Any other name is skipped, and no name
+# is ever run. Its address is its first IPv4 address without the prefix length, else its first IPv6
+# address, and counts only when it holds address characters alone.
+#
+# The list is a cache. ip (_tlogger_ip, never looked up in PATH) runs at most once per call, and
+# only when the counted names and their ifindex files differ from _tlogger_vpn_key or 60 seconds
+# have passed since _tlogger_vpn_time. It never runs while no interface counts. When ip shows no
+# address for a counted interface, _tlogger_vpn_time goes 55 seconds back, so that ip runs again 5
+# seconds later, and no sooner. Reads sysfs without a fork and prints nothing. Needs _tlogger_cfg
+# filled.
 _tlogger_vpn_update() {
     emulate -L zsh
     setopt extendedglob
@@ -931,11 +934,11 @@ _tlogger_vpn_update() {
     done
 }
 
-# Set REPLY to the prompt text of the segment: '[TIME] [VPN] [STATE]', each field in brackets of
-# its own, the time yellow, the VPN field magenta and the state green for REC, red for NOREC and
-# cyan for EXT, as zsh's %F and %f give them, so that the prompt keeps its width; without the VPN
-# field when VPN is empty. Every % in a field is doubled, so that prompt expansion shows it as it
-# is. NO_COLOR set and not empty leaves every colour out.
+# Set REPLY to the prompt text of the segment, '[TIME] [VPN] [STATE]', without the VPN field when
+# VPN is empty. The time is yellow, the VPN field magenta, and the state green for REC, red for
+# NOREC and cyan for EXT. zsh's %F and %f give the colours, so that the prompt keeps its width.
+# NO_COLOR set and not empty leaves every colour out. Every % in a field is doubled, so that prompt
+# expansion shows it as it is.
 _tlogger_prompt_text() {
     emulate -L zsh
     local -a fields colours
@@ -962,12 +965,11 @@ _tlogger_prompt_text() {
     done
 }
 
-# Put the prompt text TEXT, which _tlogger_prompt_text builds, into PROMPT, as _tlogger_precmd
-# does before every prompt. First remove the text added last time, which _tlogger_seg keeps, where
-# PROMPT still holds it; then, unless prompt=off, insert ' TEXT' before the first newline of
-# PROMPT, at the end of its first line, or 'TEXT ' in front of a PROMPT without one, and keep the
-# inserted text in _tlogger_seg. Never replaces PROMPT wholesale, and leaves a read-only PROMPT and
-# every other prompt parameter as they are.
+# Put the prompt text TEXT, which _tlogger_prompt_text builds, into PROMPT. First remove the text
+# added last time, which _tlogger_seg keeps, where PROMPT still holds it. Then, unless prompt=off,
+# insert ' TEXT' at the end of the first line of PROMPT, or 'TEXT ' in front of a PROMPT of one
+# line, and keep the inserted text in _tlogger_seg. Never replaces PROMPT wholesale, and leaves a
+# read-only PROMPT and every other prompt parameter as they are.
 _tlogger_prompt() {
     emulate -L zsh
     local text=$1
@@ -994,13 +996,14 @@ _tlogger_prompt() {
 # preexec hook: zsh runs it as each command line starts, with what the user typed, a short form
 # and the full text as its arguments. Acts only in a REC shell (_tlogger_state REC and
 # TLOGGER_SESSION set), nested ones included: appends the S line for ${1:-$3} to the journal and
-# keeps the session folder in _tlogger_cmd for the E line of _tlogger_precmd. With stderr a
-# terminal it then writes the stamp there: stamp=on prints '-- <UTC> <vpn> REC', dim while
-# NO_COLOR is empty; stamp=hidden, the default, writes '<UTC> <vpn>' as the OSC 7711 string
-# 'ESC ] 7711 ; tlogger-stamp <UTC> <vpn> ST', which terminals do not show but script records,
-# and which render turns into the same line; stamp=off writes nothing. <vpn> is left out, with its
-# space, when the list is empty or stamp_vpn=off. A journal it cannot write stays silent. Forks
-# only for ip, at the rate _tlogger_vpn_update keeps.
+# keeps the session folder in _tlogger_cmd for the E line of _tlogger_precmd. A journal it cannot
+# write stays silent. Forks only for ip, at the rate _tlogger_vpn_update keeps.
+#
+# With stderr a terminal it then writes the stamp there. stamp=on prints '-- <UTC> <vpn> REC', dim
+# while NO_COLOR is empty. stamp=hidden, the default, writes the OSC 7711 string
+# 'ESC ] 7711 ; tlogger-stamp <UTC> <vpn> ST', which terminals do not show but script records, and
+# which render turns into the line of stamp=on. stamp=off writes nothing. <vpn> is left out, with
+# its space, when the list is empty or stamp_vpn=off.
 _tlogger_preexec() {
     emulate -L zsh
     local utc vpn= on= off=
@@ -1037,15 +1040,16 @@ _tlogger_preexec() {
 # $? first. zsh hands each hook function the status of the user's command: callhookfunc
 # (Src/utils.c) runs each one through doshfunc (Src/exec.c) with noreturnval set, which saves
 # lastval before the function and restores it after, so the status Kali's precmd() ends with does
-# not count. Then appends the E line of the command that _tlogger_preexec journaled, if any;
-# works out this terminal's state again with _tlogger_tty_state; in a REC shell checks the free
-# space of the session at most every 300 seconds (_tlogger_df_time) and below min_free_mb warns
-# in yellow; exports the segment '[<UTC> <vpn> <state>]' as TLOGGER_SEGMENT, plain, without
-# <vpn> when the list is empty or stamp_vpn=off; and puts the prompt text of the same time, VPN
-# list and state into PROMPT with _tlogger_prompt_text and _tlogger_prompt: the time as
-# '<YYYY-MM-DD HH:MM:SS> UTC', or as in the segment with prompt_time=iso, and the VPN field as
-# 'no vpn' when the list is empty, or not at all with stamp_vpn=off. Prints nothing else, and
-# forks only for df and ip, at their rates.
+# not count.
+#
+# Appends the E line of the command that _tlogger_preexec journaled, if any, and works out this
+# terminal's state again with _tlogger_tty_state. In a REC shell, checks the free space of the
+# session at most every 300 seconds (_tlogger_df_time), and warns in yellow below min_free_mb.
+# Exports the segment '[<UTC> <vpn> <state>]' as TLOGGER_SEGMENT, plain, without <vpn> when the list
+# is empty or stamp_vpn=off. Puts the prompt text of the same time, VPN list and state into PROMPT:
+# the time as '<YYYY-MM-DD HH:MM:SS> UTC', or as in the segment with prompt_time=iso, and the VPN
+# field as 'no vpn' when the list is empty, or not at all with stamp_vpn=off. Prints nothing but
+# the warning, and forks only for df and ip, at their rates.
 _tlogger_precmd() {
     local -i st=$?
     emulate -L zsh
@@ -1092,14 +1096,16 @@ _tlogger_precmd() {
     _tlogger_prompt "$REPLY"
 }
 
-# In a shell that script started for a recording, restore TZ and unset TLOGGER_HS* before
-# anything can fail, so that no failure leaves them to this shell and its children, and keep the
-# session folder that TLOGGER_HS named in _tlogger_hs, empty in every other shell, so that
-# autostart never runs in a shell that a recorder started. Then load the zsh modules and
-# lib/config.zsh, read the config, run the handshake there, work out this terminal's state, pick
-# ip, reset the caches of the hooks and add the zshexit, precmd and preexec hooks, in that order.
-# Runs once, when the plugin is sourced. Returns 0, or prints one warning and returns 1, with no
-# hook added, when a module or lib/config.zsh is missing.
+# Set the plugin up. Runs once, when the plugin is sourced. Returns 0, or prints one warning and
+# returns 1, with no hook added, when a module or lib/config.zsh is missing or broken.
+#
+# In a shell that script started for a recording, first restores TZ and unsets TLOGGER_HS*, before
+# anything can fail, so that no failure leaves them to this shell and its children. _tlogger_hs
+# keeps the session folder that TLOGGER_HS named, and is empty in every other shell, so that
+# autostart never runs in a shell that a recorder started. Then, in this order: load the zsh modules
+# and lib/config.zsh, read the config, run the handshake in a shell that script started, work out
+# this terminal's state, pick ip, reset the caches of the hooks and add the zshexit, precmd and
+# preexec hooks.
 _tlogger_init() {
     emulate -L zsh
     local REPLY hs=${TLOGGER_HS-} ip
@@ -1144,10 +1150,10 @@ _tlogger_init() {
         fi
     done
     # The state of the hooks: the VPN cache, the session of the command whose E line is due, the
-    # text last put into PROMPT and the time of the last free-space check, which puts the first
-    # one 300 seconds after the start. When the plugin is sourced again, as by 'source ~/.zshrc',
-    # _tlogger_cmd and _tlogger_seg keep their values, so that the E line of that command still
-    # comes and the segment PROMPT may still hold is replaced, not doubled.
+    # text last put into PROMPT and the time of the last free-space check. That time starts as now,
+    # so the first check comes after 300 seconds. When the plugin is sourced again, as by
+    # 'source ~/.zshrc', _tlogger_cmd and _tlogger_seg keep their values, so that the E line of that
+    # command still comes and the segment PROMPT may still hold is replaced, not doubled.
     typeset -g _tlogger_vpn= _tlogger_vpn_key= _tlogger_cmd=${_tlogger_cmd-}
     typeset -g _tlogger_seg=${_tlogger_seg-}
     typeset -gi _tlogger_vpn_time=0 _tlogger_df_time=$EPOCHSECONDS
@@ -1170,13 +1176,13 @@ _tlogger_init() {
 }
 
 # Set REPLY to the first reason autostart does not run in this shell, or to empty when it runs.
-# The checks run in this order, which is part of the contract: the mode is not auto, a TLOGGER_MODE
-# preset included; ZSH_EXECUTION_STRING is set, as zsh -c and IDE probes set it;
+# The reasons, in the order of their checks, which is part of the contract: the mode is not auto, a
+# TLOGGER_MODE preset included; ZSH_EXECUTION_STRING is set, as zsh -c and IDE probes set it;
 # VSCODE_RESOLVING_ENVIRONMENT, or ASCIINEMA_REC or ASCIINEMA_SESSION, is not empty; an SSH login
 # with record_ssh=no; a tmux pane with record_tmux=no; a shell that is not interactive or lacks a
 # terminal on stdin or stdout; a terminal that is REC or EXT already, or a shell that a recorder
-# started (_tlogger_hs). Only the last two checks need a terminal. Prints nothing and forks
-# nothing; needs _tlogger_cfg filled. The last check runs _tlogger_tty_state.
+# started (_tlogger_hs). Only the last two checks need a terminal, and the last one runs
+# _tlogger_tty_state. Prints nothing and forks nothing. Needs _tlogger_cfg filled.
 _tlogger_autostart_why() {
     emulate -L zsh
     REPLY=
@@ -1201,21 +1207,20 @@ _tlogger_autostart_why() {
         elif [[ $_tlogger_state == EXT ]]; then
             REPLY='already recorded, by another script process'
         elif [[ -n ${_tlogger_hs-} ]]; then
-            # A recorder whose handshake failed and that zsh cannot see as script, such as one
-            # under another name; recording here would nest recorders without end.
+            # The handshake failed, and the process walk does not see the recorder as script, as
+            # when it has another name. Recording here would nest recorders without end.
             REPLY='a recorder started this shell, and its handshake failed'
         fi
     fi
 }
 
-# Autostart: record this new terminal with _tlogger_record, as tlogger start does, unless
-# _tlogger_autostart_why finds a reason not to, in which case it does nothing and prints nothing. A
-# recording that ended, started and exited without stop-requested, exits this shell with the
-# recorder's exit status, so that the window closes, and prints only the line of the seal. After a
-# pause or a failure, a failed seal among them, whose notices _tlogger_record prints, it returns 0,
-# and the rest of the rc loads in an ordinary NOREC shell. The exit runs here, one function deep,
-# for the reason tlogger gives for its own. Called once, by the plugin's last lines, after
-# _tlogger_init succeeded.
+# Autostart: record this new terminal with _tlogger_record, unless _tlogger_autostart_why finds a
+# reason not to; then it does and prints nothing. When the recording ended and was sealed, this
+# shell exits with the recorder's exit status, so that the window closes, and only the line of the
+# seal is printed. After a pause or a failure, a failed seal included, it returns 0, and the rest of
+# the rc loads in an ordinary NOREC shell. The exit runs here, one function deep, for the reason
+# that tlogger gives for its own. Called once, by the plugin's last lines, after _tlogger_init
+# succeeded.
 _tlogger_autostart() {
     emulate -L zsh
     local REPLY
@@ -1269,8 +1274,8 @@ function tlogger {
 # Loading never ends the rc early: an error inside _tlogger_init or the autostart is caught here
 # and reported in one warning, and the rest of the rc runs as usual. Only an autostarted recording
 # that ended normally ends this shell, from inside _tlogger_autostart. history_timestamps=yes sets
-# extended_history here, outside every function, so that it outlasts the plugin's emulate -L; it
-# is the only option the plugin sets for the shell.
+# extended_history, the only option the plugin sets for the shell. That happens here, outside every
+# function, so that it outlasts the plugin's emulate -L.
 {
     if _tlogger_init; then
         if [[ ${_tlogger_cfg[history_timestamps]-} == yes ]]; then

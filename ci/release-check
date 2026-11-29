@@ -58,8 +58,8 @@ if [[ -L $tree || ! -d $tree ]]; then
     printf 'ci/release-check: %s is not a folder\n' "$name-$version" >&2
     exit 1
 fi
-# No member may be there twice, in any spelling of its path, nor be a hard link: unpacking would
-# hide both. The lists are read whole, so that no reader that stops early breaks a pipe.
+# No member may be there twice, in any spelling of its path, or be a hard link: the unpacked tree
+# shows neither. The lists are read whole, so that no reader that stops early breaks a pipe.
 if ! members=$(tar --force-local -tzf "$archive") ||
     ! long=$(tar --force-local -tvzf "$archive") ||
     ! twice=$(sed -e 's#//*#/#g' -e ':a' -e 's#/\./#/#' -e 'ta' -e 's#^/##' -e 's#^\./##' \
@@ -100,7 +100,7 @@ while IFS= read -r -d '' entry; do
     entry=${entry#"$tree/"}
     if [[ -d $tree/$entry && ! -L $tree/$entry ]]; then
         [[ -n ${folders[$entry]-} ]] && continue
-        # Its files name it; an empty folder has none.
+        # A file in this folder fails under its own name; a folder without one fails here.
         [[ -z $(find "$tree/$entry" -mindepth 1 ! -type d -print -quit) ]] || continue
     elif [[ -n ${allowed[$entry]-} ]]; then
         continue

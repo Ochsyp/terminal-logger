@@ -1,7 +1,7 @@
 # Security policy
 
-One maintainer runs terminal-logger. It runs on the tester's own Kali machine and records that
-machine's terminals.
+terminal-logger runs on a penetration tester's own Kali machine and records that machine's
+terminals.
 
 <!-- standard:begin reporting -->
 ## Reporting a vulnerability
@@ -12,8 +12,8 @@ then **Report a vulnerability**. Do not open a public issue.
 
 ## Supported versions
 
-Only the latest release gets security fixes, as a new release. One maintainer runs the project,
-so there is no fixed response time.
+Only the latest release gets security fixes, as a new release. One maintainer looks after the
+project, so there is no fixed response time.
 
 ## Scope
 

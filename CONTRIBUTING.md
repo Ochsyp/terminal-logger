@@ -1,6 +1,7 @@
 # Contributing
 
-terminal-logger records zsh terminals as evidence of a penetration test. One maintainer runs it.
+terminal-logger records zsh terminals as evidence of a penetration test. One maintainer looks after
+the project.
 
 <!-- standard:begin workflow -->
 ## Workflow
@@ -114,68 +115,82 @@ Run the suite from the repository root, with bats 1.13.0 or newer, which the sta
 bats tests/
 ```
 
-- The ShellCheck test uses `shellcheck` from PATH, which should be 0.11.0 as in CI, and is
-  skipped when it is not installed.
-- Tests that need a real zsh, zsh's `zsh/zpty` module, util-linux `script` or `scriptreplay` 2.35 or
-  newer, a `python3` that runs, a POSIX `python3` that kill can signal or that imports `pyte`, the
-  Linux `/proc`, symlinks, POSIX file modes, hard links, mawk, gawk, flock, mkfifo, less, tmux,
-  screen, long output lines, `/dev/full` or `/etc/skel/.zshrc` call `need` from
-  `tests/helpers.bash`. They skip on a machine without them, such as Git for Windows, and fail when
-  `TLOGGER_CI=1` is set. `need python3` runs the first `python3` on PATH, so the stub that the
-  Windows Store puts there, which only exits 9009, does not count. Where zsh is missing,
-  `tests/stub-bin/zsh` answers the questions `bin/tlogger` asks zsh; the stub refuses to run under
-  `TLOGGER_CI=1`. On Git for Windows, `MSYS=winsymlinks:sys bats tests/` lets the symlink tests run.
 - The comment at the top of each `.bats` file says what it tests and how, and for some of them the
   texts that they pin. The points below are what the files share and what is easy to get wrong.
-- These variables exist for the tests only: `TLOGGER_PROC` (default `/proc`), `TLOGGER_SYSFS`
-  (default `/sys`), `TLOGGER_FSTAB` (default `/etc/fstab`) and `TLOGGER_IP` (default: the system's
-  `ip`) name what tlogger reads or runs in their place; `TLOGGER_RECORDER`, and the config key
-  `recorder`, name the `script` binary; `TLOGGER_PYTHON` and `TLOGGER_SCRIPTREPLAY`, exported and
-  not empty, name the `python3` and the `scriptreplay` in place of those in `/usr/bin`;
-  `TLOGGER_NOW` gives the time in seconds that the 10-minute rule of discard takes for now, and
-  `TLOGGER_LOCK_WAIT` the seconds of its wait for the lock of a session folder, which seal shares,
-  in place of 10.
+- The ShellCheck test uses `shellcheck` from PATH, which should be 0.11.0 as in CI, and is
+  skipped when it is not installed.
+- A test that some machines cannot run calls `need` from `tests/helpers.bash`. It skips on a machine
+  without what it needs, such as Git for Windows, and fails there when `TLOGGER_CI=1` is set. The
+  tests need:
+  - a real zsh, and its `zsh/zpty` module;
+  - util-linux `script` or `scriptreplay` 2.35 or newer;
+  - a `python3` that runs, or a POSIX `python3` that kill can signal or that imports `pyte`;
+  - the Linux `/proc`, symlinks, POSIX file modes or hard links;
+  - mawk, gawk, flock, mkfifo, less, tmux or screen;
+  - long output lines, `/dev/full` or `/etc/skel/.zshrc`.
+- `need python3` runs the first `python3` on PATH, so the stub that the Windows Store puts there,
+  which only exits 9009, does not count.
+- Where zsh is missing, `tests/stub-bin/zsh` answers the questions `bin/tlogger` asks zsh. The stub
+  refuses to run under `TLOGGER_CI=1`.
+- On Git for Windows, `MSYS=winsymlinks:sys bats tests/` lets the symlink tests run.
+- These variables exist for the tests only:
+  - `TLOGGER_PROC` (default `/proc`), `TLOGGER_SYSFS` (default `/sys`), `TLOGGER_FSTAB` (default
+    `/etc/fstab`) and `TLOGGER_IP` (default: the system's `ip`) name what tlogger reads or runs in
+    their place.
+  - `TLOGGER_RECORDER`, and the config key `recorder`, name the `script` binary.
+  - `TLOGGER_PYTHON` and `TLOGGER_SCRIPTREPLAY`, exported and not empty, name the `python3` and the
+    `scriptreplay` in place of those in `/usr/bin`.
+  - `TLOGGER_SKEL` names the file that `bin/tlogger` seeds a missing rc from, in place of
+    `/etc/skel/.zshrc`.
+  - `TLOGGER_NOW` is the time in seconds that the 10-minute rule of discard takes for now.
+  - `TLOGGER_LOCK_WAIT` is how many seconds discard and seal wait for the lock of a session folder,
+    in place of 10.
 - `tests/helpers/fakeproc.zsh` writes made-up `stat` and `cmdline` files and a boot id into the
-  folder that `TLOGGER_PROC` names, and `fake_sysfs` in `tests/helpers.bash` builds a fake
-  `/sys/class/net` for `TLOGGER_SYSFS`. `tests/stub-bin/tlogger-test-ip` stands in for
-  `ip -o addr show` through `TLOGGER_IP`, with addresses that the plugin must refuse among its
-  lines; it counts its runs in the file that `TLOGGER_TEST_IP_LOG` names. CI has no iproute2, and
-  its container may have tunnel devices of its own, so each test of `tests/journal.bats` and
-  `tests/e2e-prompt.bats` names a fake sysfs.
+  folder that `TLOGGER_PROC` names. `fake_sysfs` in `tests/helpers.bash` builds a fake
+  `/sys/class/net` for `TLOGGER_SYSFS`.
+- `tests/stub-bin/tlogger-test-ip` stands in for `ip -o addr show` through `TLOGGER_IP`, with
+  addresses that the plugin must refuse among its lines. It counts its runs in the file that
+  `TLOGGER_TEST_IP_LOG` names.
+- CI has no iproute2, and its container may have tunnel devices of its own, so each test of
+  `tests/journal.bats` and `tests/e2e-prompt.bats` names a fake sysfs.
 - `tests/stub-bin/tlogger-test-recorder` stands in for `script`: it takes the options tlogger gives
-  `script`, creates the empty logs and exits 0, or, with `TLOGGER_TEST_RECORDER_STATUS` set to
-  1-255, exits with that status and writes nothing. Wherever `install` or `tlogger mode` must pass
-  the smoke test, `installer.bats` and `mode.bats` name the stub, so that those tests run without
-  `script`. One `mode.bats` test runs the real `script`, and `tests/e2e-auto.bats` installs with it.
+  `script`, creates the empty logs and exits 0. With `TLOGGER_TEST_RECORDER_STATUS` set to 1-255, it
+  exits with that status and writes nothing.
+- Wherever `install` or `tlogger mode` must pass the smoke test, `installer.bats` and `mode.bats`
+  name that stub, so that those tests run without `script`. One `mode.bats` test runs the real
+  `script`, and `tests/e2e-auto.bats` installs with it.
 - `tests/helpers/tartool.py`, run as `python3 -I`, lists the members of the archives that tlogger
   writes and builds archives that tlogger did not write, whole or tampered. The same tampered
   sessions go to `verify` and to `archive --verify`, which must give the same verdicts.
 - The e2e files record or view for real, without tmux. They install tlogger from the work tree into
-  the test's HOME, but for most tests of `tests/e2e-view-tty.bats`, which view made-up sessions, and
-  drive an interactive zsh in a pseudo-terminal through zsh's own `zsh/zpty` module, with the
-  functions in `tests/helpers/pty.zsh`. The driver types lines, waits for output at most 20 seconds
-  a time and runs under `timeout`, and it frames each command with marker commands that give its
-  output and exit status. Every e2e file runs its drivers through `drive` in `tests/helpers.bash`; a
-  file sets `DRIVE_PRELUDE` to a zsh file of its own driver helpers, as `tests/e2e-view-tty.bats`
-  does with `tests/helpers/view-tty.zsh`, and a lint test keeps it that way. A wait that gives up,
-  or that sees the shell in the terminal end first, fails the test with the end of the terminal
-  output, control characters shown as `^X`; the whole transcript is the file `screen` in the test's
-  temp folder, which `bats --no-tempdir-cleanup` keeps. The rc, but for that of
-  `tests/e2e-auto.bats`, is `tests/fixtures/e2e-zshrc`, which turns the line editor off, or the rc
-  built from `/etc/skel/.zshrc`. `tests/e2e-prompt.bats` matches only whole notices, the segment and
-  the line end after it, with or without their colour codes, so that the redraws of the line editor
-  do not matter. `tests/e2e-view-tty.bats` needs `less`, which only the test container installs; the
-  tool itself does not require it.
+  the test's HOME, but for most tests of `tests/e2e-view-tty.bats`, which view made-up sessions.
+  They drive an interactive zsh in a pseudo-terminal through zsh's own `zsh/zpty` module, with the
+  functions in `tests/helpers/pty.zsh`:
+  - The driver types lines, waits for output at most 20 seconds a time and runs under `timeout`. It
+    frames each command with marker commands that give its output and exit status.
+  - Every e2e file runs its drivers through `drive` in `tests/helpers.bash`, and a lint test keeps
+    it that way. A file sets `DRIVE_PRELUDE` to a zsh file of its own driver helpers, as
+    `tests/e2e-view-tty.bats` does with `tests/helpers/view-tty.zsh`.
+  - A wait that gives up, or that sees the shell in the terminal end first, fails the test with the
+    end of the terminal output, control characters shown as `^X`. The whole output is the file
+    `screen` in the test's temp folder, which `bats --no-tempdir-cleanup` keeps.
+  - The rc, but for that of `tests/e2e-auto.bats`, is `tests/fixtures/e2e-zshrc`, which turns the
+    line editor off, or the rc built from `/etc/skel/.zshrc`.
+  - `tests/e2e-prompt.bats` matches only whole notices, the segment and the line end after it, with
+    or without their colour codes, so that the redraws of the line editor do not matter.
+  - `tests/e2e-view-tty.bats` needs `less`, which only the test container installs; the tool itself
+    does not require it.
 - `tests/e2e-auto.bats` runs on `tests/fixtures/e2e-auto-zshrc`, which sets `E2E_RC_DONE` after the
-  tlogger block, so that a test can tell which shell loaded the rest of the rc. In auto mode
-  `script` passes on what was typed before it started, so a line typed into a new terminal runs in
-  the recorded shell; `pty_auto_shell` therefore types nothing until the banner and the REC line
-  have come, and finds the shell that zpty started, the parent of `script`, through `/proc`.
-  `pty_wait_gone` waits until a closed terminal's shell has ended, and `pty_close` ends a terminal
+  tlogger block, so that a test can tell which shell loaded the rest of the rc.
+- In auto mode `script` passes on what was typed before it started, so a line typed into a new
+  terminal runs in the recorded shell. `pty_auto_shell` therefore types nothing until the banner and
+  the REC line have come. It finds the shell that zpty started, the parent of `script`, through
+  `/proc`.
+- `pty_wait_gone` waits until a closed terminal's shell has ended, and `pty_close` ends a terminal
   so that the next one can start.
 - `tests/journal.bats` runs zsh without a terminal. `zsh -c` runs no hook by itself, so most tests
-  call `_tlogger_preexec` and `_tlogger_precmd` themselves; the test of `$?` after a `precmd()` that
-  ends with another status runs `zsh -f +o promptsp -i -s` on a file of commands instead. Its helper
+  call `_tlogger_preexec` and `_tlogger_precmd` themselves. The test of `$?` after a `precmd()` that
+  ends with another status runs `zsh -f +o promptsp -i -s` on a file of commands instead. The helper
   `run_hooks` runs zsh under `timeout`, so that a hook that hangs, as on a FIFO in place of the
   journal, fails its test instead of holding up the suite.
 - `tests/stamp-terminals.bats` runs tmux and GNU screen. QTerminal, xterm and VTE terminals need a
@@ -185,11 +200,10 @@ bats tests/
 - In `tests/view.bats`, every transcript must hold no control character. Its render tests need a
   POSIX `python3` with `pyte`, so they skip on Git for Windows.
 - git stores `bin/tlogger`, the stubs in `tests/stub-bin` and every `.bats` file as executable
-  files, and the sourced files as plain ones, `libexec/tlogger_view.py` among them; a lint test
-  checks the modes in the index, and the standard checks those of the hooks and of `ci/`. Where
-  `core.filemode` is false, as on Git for Windows,
-  stage a new executable file with `git add --chmod=+x`, and check the modes with
-  `git ls-files -s`.
+  files, and the files that are sourced or read as plain ones, `libexec/tlogger_view.py` among them.
+  A lint test checks the modes in the index, and the standard checks those of the hooks and of
+  `ci/`. Where `core.filemode` is false, as on Git for Windows, stage a new executable file with
+  `git add --chmod=+x`, and check the modes with `git ls-files -s`.
 - Tests tagged `root` (`# bats test_tags=root`) run only as root and skip otherwise. The other
   tests expect a non-root user: tlogger refuses root with a HOME that is not root's, so a run as
   root fails them by design.
@@ -202,15 +216,13 @@ bats tests/
   sudo env TLOGGER_CI=1 bats --filter-tags root tests/
   ```
 
-- `TLOGGER_SKEL` names the file that `bin/tlogger` seeds a missing rc from, in place of
-  `/etc/skel/.zshrc`. It exists for the tests only.
 - CI's `test` stage runs `ci/test`, and so can any Linux machine with docker: `bash ci/test`. It
-  starts the pinned `kalilinux/kali-rolling` container, where `ci/kali-suite` installs zsh,
-  util-linux, `less`, `python3`, `python3-pyte`, tmux, GNU screen, bats and ShellCheck 0.11.0.
-  tmux and screen are there for `tests/stamp-terminals.bats` alone. There the suite, the
-  zsh-based tests included, runs as a non-root user with `--filter-tags '!root'`, and the tests
-  tagged root run afterwards as root. It fails when any test fails or is skipped, and when the two
-  runs together do not run every test that `bats --count tests/` counts.
+  tests HEAD, so commit first. It starts the pinned `kalilinux/kali-rolling` container, where
+  `ci/kali-suite` installs zsh, util-linux, `less`, `python3`, `python3-pyte`, tmux, GNU screen,
+  bats and ShellCheck 0.11.0. tmux and screen are there for `tests/stamp-terminals.bats` alone. The
+  suite, the zsh-based tests included, runs there as a non-root user with `--filter-tags '!root'`,
+  and the tests tagged root run afterwards as root. The stage fails when any test fails or is
+  skipped, and when the two runs together do not run every test that `bats --count tests/` counts.
 
 ### zsh pitfalls
 
@@ -219,11 +231,11 @@ Check new code against these rules and the zsh documentation before it gets ther
 
 - In double quotes, zsh joins an array before `(q)` quotes it and before `(o)` sorts it. Write
   `"${(j: :)${(@q)a}}"`, with `(@)`, or leave the array unquoted.
-- An `exit` inside nested functions waits until they return, and zsh then runs the `zshexit`
-  hooks with that exit still pending, where the first shell function a hook calls makes the hook
-  return early. `_tlogger_zshexit` therefore calls builtins only, and the plugin runs `exit` at
-  most one function deep, where the hooks run in full.
-- `zselect -t N` returns 1 when its time runs out; a function that ends with it returns 0
+- An `exit` inside nested functions waits until they return, and zsh then runs the `zshexit` hooks
+  with that exit still pending. The first shell function that such a hook calls makes the hook
+  return early. `_tlogger_zshexit` therefore calls builtins only, and the plugin runs `exit` at most
+  one function deep, where the hooks run in full.
+- `zselect -t N` returns 1 when its time runs out, so a function that ends with it must return 0
   itself.
 - `zsh -c` sets `ZSH_EXECUTION_STRING`, which stops autostart, so a test that needs autostart to
   pass that check runs its code from a script file.
@@ -240,16 +252,16 @@ Check new code against these rules and the zsh documentation before it gets ther
 The `precmd` and `preexec` hooks run on every prompt and every command, so they follow these
 rules:
 
-- No fork per command. Builtins and `$(<file)` only; `sysopen`, `print -u` and closing the file
-  descriptor append to the journal. Only `ip` and `df` fork, at a rate that bounds them: `ip` when
-  the VPN interfaces change or a minute has passed, or 5 seconds after it showed a VPN interface
-  without an address; `df` at most every five minutes.
-- `$?` first. `_tlogger_precmd` reads `$?` in its first statement: zsh hands each hook function
-  the status of the user's command, since `callhookfunc` (`Src/utils.c`) runs it through
-  `doshfunc` (`Src/exec.c`) with `noreturnval` set, which restores `lastval` after each function,
-  Kali's `precmd()` included. Any statement before it would put its own status there.
+- No fork per command. Hooks use builtins and `$(<file)` only; `sysopen`, `print -u` and closing the
+  file descriptor append to the journal. Only `ip` and `df` fork, at a rate that bounds them. `ip`
+  runs when the VPN interfaces change or a minute has passed, or 5 seconds after it showed a VPN
+  interface without an address. `df` runs at most every five minutes.
+- `$?` first. `_tlogger_precmd` reads `$?` in its first statement, since any statement before it
+  would put its own status there. zsh hands each hook function the status of the user's command:
+  `callhookfunc` (`Src/utils.c`) runs it through `doshfunc` (`Src/exec.c`) with `noreturnval` set,
+  which restores `lastval` after each function, Kali's `precmd()` included.
 - Silence. A missing session folder, a read-only file or a failed write prints nothing and stops
-  nothing; a hook never changes `$?`, the options or the traps of the user. The journal is opened
+  nothing. A hook never changes `$?`, the options or the traps of the user. The journal is opened
   nonblocking, so that a FIFO in its place cannot hold up a prompt.
 - The prompt. A hook never replaces `PROMPT` wholesale: it takes out the exact text it added
   last time and inserts the new one, with every `%` doubled. It never touches `RPROMPT`,
@@ -258,29 +270,31 @@ rules:
 ### Python rules
 
 `libexec/tlogger_view.py` renders, filters, cleans the timing for `scriptreplay`, and writes and
-checks the archives of `archive` and `prune`. A machine
-without `pyte` skips the render tests, so CI is often the first place a change to it runs:
+checks the archives of `archive` and `prune`. A machine without `pyte` skips the render tests, so
+CI is often the first place a change to it runs:
 
 - `bin/tlogger` runs it only as `"$PYTHON" -I "$SRC_ROOT/libexec/tlogger_view.py"`, where
   `PYTHON` is `/usr/bin/python3`. `-I` keeps the `PYTHON*` variables, the user site, the script's
   folder and the working folder out of `sys.path` and the interpreter, so nothing of the user's
   or of the session folder's can run in it. A lint test checks every call.
 - It imports the standard library and `pyte` only, and `pyte` only to render or when
-  `probe --pyte` asks for it, so that `filter`, `replay-timing` and `probe` work without it; a
-  lint test checks the imports and compiles the file. It relies only on the `pyte` 0.8 `Screen`
-  methods that it checks for, as Debian and Kali package `python3-pyte`.
+  `probe --pyte` asks for it, so that `filter`, `replay-timing` and `probe` work without it. A lint
+  test checks the imports and compiles the file. It relies only on the `pyte` 0.8 `Screen` methods
+  that it checks for, as Debian and Kali package `python3-pyte`.
 - It is a plain file, mode 100644 in git, and no test writes bytecode beside it: run it as a
   script, which writes none, and import it only with `-B`. `-I` ignores
   `PYTHONDONTWRITEBYTECODE` and `PYTHONPYCACHEPREFIX`.
-- Expected errors print one `tlogger: ` line and no traceback: exit 2 for a usage error, 1 for
-  the rest, and 128 plus the number for SIGHUP, SIGINT, SIGQUIT and SIGTERM. A SIGHUP that is
-  ignored, as under `nohup`, stays ignored. `Stop`, which a signal raises, derives from
-  `BaseException`, so that no `except Exception` takes it for an error. Only the first signal
-  raises it and sets the exit status; later ones return, so that none cuts the cleanup short.
+- Expected errors print one `tlogger: ` line and no traceback; a usage error prints the usage after
+  it. The exit status is 2 for a usage error, 1 for the rest, and 128 plus the number for SIGHUP,
+  SIGINT, SIGQUIT and SIGTERM. A SIGHUP that is ignored, as under `nohup`, stays ignored.
+- `Stop`, which a signal raises, derives from `BaseException`, so that no `except Exception` takes
+  it for an error. Only the first signal raises it and sets the exit status; later ones return, so
+  that none cuts the cleanup short.
 - The timing parser takes at most six fraction digits in I, O and S lines, as `script` writes and
-  `scriptreplay` reads them. `render` warns and ends the transcript with a note line when
-  `output.raw` holds more than its timing covers: script's closing line (a newline, one line, a
-  newline, at most 1024 bytes, in any language) is no output.
+  `scriptreplay` reads them.
+- `render` warns and ends the transcript with a note line when `output.raw` holds more than its
+  timing covers. script's closing line (a newline, one line, a newline, at most 1024 bytes, in any
+  language) does not count as output.
 - `tlogger show` reuses `transcript.txt` only with render's header for the session and no
   control byte but LF and HT, since the file sits in a folder that a crafted session may fill.
 - `render` opens the session folder with `O_DIRECTORY | O_NOFOLLOW` and every file through its
@@ -296,9 +310,9 @@ to it needs a test there and a line in the changelog. The filter passes:
 - text, valid UTF-8 above ASCII included, and the controls BS, HT, LF and CR;
 - CSI with the final `@`, `A` to `H`, `J`, `K`, `L`, `M`, `P`, `S`, `T`, `X`, `d`, `f`, `m`, `r`,
   `s`, `u` or `` ` ``, parameters of digits, `;` and `:` only, no private marker and no
-  intermediate byte; but `J` only with the parameters 0, 1 and 2, since ED 3 erases the scrollback
-  of the terminal that replays, and `S` and `T` only with one number or none: `CSI T` with five
-  parameters is xterm's highlight mouse tracking;
+  intermediate byte. `J` passes only with the parameters 0, 1 and 2, since ED 3 erases the
+  scrollback of the terminal that replays. `S` and `T` pass only with one number or none, since
+  `CSI T` with five parameters is xterm's highlight mouse tracking;
 - CSI `h` and `l` for the mode 4 and the private modes 7, 12, 25, 47, 1047, 1048 and 1049, with
   every other mode taken out of the list;
 - `ESC 7`, `ESC 8`, `ESC D`, `ESC E`, `ESC M`, and `ESC (` or `ESC )` with `B` or `0`.
@@ -308,22 +322,28 @@ requests and window operations among them, every other escape sequence, the othe
 DEL and every C1 control, raw or in UTF-8. A string is dropped whole up to its end, however
 long, as a terminal shows none of it; text past 4096 bytes must not come out as plain text. A
 sequence that reaches 4096 bytes stops keeping its bytes, is read on to its final byte and is
-dropped whole. At the end of its input and on SIGHUP, SIGINT, SIGQUIT or SIGTERM it writes one
-fixed restore sequence, which `FILTER_RESTORE` in `tests/helpers.bash` holds byte for byte. On a
-signal it first drops what it had not finished writing, so that a write the signal cut short is
-never sent again from its start; the restore sequence begins with ESC, which ends a sequence that
-the cut left open. With `--suspend`, which `bin/tlogger` passes on a terminal, it also writes the
-restore sequence on Ctrl+Z, after any write in progress, before it stops the process group.
-After `fg` or `bg` it puts the replay's terminal mode back with `tcsetattr`: the kernel stops a
-background group in that same call, with SIGTTOU, so a `bg` never lets the replay run on, and no
-check of the foreground can go stale before a stop. Never stop the group again with a check
-followed by SIGSTOP. That needs SIGTTOU at its default and unblocked in the whole job, so with
-SIGTTOU ignored or blocked when it starts, the filter takes no Ctrl+Z at all, as with SIGTSTP
-ignored. When the call fails while the filter does not own the terminal, as when its shell has
-gone, it ends without writing the rest of the replay or the restore sequence.
-`TLOGGER_TEST_TTIN_AFTER_WAKE`, for tests only, sends SIGTTIN at that point, where a background
-read of the terminal once made `fg` wake a stale SIGSTOP; `tests/e2e-view-tty.bats` uses it with
-a scriptreplay that never reads.
+dropped whole.
+
+At the end of its input and on SIGHUP, SIGINT, SIGQUIT or SIGTERM the filter writes one fixed
+restore sequence, which `FILTER_RESTORE` in `tests/helpers.bash` holds byte for byte. On a signal
+it first drops what it had not finished writing, so that a write the signal cut short is never
+sent again from its start. The restore sequence begins with ESC, which ends a sequence that the
+cut left open.
+
+With `--suspend`, which `bin/tlogger` passes on a terminal, the filter also writes the restore
+sequence on Ctrl+Z, after any write in progress, before it stops the process group. After `fg` or
+`bg` it puts the replay's terminal mode back with `tcsetattr`. The kernel stops a background group
+in that same call, with SIGTTOU, so a `bg` never lets the replay run on, and no check of the
+foreground can go stale before a stop. Never stop the group again with a check followed by SIGSTOP.
+
+The kernel's stop needs SIGTTOU at its default and unblocked in the whole job. With SIGTTOU ignored
+or blocked when it starts, the filter takes no Ctrl+Z at all, as with SIGTSTP ignored. When the call
+fails while the filter does not own the terminal, as when its shell has gone, it ends without
+writing the rest of the replay or the restore sequence.
+
+`TLOGGER_TEST_TTIN_AFTER_WAKE`, for tests only, makes the filter send SIGTTIN before that call, as a
+background read of the terminal would. With a check followed by SIGSTOP there, one `fg` would not
+resume the replay. `tests/e2e-view-tty.bats` uses it with a scriptreplay that never reads.
 
 ### Moving the Kali image
 
@@ -394,16 +414,19 @@ build attestation. v0.2.0 alone carries a seal, the tag `seal/v0.2.0`, which sta
 release is ticked **Set as a pre-release**, as the Releasing section says, and X.Y.Z+1 follows;
 users install only a release that the releases page does not mark as a pre-release.
 
-A user installs a release on their own machine, never a host for others. They download the two
-assets with `curl` from the release's download URLs, which needs no login and no key, and check
-the archive with `sha256sum -c SHA256SUMS` before they unpack it; the archive's manifest names its
-commit. Those signed in to the GitHub CLI can also run `gh attestation verify` on the archive,
-which proves that this repository's `release.yml` built it from `main`; the docs show it as that
-optional extra, after the steps without a login, and `tests/lint.bats` keeps it so. Then they
-unpack it anywhere and run `./bin/tlogger install` in the folder. That copies the release files to
-`~/.local/share/tlogger/releases/X.Y.Z`, points `~/.local/share/tlogger/current` at it, and
-keeps the release before it. It refuses an unpacked release whose manifest names another version
-than its `VERSION`, and it refuses to replace a newer release.
+A user installs a release on their own machine, never a host for others:
+
+1. They download the two assets with `curl` from the release's download URLs, which needs no login
+   and no key.
+2. They check the archive with `sha256sum -c SHA256SUMS` before they unpack it. The archive's
+   manifest names its commit. Those signed in to the GitHub CLI can also run `gh attestation verify`
+   on the archive, which proves that this repository's `release.yml` built it from `main`. The docs
+   show it as that optional extra, after the steps without a login, and `tests/lint.bats` keeps it
+   so.
+3. They unpack it anywhere and run `./bin/tlogger install` in the folder. That copies the release
+   files to `~/.local/share/tlogger/releases/X.Y.Z`, points `~/.local/share/tlogger/current` at it,
+   and keeps the release before it. It refuses an unpacked release whose manifest names another
+   version than its `VERSION`, and it refuses to replace a newer release.
 
 After each release, the first pull request sets `VERSION` to `X.Y.(Z+1)-dev`. An install from a
 checkout is named after `VERSION`, so a checkout of `main` after that pull request never passes for

@@ -2,25 +2,28 @@
 # _tlogger_load_config, which reads ${XDG_CONFIG_HOME:-$HOME/.config}/tlogger/config as data and
 # never runs or expands a value. bin/tlogger's read_config follows the same line rules.
 
-# Fill the global associative array _tlogger_cfg with mode, logdir, engagement, logdir_mount,
-# record_input, min_free_mb, recorder, record_ssh, record_tmux, prompt, prompt_time, stamp,
-# stamp_vpn, vpn_ifaces and history_timestamps, with config_dir, the folder that holds the config
-# and the disable file, and with default_logdir, the logdir that applies without a logdir line.
-# Lines are key=value, blank or '#' comments; whitespace around a value is trimmed, a repeated key
+# Fill the global associative array _tlogger_cfg with the value of each key: mode, logdir,
+# engagement, logdir_mount, record_input, min_free_mb, recorder, record_ssh, record_tmux, prompt,
+# prompt_time, stamp, stamp_vpn, vpn_ifaces and history_timestamps. Three more entries are
+# config_dir, the folder that holds the config and the disable file; default_logdir, the logdir that
+# applies without a logdir line; and error. Always returns 0, and runs no command.
+#
+# Lines are key=value, blank or '#' comments. Whitespace around a value is trimmed, a repeated key
 # keeps its first value and an unknown key is ignored. An exported TLOGGER_<KEY in upper case> that
-# is not empty wins over the file. An invalid value, or a line that is not key=value, gets one
-# warning on stderr, which says when it keeps recordings from starting, and the key keeps its
-# default. The key error holds, for _tlogger_preflight to
-# refuse a recording with, the first of these faults: a file that was not read, in a folder that
-# cannot be searched among them; a line that is not key=value and names logdir, logdir_mount or
-# engagement in any case; or a second line of one of them with another value. It is empty otherwise,
-# also for an invalid logdir, which gets its default. vpn_ifaces is kept as its patterns joined by
-# single spaces. engagement and logdir_mount are empty by default, which means no engagement and no
-# mount check, and an empty value means the same; logdir_mount drops its trailing slashes, but /
-# stays. An invalid value of either is kept as it is, without a warning, so that _tlogger_preflight
-# refuses to record rather than drop the guard. A file that is a symlink, not a regular file,
-# another user's or unreadable is not read. recorder= and TLOGGER_RECORDER exist for the tests.
-# Always returns 0, and runs no command.
+# is not empty wins over the file. A file that is a symlink, not a regular file, another user's or
+# unreadable is not read. recorder= and TLOGGER_RECORDER exist for the tests.
+#
+# An invalid value gets one warning on stderr, and its key the default. A line that is not
+# key=value, or that repeats a key, gets one warning too, which says when it keeps recordings from
+# starting. engagement and logdir_mount are empty by default, and an empty value means the same: no
+# engagement and no mount check. An invalid value of either is kept as it is, without a warning, so
+# that _tlogger_preflight refuses to record rather than drop the guard. logdir and logdir_mount drop
+# their trailing slashes, but / stays. vpn_ifaces is kept as its patterns joined by single spaces.
+#
+# error is what _tlogger_preflight refuses a recording with, the first of these faults: a file that
+# was not read, or that may lie in a folder that cannot be searched; a line that is not key=value
+# and names logdir, logdir_mount or engagement in any case; a second line of one of them with
+# another value. It is empty otherwise, also for an invalid logdir, which gets its default.
 _tlogger_load_config() {
     emulate -L zsh
     setopt extendedglob
@@ -57,7 +60,7 @@ _tlogger_load_config() {
         record_input yes min_free_mb 200 recorder /usr/bin/script record_ssh yes record_tmux yes
         prompt on prompt_time readable stamp hidden stamp_vpn on vpn_ifaces 'tun* wg* tap*'
         history_timestamps no)
-    # The exported name of each key, listed: the case of a locale may map i to another capital.
+    # The exported name of each key. Listed, since a locale may map i to another capital than I.
     presets=(mode TLOGGER_MODE logdir TLOGGER_LOGDIR engagement TLOGGER_ENGAGEMENT
         logdir_mount TLOGGER_LOGDIR_MOUNT record_input TLOGGER_RECORD_INPUT
         min_free_mb TLOGGER_MIN_FREE_MB recorder TLOGGER_RECORDER record_ssh TLOGGER_RECORD_SSH
@@ -84,8 +87,8 @@ _tlogger_load_config() {
         err='is not readable'
         print -ru2 -- "tlogger: warning: $shown_file is not readable; using the defaults"
     elif [[ ! -e $file ]]; then
-        # A missing config is fine, but a folder on the way that cannot be searched, or a symlink to
-        # nothing that can be, may hide one.
+        # A missing config is fine. But a folder on the way that cannot be searched, or a symlink to
+        # nothing, may hide one.
         dir=$cfg_dir
         while [[ ! -e $dir && ! -L $dir && $dir == ?*/* ]]; do
             dir=${dir:h}
@@ -105,7 +108,7 @@ _tlogger_load_config() {
             continue
         fi
         if [[ $line != [a-z][a-z0-9_]#=* ]]; then
-            # The longest name first; logdir is part of logdir_mount.
+            # logdir_mount comes first, since logdir is part of its name.
             key=
             if [[ $line == *${~ld}[^A-Za-z0-9/=]#${~mt}* ]]; then
                 key=logdir_mount
@@ -132,7 +135,7 @@ _tlogger_load_config() {
         if (( ${+raw[$key]} )); then
             why=ignored
             value=${${${line#*=}##[[:space:]]#}%%[[:space:]]#}
-            # Trailing slashes make no other value of a folder; / alone is one.
+            # Trailing slashes make no difference to a folder, so they go before the comparison.
             if [[ $key == (logdir|logdir_mount) ]]; then
                 while [[ $value == ?*/ ]]; do
                     value=${value%/}

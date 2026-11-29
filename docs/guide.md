@@ -10,9 +10,9 @@ included. So keep the log folder on encrypted storage, readable by you only. By 
 `~/.local/state/tlogger/sessions`, and the config can name another folder, such as one on a LUKS
 volume. Mount that volume before you open the first terminal of the day.
 
-**Install, as the user whose terminals you record, not as root.** Download a release into an
-empty folder, with no login, and check it before you unpack it; take only a release that the
-releases page does not mark as a pre-release. Then install from the folder:
+**Install, as the user whose terminals you record, not as root.** Take only a release that the
+releases page does not mark as a pre-release. Download it into an empty folder, which needs no
+login, and check it before you unpack it. Then install from the folder:
 
 ```bash
 curl -fLO https://github.com/Ochsyp/terminal-logger/releases/download/vX.Y.Z/terminal-logger-X.Y.Z.tar.gz
@@ -26,8 +26,8 @@ cd terminal-logger-X.Y.Z
 
 `sha256sum -c` must print `OK`, and the manifest line names the commit the archive was built
 from. Signed in to the GitHub CLI, you can also run
-`gh attestation verify terminal-logger-X.Y.Z.tar.gz --repo Ochsyp/terminal-logger` before `tar`,
-which proves where the archive was built; the README's Install section says more.
+`gh attestation verify terminal-logger-X.Y.Z.tar.gz --repo Ochsyp/terminal-logger` before `tar`.
+It proves where the archive was built. The README's Install section says more.
 
 `--mode auto` records every new terminal as its shell starts, which suits an engagement: no
 terminal is forgotten. `--mode manual` records only after `tlogger start`. Add `--dry-run` to see
@@ -44,9 +44,9 @@ to check by hand. It ends with `No warnings. Nothing was changed.` when every ch
 
 **Guard the volume.** When the logs live on a volume of their own, such as a LUKS volume mounted
 at `/srv/work`, name its mount point in `~/.config/tlogger/config` beside the log folder. Change
-the `logdir=` line that `install` wrote, and add the `logdir_mount=` line below it; a second
-line of one key with another value makes a recording refuse. Write no space before the `=`, which
-makes it refuse too:
+the `logdir=` line that `install` wrote, and add the `logdir_mount=` line below it. A recording
+refuses when one key has a second line with another value, or when there is a space before the
+`=`:
 
 ```text
 logdir=/srv/work/tlogger
@@ -54,11 +54,12 @@ logdir_mount=/srv/work
 ```
 
 A recording then refuses, in red, while that volume is not mounted, and the terminal stays
-usable: mount the volume, then run `tlogger start` or open a new terminal. Without that line,
-the logs could land unencrypted on the disk beneath the mount point. `tlogger doctor` prints the
-`logdir_mount=` line to add when it finds such a volume; under your home folder that line shows
-`~`, which you write out as the full path. If the path runs through a symlink, write the real
-path.
+usable. Mount the volume, then run `tlogger start` or open a new terminal. Without the
+`logdir_mount=` line, the logs could land unencrypted on the disk beneath the mount point.
+
+`tlogger doctor` prints the line to add when it finds such a volume. Under your home folder that
+line shows `~`: write out the full path instead. If the path runs through a symlink, write the
+real path.
 
 **Name the engagement.** Before you open the first terminal of the job, run
 `tlogger engagement acme`, with the name of the job in place of `acme`. Its sessions then go into
@@ -78,11 +79,13 @@ screen, and appears as a stamp line in the transcript.
 
 **Pause for anything private.** `tlogger stop` ends the recording, and the prompt shows `NOREC`.
 `tlogger start` records again, in a new session. Nothing typed in the paused shell reaches its
-session. The pause holds for that shell alone: in auto mode, `zsh`, `exec zsh` or
-`source ~/.zshrc` in the same terminal starts a new recording, and so does every new terminal. A
-tmux or screen pane, or an ssh back to this machine, inside another recorded terminal is recorded
-there as well: pause in that terminal too, or work outside it. For longer private work, open a
-terminal with `TLOGGER_MODE=manual` in its environment, outside any recorded one.
+session.
+
+The pause holds for that shell alone. In auto mode, `zsh`, `exec zsh` or `source ~/.zshrc` in the
+same terminal starts a new recording, and so does every new terminal. A tmux or screen pane, or an
+ssh back to this machine, inside another recorded terminal is recorded there as well: pause in
+that terminal too, or work outside it. For longer private work, open a terminal with
+`TLOGGER_MODE=manual` in its environment, outside any recorded one.
 
 **Watch the prompt.** `REC` in green means this terminal is recorded, `NOREC` in red that it is
 not, and `EXT` in cyan that another recorder records it. When a recording cannot start, the
@@ -112,19 +115,25 @@ the one being recorded there: take the id from `tlogger list` instead.
 
 **Check the seals.** A session that ended with `exit`, Ctrl+D or `tlogger stop` was sealed then,
 and the terminal printed its sum. One whose window was closed, or that ended unexpectedly in
-another way, is not sealed yet. `tlogger list` shows every session and its state. In the new
-terminal, `tlogger seal --all` seals those, and `tlogger verify --all` checks
-every sealed session; it must print `ok` for each, between the session id and its folder. Keep
-a copy of `MANIFEST` from the engagement folder, or the sums the terminal printed, with the
-engagement's records, apart from the logs: only that copy shows a later change. Sessions
-recorded without an engagement have their lines in the `MANIFEST` of the log folder.
+another way, is not sealed yet. `tlogger list` shows every session and its state.
+
+In the new terminal, run `tlogger seal --all`, which seals the sessions that are not sealed yet.
+Then run `tlogger verify --all`, which checks every sealed session. It must print `ok` for each,
+between the session id and its folder.
+
+Keep a copy of `MANIFEST` from the engagement folder, or the sums the terminal printed, with the
+engagement's records, apart from the logs: only that copy shows a later change. Sessions recorded
+without an engagement have their lines in the `MANIFEST` of the log folder.
 
 **Keep the evidence.** `output.raw` with `timing` and `input.raw`, and `commands.tsv`, are the
-evidence. The transcript is derived from them, and its first line says so. Do not edit the
-logs; once sealed, they are read-only. Do not move a session into another folder: `verify` then
-says `changed` for it, since no `MANIFEST` line there names it, until you move it back or run
-`tlogger seal <id>`, which adds the line while its seal still matches. Never put a log into a
-repository, a ticket or an unencrypted report: it holds every password typed.
+evidence. The transcript is derived from them, and its first line says so.
+
+- Do not edit the logs; once sealed, they are read-only.
+- Do not move a session into another folder. `verify` then says `changed` for it, since no
+  `MANIFEST` line there names it. To mend that, move it back, or run `tlogger seal <id>`, which adds
+  the line while its seal still matches.
+- Never put a log into a repository, a ticket or an unencrypted report: it holds every password
+  typed.
 
 Pack the engagement into one archive, from the new terminal:
 
@@ -134,7 +143,7 @@ tlogger archive acme
 
 It writes a `.tar.gz` and its `.sha256` file into `.archive` in the log folder, checks the
 archive, and prints its SHA-256. Keep that sum with the engagement's records, apart from the
-logs. archive refuses while a session of acme is still recorded, or is not sealed or not `ok`,
+logs. `archive` refuses while a session of acme is still recorded, or is not sealed or not `ok`,
 and says what to do. `tlogger archive --verify FILE` checks the archive again at any time,
 without unpacking it.
 
@@ -146,8 +155,8 @@ removes none by itself. When the time comes:
 
 1. Run `tlogger prune acme --archive FILE`, with the archive you made. It removes nothing yet:
    it prints one line per session, `remove` or `keep:` with the reason, and what stays.
-2. Read the plan. prune removes all the sessions or none, and only those that the archive holds
-   unchanged. Narrow the selection with `--older-than`, or make a new archive, if it keeps one.
+2. Read the plan. `prune` removes all the sessions or none, and only those that the archive holds
+   unchanged. If it keeps one, narrow the selection with `--older-than`, or make a new archive.
 3. Run the same command with `--delete` added, and type `acme` when it asks. It writes a line
    into `PRUNED` in the engagement folder before it removes each session, and prints the same
    lines: copy them into the record of what you destroyed.

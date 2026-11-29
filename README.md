@@ -32,11 +32,11 @@ which is in the repository and not in a release, describes the workflow.
   [Engagements](#engagements) describes;
 - checks with `tlogger doctor` that the log folder lies on encrypted, private storage that is
   mounted, as [Checking the log folder](#checking-the-log-folder) describes;
-- packs the sealed sessions of an engagement into one checked archive with `tlogger archive`,
-  and removes only sessions that such an archive holds, with `tlogger prune`, or one session
-  that is not sealed, with `tlogger discard`, when you ask for it and confirm, as
-  [Keeping and removing logs](#keeping-and-removing-logs) describes. It never removes a log
-  that holds data by itself.
+- packs the sealed sessions of an engagement into one checked archive with `tlogger archive`, as
+  [Keeping and removing logs](#keeping-and-removing-logs) describes;
+- removes sessions only when you ask for it and confirm: with `tlogger prune` those that such an
+  archive holds, and with `tlogger discard` one that is not sealed. It never removes a log that
+  holds data by itself.
 
 ## Install
 
@@ -46,11 +46,13 @@ on a host that others use.
 ### Install from a release
 
 Each [release](https://github.com/Ochsyp/terminal-logger/releases) has two assets: the archive
-`terminal-logger-X.Y.Z.tar.gz` and `SHA256SUMS`. Install only a release that the releases page
-does not mark as a pre-release: that mark is how the maintainer holds a bad one. The repository is
-public, so no account, login or key is needed. Download both into an empty folder, with the
-version in place of `X.Y.Z`, check them before you unpack anything, and install (signed in to the
-GitHub CLI, add the extra check further below before the `tar -xzf` line):
+`terminal-logger-X.Y.Z.tar.gz` and `SHA256SUMS`. The repository is public, so no account, login or
+key is needed. Install only a release that the releases page does not mark as a pre-release: that
+mark is how the maintainer holds a bad one.
+
+Download both assets into an empty folder, with the version in place of `X.Y.Z`. Check them before
+you unpack anything, then install. If you are signed in to the GitHub CLI, add the extra check
+below before the `tar -xzf` line:
 
 ```bash
 curl -fLO https://github.com/Ochsyp/terminal-logger/releases/download/vX.Y.Z/terminal-logger-X.Y.Z.tar.gz
@@ -63,15 +65,18 @@ cd terminal-logger-X.Y.Z
 ```
 
 `sha256sum -c` must print `terminal-logger-X.Y.Z.tar.gz: OK`; if it does not, unpack nothing. The
-manifest line names the commit the archive was built from, the commit that the tag `vX.Y.Z`
+manifest line names the commit the archive was built from. It is the commit that the tag `vX.Y.Z`
 names on the releases page.
 
-How anyone can trust a release without a key: GitHub's releases here are immutable, so once a
-release is published, neither its tag nor its assets can change, and `SHA256SUMS` proves that
-the download is those assets. GitHub also keeps an attestation of each archive, which proves that
-this repository's `release` workflow built it from `main` on GitHub's own runners. With the
-GitHub CLI, which needs a login for it even for a public repository, check it before the
-`tar -xzf` line:
+You can trust a release without a key:
+
+- GitHub's releases here are immutable: once a release is published, neither its tag nor its
+  assets can change.
+- `SHA256SUMS` proves that the download is those assets.
+- GitHub keeps an attestation of each archive, which proves that this repository's `release`
+  workflow built it from `main` on GitHub's own runners.
+
+The GitHub CLI checks the attestation. It needs a login for that, even for a public repository:
 
 ```bash
 gh attestation verify terminal-logger-X.Y.Z.tar.gz --repo Ochsyp/terminal-logger
@@ -82,13 +87,14 @@ key; later releases have none.
 
 `install` copies the release to `~/.local/share/tlogger/releases/X.Y.Z` and points
 `~/.local/share/tlogger/current` at it, so the unpacked folder can go afterwards. It keeps the
-release before it, refuses to put an older release over a newer one, and refuses an unpacked
+release before it. It refuses to put an older release over a newer one, and refuses an unpacked
 release whose `VERSION` and `terminal-logger-release.json` name different versions.
-`tlogger version` names the installed version. A terminal that is already open keeps the release
-it loaded until you close it, for its recording and its commands, and an upgrade says so; close
-the terminals that were open, so that none goes on without what is new. When a terminal's
-release is gone, as after two upgrades, it seals its session, and runs its commands, with the
-current one.
+`tlogger version` names the installed version.
+
+A terminal that is already open keeps the release it loaded until you close it, for its recording
+and its commands, and an upgrade says so. Close those terminals, so that none goes on without what
+is new. When a terminal's release is gone, as after two upgrades, the terminal seals its session
+and runs its commands with the current one.
 
 ### Install from a checkout
 
@@ -99,22 +105,23 @@ bin/tlogger install --mode auto
 ```
 
 A checkout installs under the version in `VERSION`. On `main` it ends in `-dev`, except from the
-merge of a release until the next pull request raises it, so a checkout rarely names a released
-version, and never holds a release's manifest.
+merge of a release until the next pull request raises it. So a checkout rarely names a released
+version. It never holds a release's manifest.
 
 ### What install does
 
 `install` shows its plan and the change to the rc as a diff, then asks before it writes anything.
 `--dry-run` shows the same and writes nothing, and `--print-only` prints only the block. Outside a
-terminal, pass `--mode` and `--yes`. `--mode auto` records every new terminal as its shell
-starts, and `--mode manual` records only on request, with `tlogger start`; without `--mode`,
-install keeps the mode in the config or asks. [Modes and settings](#modes-and-settings) describes
-both.
+terminal, pass `--mode` and `--yes`.
 
-Before it writes anything in auto mode, `install` runs a smoke test of the recorder: it records
-the command `true` with `script` in a new private temp folder, which it removes again, and gives
-up with exit 1 when `script` is missing, cannot run, lacks `--logging-format` or fails. Install
-with `--mode manual` then, or fix `script`. `--dry-run` runs the smoke test too, and
+`--mode auto` records every new terminal as its shell starts, and `--mode manual` records only on
+request, with `tlogger start`. Without `--mode`, install keeps the mode in the config or asks.
+[Modes and settings](#modes-and-settings) describes both.
+
+Before it writes anything in auto mode, `install` runs a smoke test of the recorder. It records
+the command `true` with `script` in a new private temp folder, which it removes again. It gives
+up with exit 1 when `script` is missing, cannot run, lacks `--logging-format` or fails. Then
+install with `--mode manual`, or fix `script`. `--dry-run` runs the smoke test too, and
 `--print-only` does not.
 
 `install` adds these 4 lines at the top of `${ZDOTDIR-$HOME}/.zshrc`, or updates an existing
@@ -138,15 +145,22 @@ defaults they are:
 
 The rc keeps its mode, its hard links and every byte outside the block, CRLF line ends and a
 missing final newline included. A missing rc is created from `/etc/skel/.zshrc`, or empty without
-that file. tlogger does not edit an rc that is a symlink, not a regular file, another user's file
-or not writable: it prints the block to add by hand at the top, and exits 1. With the block in
-place, the next `install` sets up the rest and leaves that file as it is. `install` also refuses
-while another line of the rc runs util-linux `script`, the sign of another session recorder. The
-word as a plain name or text does not count, as in `for script in …`, `local script` or
-`echo "the script is here"`. Some lines that run no recorder still count, for example one with a
-substitution, a redirection or a pipe, `command -v script`, for which `(( $+commands[script] ))`
-alone does not count, and the word in an array other than a `plugins` line of plain names. `install`
-takes the write permission of group and others from the folders and files of the code.
+that file.
+
+tlogger does not edit an rc that is a symlink, not a regular file, another user's file or not
+writable: it prints the block to add by hand at the top, and exits 1. With the block in place, the
+next `install` sets up the rest and leaves that file as it is.
+
+`install` also refuses while another line of the rc runs util-linux `script`, the sign of another
+session recorder:
+
+- The word as a plain name or text does not count, as in `for script in …`, `local script` or
+  `echo "the script is here"`.
+- Some lines that run no recorder still count, for example one with a substitution, a redirection
+  or a pipe, and the word in an array other than a `plugins` line of plain names.
+- `command -v script` counts too; `(( $+commands[script] ))` alone does not.
+
+`install` takes the write permission of group and others from the folders and files of the code.
 
 In a new zsh terminal, `tlogger status` names the plugin version and shows whether the terminal is
 recorded; [Recording](#recording) describes the commands. Outside zsh,
@@ -156,7 +170,7 @@ recorded; [Recording](#recording) describes the commands. Outside zsh,
 
 `install` refuses while an older logger's block in the rc runs `script`. One command takes that
 block out, adds the tlogger block in the same write and moves the older logger's stale backup
-into a private folder. Look first, because a dry run writes nothing:
+into a private folder. Look first with a dry run, which writes nothing:
 
 ```bash
 bin/tlogger install --mode auto --dry-run \
@@ -174,19 +188,25 @@ the dry run printed.
 | `--quarantine FILE` | Moves the file to `~/.local/state/tlogger/quarantine/` with mode 0600 and its timestamp. |
 
 Everything between the two lines goes, including lines you added there. Its exact bytes are saved
-first as `quarantine/removed-block.L<line>.<time>.<random>`, mode 0600. tlogger refuses, and
-changes nothing, when a marker is missing, repeated, reversed or altered, when tlogger's own block
-overlaps the old one, when another line still runs `script`, or when the backup's name is too long
-for the quarantine folder. It exits 3 when the rc holds neither marker. With the tlogger block in
-the rc, it then names the `install --quarantine FILE` command that moves the backup; without it,
-it asks you to check both marker lines, since an old block that stays would run beside tlogger.
-tlogger does not edit a symlinked or read-only rc: it prints the edits to make by hand.
+first as `quarantine/removed-block.L<line>.<time>.<random>`, mode 0600.
+
+tlogger refuses, and changes nothing, when:
+
+- a marker is missing, repeated, reversed or altered;
+- tlogger's own block overlaps the old one;
+- another line still runs `script`;
+- the backup's name is too long for the quarantine folder.
+
+It exits 3 when the rc holds neither marker. With the tlogger block in the rc, it then names the
+`install --quarantine FILE` command that moves the backup. Without it, it asks you to check both
+marker lines, since an old block that stays would run beside tlogger. tlogger does not edit a
+symlinked or read-only rc: it prints the edits to make by hand.
 
 A real run prints the commands that put the block back. They start with
 `~/.local/share/tlogger/current/bin/tlogger uninstall`, and give back the file as it was, without
-any tlogger block. If you edited the rc above that line since, paste the saved block back by hand.
-To undo the move, `mv` the file back and `chmod` it to the old mode, which the summary prints.
-Terminals already open keep the old logger until closed.
+any tlogger block. If you have edited the rc above the old block's place since, paste the saved
+block back by hand. To undo the move of the backup, `mv` the file back and `chmod` it to the old
+mode, which the summary prints. Terminals already open keep the old logger until closed.
 
 ### Uninstall
 
@@ -196,19 +216,22 @@ tlogger uninstall
 
 Outside zsh, run `~/.local/share/tlogger/current/bin/tlogger uninstall`. It removes the block and
 the code. The config stays unless `--purge-config` is given. The state folder, with the logs and
-the rc backups, always stays: uninstall deletes none of it. To remove sessions when the rules of
-the engagement allow it, run `tlogger prune`, or `tlogger discard` for a session that is not
-sealed, before you uninstall, as [Keeping and removing logs](#keeping-and-removing-logs)
-describes. End the recorded terminals first, with `exit`, Ctrl+D or `tlogger stop`: one that is
-still recorded cannot seal its session once the code is gone, though its logs stay. `--dry-run`
-shows the change to the rc and what would be removed.
+the rc backups, always stays. `--dry-run` shows the change to the rc and what would be removed.
+
+Before you uninstall:
+
+- End the recorded terminals with `exit`, Ctrl+D or `tlogger stop`. One that is still recorded
+  cannot seal its session once the code is gone, though its logs stay.
+- To remove sessions when the rules of the engagement allow it, run `tlogger prune`, or
+  `tlogger discard` for a session that is not sealed, as
+  [Keeping and removing logs](#keeping-and-removing-logs) describes.
 
 ### Exit status
 
 | Status | Meaning |
 |---|---|
 | 0 | Done, or nothing to change |
-| 1 | An error or a refusal; a refusal changes nothing of what it refuses, and `seal --all` goes on with the other sessions. It exits 0 when it only leaves out sessions still recorded or without a `recorder` file. For `status`: installed only in part. For `seal`: also a session that was sealed, but without its `MANIFEST` line. For `verify`: a sealed session changed, a `MANIFEST` cannot be read, or with `--all` a session is `missing`. For `doctor`: at least one check says `warn` or `unknown`. For `archive --verify`: a session changed, or the file cannot be read as an archive. For `prune`: a session to keep, a wrong folder name, or a removal that failed. For `discard`: a wrong id, or a removal that failed |
+| 1 | An error or a refusal; a refusal changes nothing of what it refuses. For `status`: installed only in part. For `seal`: also a session that was sealed, but without its `MANIFEST` line. `seal --all` goes on with the other sessions after a refusal, and exits 0 when it only leaves out sessions still recorded or without a `recorder` file. For `verify`: a sealed session changed, a `MANIFEST` cannot be read, or with `--all` a session is `missing`. For `doctor`: at least one check says `warn` or `unknown`. For `archive --verify`: a session changed, or the file cannot be read as an archive. For `prune`: a session to keep, a wrong folder name, or a removal that failed. For `discard`: a wrong id, or a removal that failed |
 | 2 | A usage error, `--mode` or `--yes` missing outside a terminal, or `prune --delete` or `discard` without `--confirm` outside a terminal |
 | 3 | Not installed, nothing to remove, no log folder, or no session to view, archive or prune |
 | 4 | For `verify`: nothing changed, but a finished session is not sealed, or has no recorder file |
@@ -249,11 +272,12 @@ In auto mode a new interactive zsh terminal records itself while its shell reads
 tlogger block at the top of the rc runs the same checks and the same recording as `tlogger start`,
 and the rest of the rc then loads in the recorded shell.
 
-- `exit` or Ctrl+D in the recorded shell ends the recording and closes the terminal: the shell
-  that started the recording exits too, with the exit status of the recorded shell, and prints
-  only the line of the seal. The window may close before you can read it: `MANIFEST` holds the
-  sum, and `tlogger list` shows the state. When the seal fails, the terminal stays open instead,
-  says why and what seals the session, loads the rest of the rc and is not recorded.
+- `exit` or Ctrl+D in the recorded shell ends the recording and closes the terminal. The shell
+  that started the recording prints only the line of the seal, and exits with the exit status of
+  the recorded shell. The window may close before you can read that line: `MANIFEST` holds the
+  sum, and `tlogger list` shows the state.
+- When the seal fails, the terminal stays open instead. It says why and what seals the session,
+  loads the rest of the rc and is not recorded.
 - `tlogger stop` pauses and keeps the terminal open. The shell that started the recording says
   `tlogger: recording paused; this terminal is NOT recorded; tlogger start resumes in a new session`,
   loads the rest of the rc and is not recorded.
@@ -262,16 +286,17 @@ and the rest of the rc then loads in the recorded shell.
   [Kill switches and refusals](#kill-switches-and-refusals) describes, and the rest of the rc
   loads.
 
-A pause or a refusal holds for that shell only, and does not stop another recording that the
-terminal is part of, as a tmux pane is of the terminal tmux runs in. A later `zsh` or `exec zsh` in
-the same terminal, or `source ~/.zshrc` there, records the terminal again as a new terminal does,
-checks included; `exit` in a recording that `exec zsh` or `source ~/.zshrc` started closes the
-terminal.
+A pause or a refusal holds for that shell only. It does not stop another recording that the
+terminal is part of, as a tmux pane is of the terminal tmux runs in. A later `zsh`, `exec zsh` or
+`source ~/.zshrc` in the same terminal records it again as a new terminal does, checks included.
+`exit` in a recording that `exec zsh` or `source ~/.zshrc` started closes the terminal.
 
 The recorded shell is interactive but never a login shell, since `script` starts it as `zsh -i`.
-On an SSH or console login, `.zprofile` therefore runs only in the shell that starts the
-recording, which passes on what it exports; `.zlogin` runs there only when that shell goes on
-after a pause or a failure; and `logout` does not work in the recorded shell, where `exit` does.
+On an SSH or console login, this means:
+
+- `.zprofile` runs only in the shell that starts the recording, which passes on what it exports;
+- `.zlogin` runs there only when that shell goes on after a pause or a failure;
+- `logout` does not work in the recorded shell; `exit` does.
 
 A shell does not record itself, and says nothing about it, when:
 
@@ -287,8 +312,8 @@ A shell does not record itself, and says nothing about it, when:
   recorded shell, or by another `script` process. The shell inside a recording is such a shell,
   so a terminal never runs two recordings at once.
 
-Nor does a shell that a recorder started but whose recording handshake failed, as under a
-`script` binary run by another name: it shows the yellow handshake warning instead, since a
+A shell that a recorder started but whose recording handshake failed, as under a `script` binary
+run by another name, does not record itself either. It shows the yellow handshake warning, since a
 recording there would nest one recorder in another.
 
 ### tlogger start and stop
@@ -299,7 +324,7 @@ recorded, with the paused notice. `exit` ends the recording as well, and returns
 `tlogger start` never closes a terminal. It resumes after a pause, in a new session.
 
 `tlogger stop` works only in the shell that the recording started, also after `exec zsh` there,
-and not while that shell has running or suspended jobs; in a nested shell or a subshell it says
+and not while that shell has running or suspended jobs. In a nested shell or a subshell it says
 what to do instead.
 
 ### What is recorded
@@ -331,25 +356,26 @@ tlogger engagement acme
 ```
 
 The next sessions then go into `<log folder>/acme/`. `tlogger engagement` prints the engagement,
-or `none`, and `tlogger engagement --none` clears it, so that the next sessions go into the log
-folder itself again. Set the engagement before you open the first terminal of the job: new
-terminals and the next `tlogger start` use it, and a terminal that records already keeps its
-session where it started.
+or `none`. `tlogger engagement --none` clears it, so that the next sessions go into the log folder
+itself again.
+
+Set the engagement before you open the first terminal of the job. New terminals and the next
+`tlogger start` use it; a terminal that records already keeps its session where it started.
 
 - A name has letters, digits, `.`, `_` and `-`, at most 64 characters, and starts with a letter
   or a digit. `MANIFEST`, `PRUNED` and a name shaped like a session id are refused. Upper and
   lower case count as different, so `Acme` and `acme` are two engagements.
 - A bad name exits 2 with that rule and changes nothing.
-- `tlogger engagement` writes only the `engagement=` line, as `tlogger mode` writes the `mode=`
-  line: it keeps every other byte of the config, which it replaces in one rename with mode 0600.
-  `--none` writes `engagement=`. It refuses a config with an error, apart from an invalid
-  `engagement` line, which `--none` or a new name replaces.
+- `tlogger engagement` changes only the `engagement=` line, which `--none` leaves empty, and keeps
+  every other byte of the config. It replaces the config in one rename, with mode 0600.
+- It refuses a config with an error, apart from an invalid `engagement` line, which `--none` or a
+  new name replaces.
 - It creates no folder. The first recording creates the engagement folder with mode 0700, and
   uses one that exists already as it is, after the same checks as on the log folder.
 - An exported `TLOGGER_ENGAGEMENT` wins over the config in the shell that has it, and
   `tlogger engagement` notes that.
 
-Sessions recorded before engagements existed, or while none is set, stay directly in the log
+Sessions recorded without an engagement, as all those of 0.2.0 and older, lie directly in the log
 folder, with its `MANIFEST`. tlogger moves no session.
 
 ### Command journal and prompt segment
@@ -366,38 +392,39 @@ S	1794391200	2026-11-11T10:00:00Z	4242	/home/kali	tun0 192.0.2.10	'nmap -sV 192.
 E	1794391260	4242	0
 ```
 
-The S line is written as a command starts and its E line before the next prompt, so a command
-that ends its shell, such as `exit`, has none. The folder and the command are quoted as zsh's
-`(q+)` flag quotes a word: plain text as it is, text with spaces or special characters in single
-quotes, and text with a tab, a newline or another control character in the `$'...'` form, so that
-every line holds one event. Nested shells write their own lines, with their own pid. A shell that
-is not recorded writes nothing.
+The S line is written as a command starts and its E line before the next prompt. A command that
+ends its shell, such as `exit`, has no E line. Nested shells write their own lines, with their own
+pid. A shell that is not recorded writes nothing.
+
+The folder and the command are quoted as zsh's `(q+)` flag quotes a word, so that every line holds
+one event: plain text as it is, text with spaces or special characters in single quotes, and text
+with a tab, a newline or another control character in the `$'...'` form.
 
 As each command starts, the recorded shell also writes a stamp into the recording, with the UTC
-time and the VPN list, and with `stamp=on` also `REC`. By default, `stamp=hidden`, the terminal
-shows nothing of it:
-tlogger writes it as a control string that terminals do not display, the OSC string
-`ESC ] 7711 ; tlogger-stamp <UTC> <VPN list> ST`, and `script` keeps it in `output.raw` at the
-place where the command started. `tlogger render` turns each one into a stamp line of the
-transcript, and `tlogger replay` drops it:
+time and the VPN list. By default, `stamp=hidden`, the terminal shows nothing of it. The stamp is
+then an OSC string, a control string that terminals do not display:
+`ESC ] 7711 ; tlogger-stamp <UTC> <VPN list> ST`. `script` keeps it in `output.raw` at the place
+where the command started. `tlogger replay` drops it, and `tlogger render` turns it into a stamp
+line of the transcript:
 
 ```text
 -- 2026-11-11T10:00:00Z tun0 192.0.2.10 REC
 ```
 
-`stamp=on` prints that line on the screen as well, dim, or plain with `NO_COLOR` set to a non-empty
-value; `stamp=off` writes no stamp. Either way, `commands.tsv` keeps the start of every command. A
-config that sets `stamp=off` to hide the visible line of 0.1.0 keeps it; change it to
-`stamp=hidden`, or remove the line, to keep the stamps in the recording. tmux and GNU screen show
-nothing of a hidden stamp, neither in the pane nor in a title or status line, as the tests check.
-QTerminal, Kali's default terminal, hides it too; checked by hand on 2026-11-26. xterm and VTE
-terminals, such as GNOME Terminal, are documented to ignore OSC strings they do not know, and
-[CONTRIBUTING.md][contributing] has the hand check for them. A terminal that shows `]7711;` or
-`tlogger-stamp` text after each command needs `stamp=off`.
+`stamp=on` prints that line on the screen instead of the hidden string, dim, or plain with
+`NO_COLOR` set to a non-empty value. `stamp=off` writes no stamp. Either way, `commands.tsv` keeps
+the start of every command. A config that sets `stamp=off` to hide the visible line of 0.1.0 keeps
+it; change it to `stamp=hidden`, or remove the line, to keep the stamps in the recording.
+
+tmux and GNU screen show nothing of a hidden stamp, neither in the pane nor in a title or status
+line, as the tests check. QTerminal, Kali's default terminal, hides it too; checked by hand on
+2026-11-26. xterm and VTE terminals, such as GNOME Terminal, are documented to ignore OSC strings
+they do not know, and [CONTRIBUTING.md][contributing] has the hand check for them. A terminal that
+shows `]7711;` or `tlogger-stamp` text after each command needs `stamp=off`.
 
 Every shell where the plugin loaded shows a segment in its prompt, which it builds again before
 each prompt: the UTC time, the VPN list and the state, each in brackets of its own and in its
-colour, as the older logger's prompt showed them:
+colour:
 
 ```text
 ┌──(kali㉿kali)-[~] [2026-11-11 10:00:00 UTC] [tun0 192.0.2.10] [REC]
@@ -410,48 +437,51 @@ colour, as the older logger's prompt showed them:
 - The VPN field says `no vpn` while no VPN interface exists, and is left out with
   `stamp_vpn=off`. `prompt_time=iso` shows the time as `2026-11-11T10:00:00Z` instead.
 - In a prompt of more than one line, such as Kali's two-line one, a space and the segment end the
-  first line; a one-line prompt gets the segment and a space in front. Kali's prompt and its
-  `precmd()` stay as they are, and so do the shell's options, unless `history_timestamps=yes`:
-  the plugin adds its hooks with `add-zsh-hook`, which run after Kali's `precmd()`, takes out the
-  segment it added last time and puts in the new one. It never touches `RPROMPT`, `PROMPT_CR` or
-  `PROMPT_SP`. Ctrl+P, which switches Kali's prompt between one and two lines, builds a prompt
-  without the segment; the segment is back from the next prompt on.
+  first line. A one-line prompt gets the segment and a space in front.
+- The plugin adds its hooks with `add-zsh-hook`. They run after Kali's `precmd()`, take out the
+  segment added last time and put in the new one. Kali's prompt and its `precmd()` stay as they
+  are, and so do the shell's options, unless `history_timestamps=yes`. The plugin never touches
+  `RPROMPT`, `PROMPT_CR` or `PROMPT_SP`.
+- Ctrl+P, which switches Kali's prompt between one and two lines, builds a prompt without the
+  segment. The segment is back from the next prompt on.
 - `prompt=off` leaves the prompt alone.
-- `TLOGGER_SEGMENT` holds the plain segment, exported, `[<UTC time> <VPN list> <state>]` in the
-  form `[2026-11-11T10:00:00Z tun0 192.0.2.10 REC]`, without colour and without the VPN list when
-  it is empty, for prompt frameworks that build their own prompt, such as powerlevel10k or
-  starship: show it from a segment of the framework's own and set `prompt=off`.
-- The plugin takes out only the exact text it added last time. A prompt that something saves
-  with a segment in it and puts back later, as a Python venv's `activate` and `deactivate` do in
-  a prompt other than Kali's colour one, keeps that old segment, with its old time and state,
-  beside the new one until the prompt is set again. `prompt=off` avoids it.
+- `TLOGGER_SEGMENT` holds the plain segment for prompt frameworks that build their own prompt,
+  such as powerlevel10k or starship. It is exported and without colour,
+  `[<UTC time> <VPN list> <state>]` in the form `[2026-11-11T10:00:00Z tun0 192.0.2.10 REC]`; an
+  empty VPN list is left out. Show it from a segment of the framework's own and set `prompt=off`.
+- The plugin takes out only the exact text it added last time. A prompt that something saves with
+  a segment in it and puts back later keeps that old segment, with its old time and state, beside
+  the new one until the prompt is set again. A Python venv's `activate` and `deactivate` do this
+  in a prompt other than Kali's colour one. `prompt=off` avoids it.
 - The segment goes before the first line break of `PROMPT`, even when that line break lies inside
   `$(...)`, `${...}` or `%(...)`, where the segment would become part of that code. With such a
   prompt, set `prompt=off` and show `TLOGGER_SEGMENT` instead.
 
 The VPN list names each interface under `/sys/class/net` whose name matches a `vpn_ifaces`
-pattern, `tun* wg* tap*` by default, in name order, with its IPv4 address, or its first IPv6
-address when it has none, as `ip -o addr show` reports it: `tun0 192.0.2.10 wg0 198.51.100.7`.
-Without `ip`, which the plugin takes from `/usr/sbin/ip`, `/sbin/ip` or `/usr/bin/ip` and never
-from PATH, it holds the names alone. Only names of letters, digits, `_`, `.`, `:` and `-`, at most
-15 characters long, count. The list is kept, and `ip` runs again when the VPN interfaces change
-or a minute has passed. While `ip` shows a VPN interface without an address, as `tun0` can be when
-`openvpn` gives it its address after the prompt has come back, it runs again 5 seconds later
-instead of a minute, and no sooner, so that the address shows soon without a run at every
-prompt. An address that changes while its interface stays, as on a reconnect that keeps the
-tunnel, shows from the next run of `ip` on: for up to a minute, the list can show the old
-address.
+pattern, `tun* wg* tap*` by default, in name order. Each name comes with its IPv4 address, or its
+first IPv6 address when it has none, as `ip -o addr show` reports it:
+`tun0 192.0.2.10 wg0 198.51.100.7`. Only names of letters, digits, `_`, `.`, `:` and `-`, at most
+15 characters long, count. The plugin takes `ip` from `/usr/sbin/ip`, `/sbin/ip` or `/usr/bin/ip`
+and never from PATH. Without it, the list holds the names alone.
 
-> **Note:** the evidence holds the stamps and the VPN addresses. The stamps, hidden or shown, and
-> the prompt segments in `output.raw` and the S lines in `commands.tsv` name the addresses, and so
-> does a screenshot of the prompt. `stamp_vpn=off` keeps the addresses out of all of them, and
-> `tlogger status` then shows `vpn: off`; `stamp=off` keeps the stamps out. A stamp line in a
-> transcript comes from the recorded output, which a program in the terminal could imitate;
-> `commands.tsv` is the record of when each command started.
+The list is kept, and `ip` runs again when the VPN interfaces change or a minute has passed:
+
+- While `ip` shows a VPN interface without an address, it runs again 5 seconds later instead of a
+  minute, and no sooner, so that the address shows soon without a run at every prompt. `tun0` can
+  be in that state when `openvpn` gives it its address after the prompt has come back.
+- An address that changes while its interface stays, as on a reconnect that keeps the tunnel,
+  shows from the next run of `ip` on. For up to a minute, the list can show the old address.
+
+> **Note:** the evidence holds the VPN addresses: the stamps, hidden or shown, and the prompt
+> segments in `output.raw` and the S lines in `commands.tsv` name them, and so does a screenshot
+> of the prompt. `stamp_vpn=off` keeps the addresses out of all of them, and `tlogger status` then
+> shows `vpn: off`; `stamp=off` keeps the stamps out. A stamp line in a transcript comes from the
+> recorded output, which a program in the terminal could imitate; `commands.tsv` is the record of
+> when each command started.
 
 None of this slows the prompt noticeably: the hooks start no process for a command. `ip` runs only
 at the rate above, and `df` at most every five minutes, to check the free space of the session's
-file system: below `min_free_mb` the recorded shell warns in yellow, at most every five minutes,
+file system. Below `min_free_mb` the recorded shell warns in yellow, at most every five minutes,
 and records on:
 
 ```text
@@ -460,7 +490,7 @@ tlogger: warning: less than 200 MB free in ~/.local/state/tlogger/sessions; the 
 
 With `history_timestamps=yes`, the plugin also turns on zsh's `extended_history`, in every shell
 where it loads, so that the history file keeps the start time and the duration of each command.
-It is the only option tlogger ever sets.
+tlogger sets no other shell option.
 
 ### Modes and settings
 
@@ -470,9 +500,9 @@ It is the only option tlogger ever sets.
 `tlogger mode` prints the mode in the config, and `manual` when the config names none.
 `tlogger mode auto` and `tlogger mode manual` set it for the terminals opened afterwards. They
 change only the `mode=` line, or add one, and keep every other byte of the config, which they
-write with mode 0600 through a temp file that replaces it in one rename. `tlogger mode auto` first
-runs the smoke test that `install` runs, and leaves the config as it is when the test fails; so
-does a config that `install` would refuse.
+write with mode 0600 through a temp file that replaces it in one rename. They refuse a config that
+`install` would refuse. `tlogger mode auto` first runs the smoke test that `install` runs, and
+leaves the config as it is when the test fails.
 
 `~/.config/tlogger/config` holds `key=value` lines and `#` comments; tlogger reads it as data and
 never runs it. No space may stand before a key or between it and the `=`, and each key may
@@ -501,29 +531,38 @@ An exported `TLOGGER_<KEY>` variable, such as `TLOGGER_LOGDIR=/home/kali/evidenc
 starts, for what the plugin does there: the recording, the prompt and `tlogger status`. The other
 commands take the log folder and the engagement from the file. With `TLOGGER_LOGDIR` set, `list`,
 `seal --all`, `verify --all`, `archive`, `prune` and `doctor` therefore use the log folder of the
-file, and say so on stderr when it is another one; a session in the other folder is found only by
+file, and say so on stderr when it is another one. A session in the other folder is found only by
 its path.
 
-For a recording, an invalid value gets its default and one warning, except for `logdir_mount` and
-`engagement`: there an invalid value makes a recording refuse, since a check that turned itself off,
-or a session in the wrong folder, would go unnoticed. For the same reason, these refuse a recording,
-with the red notice that names the file, and the line if there is one: a config that is a symlink,
-not a regular file, another user's or unreadable, or that lies in a folder you cannot search; a line
-that is not `key=value` and names `logdir`, `logdir_mount` or `engagement` in any case, such as
-`logdir_mount = /srv/work`; and a second line of one of these three keys with another value. Any
-other line that is not `key=value`, and any other second line of a key, is ignored with a warning;
-the warning of a line that refuses a recording says so instead. A config that cannot be read counts
-as empty for everything else, so in auto mode a new terminal then records nothing, with a warning.
-For `install`, `mode`, `engagement`, `list`, `archive`,
-`archive --verify`, `prune`, `discard`, and `seal`, `verify`, `render`, `show` and `replay` with a session
-id, with `--all` or with neither, and `status` outside a plugin shell, an invalid `mode`, `logdir`,
-`logdir_mount` or `engagement`, a line that is not `key=value`, a repeated key and such a config are
-an error instead: they exit 1 and name it until you fix it. `tlogger engagement NAME` and `--none`
-still replace an invalid `engagement` line. The config also takes `recorder`, the path of the
-`script` binary, which exists for the tests.
+For a recording, an invalid value gets its default and one warning. A line that is not `key=value`,
+and a second line of a key, is ignored with a warning. These faults refuse the recording instead,
+since a check that turned itself off, or a session in the wrong folder, would go unnoticed:
 
-These variables give a terminal profile a policy of its own: set them in the environment that the
-profile, or the launcher that opens it, gives the shell. `TLOGGER_MODE=manual` makes the
+- an invalid value of `logdir_mount` or `engagement`;
+- a config that is a symlink, not a regular file, another user's or unreadable, or that lies in a
+  folder you cannot search;
+- a line that is not `key=value` and names `logdir`, `logdir_mount` or `engagement` in any case,
+  such as `logdir_mount = /srv/work`;
+- a second line of one of these three keys with another value.
+
+The red notice names the fault, and for the last three the file, and the line if there is one. The
+warning of a line that refuses a recording says so. A config as in the second case counts as empty
+for everything else, so in auto mode a new terminal then records nothing, with a warning.
+
+Other commands are stricter. An invalid `mode`, `logdir`, `logdir_mount` or `engagement`, a line
+that is not `key=value`, a repeated key and a config as in the second case are an error for:
+
+- `install`, `mode`, `engagement`, `list`, `archive`, `archive --verify`, `prune` and `discard`;
+- `seal`, `verify`, `render`, `show` and `replay` with a session id, with `--all` or with neither;
+- `status` outside a plugin shell.
+
+They exit 1 and name the error until you fix it. Only `tlogger engagement NAME` and `--none` still
+replace an invalid `engagement` line.
+
+The config also takes `recorder`, the path of the `script` binary, which exists for the tests.
+
+The exported variables give a terminal profile a policy of its own: set them in the environment
+that the profile, or the launcher that opens it, gives the shell. `TLOGGER_MODE=manual` makes the
 terminals of that profile record only on request, `TLOGGER_RECORD_SSH=no` and
 `TLOGGER_RECORD_TMUX=no` act as the keys do, and `TLOGGER_DISABLE=1` keeps them from recording at
 all. In a terminal where `TLOGGER_MODE` is set, `tlogger mode` notes that it wins over the config
@@ -585,8 +624,7 @@ stays open, the prompt shows `NOREC`, and the rest of the rc loads.
 > volume is not mounted, its mount point is a plain folder on the disk beneath, and logs written
 > there are not encrypted.
 >
-> - A recording creates a missing log folder only when it is the default one, or when it lies on
->   the mounted volume of `logdir_mount`. That stops the most common way logs land on the disk
+> - The check above for a missing log folder stops the most common way logs land on the disk
 >   beneath, but not a log folder that is the mount point itself, or one that a recording created
 >   there before.
 > - Set `logdir_mount` to the volume's mount point, as in `logdir_mount=/srv/work` with
@@ -619,10 +657,10 @@ says `ok`, and 1 otherwise.
 
 | Check | What it looks at |
 |---|---|
-| `volume` | With `logdir_mount` set: that a volume is mounted there, not only an automount point, and that it holds the log folder, with no deeper volume in between, mounted or an unmounted entry of `/etc/fstab`, and no `.` or `..` in its path. Without it: that no entry of `/etc/fstab` at or above the log folder is unmounted, and that the log folder lies on `/`. Without `logdir_mount`, a warning prints the line to add to the config, `logdir_mount=<mount point>`; with it, a warning about a deeper volume prints the line to change it to. Under your home folder that line shows `~`, which you write out as the full path. A log folder that exists on the disk beneath an unmounted volume is named, with its number of entries |
+| `volume` | With `logdir_mount` set: that a volume is mounted there, not only an automount point, and that it holds the log folder, with no `.` or `..` in its path. No deeper volume may lie in between, mounted or as an unmounted entry of `/etc/fstab`; a warning about one prints the line to change `logdir_mount` to. Without it: that no entry of `/etc/fstab` at or above the log folder is unmounted, and that the log folder lies on `/`; a warning prints the line to add to the config, `logdir_mount=<mount point>`. Under your home folder that line shows `~`, which you write out as the full path. A log folder that exists on the disk beneath an unmounted volume is named, with its number of entries |
 | `folder` | That the folder exists, is a real folder and not a symlink, is yours, that its group and other users have no access (`mode & 077` is 0), and that you can write in it, on a volume that is not mounted read-only. A missing folder that the first recording creates, such as an engagement folder, is `ok` when you can write where it goes |
 | `permissions` | That the file system keeps Unix permissions. FAT, exFAT, NTFS, the shared folders of a virtual machine (VMware, VirtualBox, 9p, virtiofs), WSL's Windows drives and SMB do not: there, 0700 and 0600 mean nothing |
-| `encryption` | That every layer under the file system leads through a LUKS or other dm-crypt layer before it reaches a disk, as with the Kali installer's encrypted LVM, on every device of a btrfs file system, which is `unknown` when doctor cannot see them all; or that the file system encrypts itself, as `ecryptfs` and `gocryptfs` do. `tmpfs`, NFS, SMB and `sshfs` are warnings. `overlay`, `zfs` and other types are `unknown` |
+| `encryption` | That every layer under the file system leads through a LUKS or other dm-crypt layer before it reaches a disk, as with the Kali installer's encrypted LVM; or that the file system encrypts itself, as `ecryptfs` and `gocryptfs` do. For btrfs, the layers of every device count, and the check is `unknown` when doctor cannot see them all. `tmpfs`, NFS, SMB and `sshfs` are warnings. `overlay`, `zfs` and other types are `unknown` |
 | `config` | Only when the config has an error: doctor names it, and checks the default log folder |
 
 The mount that counts is the one the kernel reaches on the way to the folder, not one that a later
@@ -631,30 +669,33 @@ permissions and encryption checks too. An exported `TLOGGER_LOGDIR`, `TLOGGER_LO
 `TLOGGER_ENGAGEMENT` gets a note on stderr: in that terminal it wins over the config, and doctor
 checked the config's value.
 
-Doctor cannot see disk encryption outside Kali, such as that of the host when Kali runs in a
-virtual machine, a self-encrypting drive, or fscrypt, which `lsattr -d` shows. On those, "no
-encryption found" is a warning that you check by hand.
+Doctor cannot see some encryption: that of the host when Kali runs in a virtual machine, that of a
+self-encrypting drive, or fscrypt, which `lsattr -d` shows. With those, "no encryption found" is a
+warning that you check by hand.
 
 Doctor only reads: `/proc/self/mountinfo`, `/sys`, `/etc/fstab` and the folder modes. It creates
 no folder, writes no file and runs no root tool, such as `cryptsetup` or `blkid`. It does not
 touch a path behind an automount point that is not mounted yet, since that could mount it and ask
-for a passphrase. Every look it takes at the folder's path runs under `timeout`, so a network
-share, a FUSE remote or a disk that stops answering gives `unknown` after 10 seconds instead of a
-hang, and so does a slow disk that wakes up; run `tlogger doctor` again then. Doctor needs
-`timeout`, from coreutils.
+for a passphrase.
 
-Two rare cases remain. In a chroot into a plain folder that something was mounted over later, doctor
-can take that mount for the root, and so can the `logdir_mount` check of a recording, `archive`,
-`prune` and `discard`. And when doctor's look at a part of the path fails, for another reason than
-the time running out, it takes that part for no symlink.
+Every look that doctor takes at the folder's path runs under `timeout`, from coreutils, which
+doctor needs. A network share, a FUSE remote or a disk that stops answering gives `unknown` after
+10 seconds instead of a hang. So does a slow disk that wakes up; run `tlogger doctor` again then.
+
+Doctor can be wrong in two rare cases:
+
+- In a chroot into a plain folder that something was mounted over later, doctor can take that
+  mount for the root. So can the `logdir_mount` check of a recording, `archive`, `prune` and
+  `discard`.
+- When doctor's look at a part of the path fails, for another reason than the time running out, it
+  takes that part for no symlink.
 
 ## Viewing a session
 
 `output.raw` with `timing` is the evidence: what the terminal showed, and when. tlogger never
-writes, moves or renames them; sealing only makes them read-only, and only
-`tlogger prune --delete` removes them, once a checked archive holds them, or `tlogger discard`,
-for a session that is not sealed. Three commands read
-them:
+writes, moves or renames them, and sealing only makes them read-only. Two commands remove them:
+`tlogger prune --delete`, once a checked archive holds them, and `tlogger discard`, for a session
+that is not sealed. Three commands show them:
 
 | Command | What it does |
 |---|---|
@@ -662,17 +703,22 @@ them:
 | `tlogger show [SESSION]` | Pages the transcript with `less`, after rendering it when `transcript.txt` is missing, older than the logs, or not what `render` writes (see below); without a terminal on stdout, prints it. In a session folder that you cannot write in, as on a disk mounted read-only, it shows what it rendered, held in memory, without keeping it |
 | `tlogger replay [--speed N] [--maxdelay S] [SESSION]` | Replays the session in this terminal at its recorded pace with util-linux `scriptreplay`, through a filter; `--speed 2` replays twice as fast and `--speed 0.5` at half the pace, and `--maxdelay 1` waits at most a second between two outputs. Space pauses, Up and Down change the speed, Ctrl+C stops, and Ctrl+Z suspends it until `fg`. Keys still queued when a replay ends are discarded |
 
-`SESSION` is a session id, which names a folder in the log folder or an engagement folder in it,
-such as `20261104T101500Z-a1B2c3`; or a path to a session folder anywhere, by any name, which
-holds a `/`, such as `./20261104T101500Z-a1B2c3` or `/media/evidence/case-1`; or nothing, for the
-newest session in the log folder and its engagement folders. In a recorded terminal, the newest
-session is often the one that is being recorded there: `render` and `show` then write a transcript
-into it,
-`verify` prints `recording` and exits 0 without checking anything, and `seal` refuses it. Each of
-them, and `replay`, then says so on stderr. Name the session you mean by its id from
-`tlogger list`. A session folder must be a real folder of yours, not a symlink, with `output.raw`
-and `timing` as regular files of yours. Without a log folder or a session in it, the commands exit
-3; with a `SESSION` they cannot use, 1.
+`SESSION` is one of:
+
+- a session id, such as `20261104T101500Z-a1B2c3`, which names a folder in the log folder or an
+  engagement folder in it;
+- a path to a session folder anywhere, by any name, which holds a `/`, such as
+  `./20261104T101500Z-a1B2c3` or `/media/evidence/case-1`;
+- nothing, for the newest session in the log folder and its engagement folders.
+
+A session folder must be a real folder of yours, not a symlink, with `output.raw` and `timing` as
+regular files of yours. Without a log folder or a session in it, the commands exit 3; with a
+`SESSION` they cannot use, 1.
+
+In a recorded terminal, the newest session is often the one that is being recorded there. `render`
+and `show` then write a transcript into it, `verify` prints `recording` and exits 0 without
+checking anything, and `seal` refuses it. Each of them, and `replay`, then says so on stderr. Name
+the session you mean by its id from `tlogger list`.
 
 These commands, `list`, `seal` and `verify` check the log folder, each engagement folder and the
 folder that holds a session named by its path as a recording does: each must be a real folder
@@ -680,18 +726,22 @@ of yours, not a symlink, and neither its group nor other users may write in it u
 bit is set. The folder that holds a session named by its path may also be root's, as the root of
 a mounted disk often is. Otherwise they exit 1 and name the folder, with `chmod go-w` as the fix.
 They do not need to write there, so a folder that you closed to mode 0500 after an engagement
-still lists and verifies. `archive`, `prune` and `discard` are stricter: the folder that holds the
-sessions, the log folder or an engagement folder, and each session folder they take must give its
-group and others no write at all, sticky bit or not. For an engagement, `archive` and `prune` also
-check the log folder itself so.
+still lists and verifies.
 
-An engagement folder, for these commands and for `list`, `seal` and `verify`, is a folder
-directly in the log folder that is named as an engagement may be. One that fails the check above,
-a symlink to a folder included, is refused rather than skipped, so that no command overlooks its
-sessions. A folder named `MANIFEST` or `PRUNED` that holds an entry named like a session is
-refused too, with a request to rename it to a valid engagement name. tlogger looks into no other
-subfolder. Ids start with the time, so one id in two folders comes only from a copy by hand;
-tlogger then refuses, and asks for the path:
+`archive`, `prune` and `discard` are stricter: the folder that holds the sessions and each session
+folder they take must give its group and others no write at all, sticky bit or not. For an
+engagement, `archive` and `prune` also check the log folder itself so.
+
+An engagement folder is a folder directly in the log folder that is named as an engagement may be.
+tlogger looks into no other subfolder. Two kinds of folder are refused rather than skipped, so
+that no command overlooks their sessions:
+
+- an engagement folder that fails the check above, a symlink to a folder included;
+- a folder named `MANIFEST` or `PRUNED` that holds an entry named like a session, with a request
+  to rename it to a valid engagement name.
+
+Ids start with the time, so one id in two folders comes only from a copy by hand. tlogger then
+refuses, and asks for the path:
 
 ```text
 tlogger: session 20261104T101500Z-a1B2c3 is in more than one folder of ~/.local/state/tlogger/sessions; name the one you mean by its path
@@ -712,19 +762,23 @@ and when it was rendered.
 ```
 
 `render` plays the output through `pyte`, a terminal emulator, at the size the recording had,
-resizes included, and writes out each line as it leaves the screen: lines that scroll off the
-top, the screen that `clear`, `tput clear` or `reset` erases, and at the end the screen as it
-was left. So the transcript holds what the screen showed, not the steps that drew it: a progress
-line that rewrites itself leaves its last state, and a line that the line editor redrew, or a
-paste erased before Enter, leaves what remained. When the terminal gets narrower, the part of a line
-past the new edge is kept, also of a line that is not finished; of one that goes on after that, the
-line as it was comes first, and then what the narrower screen showed, for at most 16 such changes of
-a line, and then a note. So a progress line that stops short of the edge and erases nothing also
-leaves its state before each narrowing. Rows below the cursor that a
-terminal with fewer rows drops are not kept. A line that wrapped at the edge of the screen
-comes back as one line, unless the wrap fell on a space. A full-screen program on the alternate
-screen, such as `vim`, `less` or `htop`, leaves one line in its place, and the screen before it
-comes back as it was:
+resizes included. It writes out each line as it leaves the screen: lines that scroll off the top,
+the screen that `clear`, `tput clear` or `reset` erases, and at the end the screen as it was left.
+So the transcript holds what the screen showed, not the steps that drew it:
+
+- A progress line that rewrites itself leaves its last state. A line that the line editor redrew,
+  or a paste erased before Enter, leaves what remained.
+- A line that wrapped at the edge of the screen comes back as one line, unless the wrap fell on a
+  space.
+- When the terminal gets narrower, the part of a line past the new edge is kept, also of a line
+  that is not finished. If such a line goes on after that, the line as it was comes first, and
+  then what the narrower screen showed. That holds for at most 16 such changes of a line; a note
+  stands for the rest. So a progress line that stops short of the edge and erases nothing also
+  leaves its state before each narrowing.
+- Rows below the cursor that a terminal with fewer rows drops are not kept.
+
+A full-screen program on the alternate screen, such as `vim`, `less` or `htop`, leaves one line in
+its place, and the screen before it comes back as it was:
 
 ```text
 [full-screen program: 24x80, not kept here; replay shows it]
@@ -732,41 +786,49 @@ comes back as it was:
 
 A hidden stamp in `output.raw`, which `stamp=hidden` writes, becomes its stamp line,
 `-- <UTC> <VPN list> REC`, on a line of its own where the command started. An OSC 7711 string that
-is no well-formed stamp, or longer than 512 characters, leaves no text, as every other control
-string.
+is no well-formed stamp, or longer than 512 characters, leaves no text.
 
-When `output.raw` ends before its timing does, holds more output than its timing covers (past
-the closing line that `script` writes), or the timing file holds malformed lines, `render`
-warns on stderr and ends the transcript with a note line, such as
-`[3 malformed timing lines skipped]` or
-`[output.raw holds more output than its timing covers; the transcript stops here]`, so that a
-transcript with output missing does not look complete. Combining marks join a character until it
-holds 8 code points; the rest of a longer run of marks is dropped, so that such a run cannot slow
-the render down.
+`render` warns on stderr and ends the transcript with a note line, so that a transcript with
+output missing does not look complete, when:
+
+- `output.raw` ends before its timing does;
+- `output.raw` holds more output than its timing covers, past the closing line that `script`
+  writes, as in
+  `[output.raw holds more output than its timing covers; the transcript stops here]`;
+- the timing file holds malformed lines, as in `[3 malformed timing lines skipped]`.
 
 The transcript holds no escape sequences: colours, titles and the other control sequences are
-gone, and each control character left in the text, like each byte that is not UTF-8, shows as
-`�` (U+FFFD). OSC, DCS, SOS, PM and APC strings leave no text, however long, as on a terminal;
-a control sequence over 4096 bytes is dropped whole. It holds nothing that was typed but not
-shown either: **passwords typed at hidden prompts are not in the transcript, but they are in
-`input.raw`**.
+gone. Each control character left in the text, like each byte that is not UTF-8, shows as `�`
+(U+FFFD). OSC, DCS, SOS, PM and APC strings leave no text, however long, as on a terminal. A
+control sequence over 4096 bytes is dropped whole. Combining marks join a character until it holds
+8 code points; the rest of a longer run of marks is dropped, so that such a run cannot slow the
+render down.
+
+The transcript holds nothing that was typed but not shown either: **passwords typed at hidden
+prompts are not in the transcript, but they are in `input.raw`**.
 
 `transcript.txt` has mode 0600. `render` writes a new `transcript.txt.part` and renames it over
 `transcript.txt` once it is complete, so a render cut short leaves the old transcript as it was.
 A `transcript.txt.part` that is already there is what a render that did not finish left: render
 refuses to go on until you remove it. It also refuses a `transcript.txt` that is a symlink or not
-a regular file. `render` reads the logs a part at a time and keeps only the screen, so a long
-session takes time but no more memory; Ctrl+C stops it. A stream full of escape sequences renders
-slowly. A target that switches to the alternate screen and never switches back hides the rest of
-the session from the transcript, though not from `replay`; the marker line shows where.
+a regular file.
+
+`render` reads the logs a part at a time and keeps only the screen, so a long session takes time
+but no more memory; Ctrl+C stops it. A stream full of escape sequences renders slowly. A target
+that switches to the alternate screen and never switches back hides the rest of the session from
+the transcript, though not from `replay`; the marker line shows where.
 
 `show` runs `less` in its secure mode, with `LESSSECURE=1`, without `-R` and without `LESS`,
 `LESSOPEN`, `LESSCLOSE`, `LESSSECURE_ALLOW`, `LESS_IS_MORE` and `MORE`, so that no input
 preprocessor runs and those variables cannot undo that mode. It prints or pages an existing
-`transcript.txt` as it is only when the file is newer than the logs, starts with the header line
-that `render` writes for this session, is valid UTF-8 and holds no control byte but LF and HT
-(no NUL or other C0 byte, no DEL, no C1 control). Any other file, such as one that someone put
-into the session folder, is rendered again.
+`transcript.txt` as it is only when the file:
+
+- is newer than the logs;
+- starts with the header line that `render` writes for this session;
+- is valid UTF-8 and holds no control byte but LF and HT (no NUL or other C0 byte, no DEL, no C1
+  control).
+
+Any other file, such as one that someone put into the session folder, is rendered again.
 
 ### Replay and its filter
 
@@ -774,31 +836,40 @@ A target can print anything, escape sequences included, and `output.raw` keeps t
 Sent to a terminal as they are, some make the terminal answer as if you had typed the answer: a
 request for the title, the size or the cursor position puts the reply into the input of the shell
 you replay in. Others set the clipboard (OSC 52), change the title, switch on mouse or
-bracketed-paste reporting, or change what the keypad sends. `tlogger replay` therefore sends the
-output through a filter that passes only what draws the screen: text, cursor movement, erasing,
-inserting and deleting, scroll regions, colours and attributes, the alternate screen and the DEC
-line graphics. It drops the rest: OSC, DCS, SOS, PM and APC strings (up to their end, however
-long, as a terminal shows none of their text), requests and reports, window operations, the
-mouse, focus, bracketed-paste and keypad modes, resets, every C1 control, and every `CSI J` with
-another parameter than 0, 1 and 2, such as `CSI 3 J`, which
-would erase the scrollback of the terminal you replay in. It passes `CSI S` and
-`CSI T` (scroll) with one number or none only: with five parameters, `CSI T` is xterm's
-highlight mouse tracking, which makes a terminal wait for a mouse report. When the replay ends,
-or Ctrl+C or Ctrl+\ stops it, the filter puts back the colours, the cursor, the scroll region and
-the normal screen, and turns mouse, focus and bracketed-paste reporting off. The filter writes
-UTF-8 and expects a UTF-8 terminal, as Kali's terminals are: a terminal set to an 8-bit character
-set such as Latin-1 can read bytes inside UTF-8 characters as C1 controls.
+bracketed-paste reporting, or change what the keypad sends.
+
+`tlogger replay` therefore sends the output through a filter that passes only what draws the
+screen: text, cursor movement, erasing, inserting and deleting, scroll regions, colours and
+attributes, the alternate screen and the DEC line graphics. It drops the rest:
+
+- OSC, DCS, SOS, PM and APC strings, up to their end, however long, as a terminal shows none of
+  their text;
+- requests and reports, and window operations;
+- the mouse, focus, bracketed-paste and keypad modes, and resets;
+- every C1 control;
+- every `CSI J` with another parameter than 0, 1 and 2, such as `CSI 3 J`, which would erase the
+  scrollback of the terminal you replay in;
+- `CSI S` and `CSI T` (scroll) with more than one number: with five parameters, `CSI T` is xterm's
+  highlight mouse tracking, which makes a terminal wait for a mouse report.
+
+When the replay ends, or Ctrl+C or Ctrl+\ stops it, the filter puts back the colours, the cursor,
+the scroll region and the normal screen, and turns mouse, focus and bracketed-paste reporting off.
+
+The filter writes UTF-8 and expects a UTF-8 terminal, as Kali's terminals are: a terminal set to
+an 8-bit character set such as Latin-1 can read bytes inside UTF-8 characters as C1 controls.
 
 Ctrl+Z suspends a replay. The filter first puts back the screen and the terminal settings, so your
-prompt comes back clean, and `fg` carries on from the same place. After `bg` the replay stays
-suspended until `fg`, because it needs the terminal. A full-screen program in the replay can look
-wrong after `fg` until it next redraws. With no job-control shell above the replay, as after
-`exec`, Ctrl+Z does nothing, since nothing could resume it. Nor does it in a replay started with
-SIGTSTP ignored or blocked, or with SIGTTOU ignored or blocked, since `bg` could then not stop
-the whole replay again. A stop sent from outside with `kill -STOP` cannot be caught, so it leaves
-the terminal as the replay had it. The clean prompt needs a replay started from your shell with
-its output on the terminal: a script around it stops first, and a replay piped into another
-program gets no restore sequence.
+prompt comes back clean, and `fg` carries on from the same place. These limits apply:
+
+- After `bg` the replay stays suspended until `fg`, because it needs the terminal.
+- A full-screen program in the replay can look wrong after `fg` until it next redraws.
+- With no job-control shell above the replay, as after `exec`, Ctrl+Z does nothing, since nothing
+  could resume it. Nor does it in a replay started with SIGTSTP ignored or blocked, or with
+  SIGTTOU ignored or blocked, since `bg` could then not stop the whole replay again.
+- A stop sent from outside with `kill -STOP` cannot be caught, so it leaves the terminal as the
+  replay had it.
+- The clean prompt needs a replay started from your shell with its output on the terminal. A
+  script around it stops first, and a replay piped into another program gets no restore sequence.
 
 `scriptreplay` reads a copy of the timing file, in a private temp folder, without its header
 lines: under a locale such as `de_DE`, `script` writes their delays with a comma, and
@@ -818,16 +889,21 @@ terminal names its sum:
 tlogger: sealed session 20261104T101500Z-a1B2c3; SHA-256 of its SHA256SUMS: 9f86d0…
 ```
 
-Sealing writes `SHA256SUMS` in the session folder, with the SHA-256 of each log and marker, makes
-those files and `SHA256SUMS` read-only (0400), writes `SEAL`, 0400, with the tlogger version, the
-UTC time and the SHA-256 of `SHA256SUMS`, and flushes them to the disk. It then adds the line
-`<SHA-256 of SHA256SUMS>  <session>/SHA256SUMS` to `MANIFEST` in the folder that holds the
-session: the engagement folder for a session of an engagement, and the log folder for one
-recorded without. So there is one `MANIFEST` per folder, and `sha256sum -c MANIFEST` there and
-`sha256sum -c SHA256SUMS` in a session folder check them with standard tools. When that line
-cannot be written, as with a read-only `MANIFEST`, the session is sealed without it, and
-`tlogger seal` on it adds the line later. The folder itself stays 0700, so that `render` can
-still write `transcript.txt`, which is derived and not sealed.
+Sealing works in this order:
+
+1. It writes `SHA256SUMS` in the session folder, with the SHA-256 of each log and marker.
+2. It makes those files and `SHA256SUMS` read-only (0400).
+3. It writes `SEAL`, 0400, with the tlogger version, the UTC time and the SHA-256 of
+   `SHA256SUMS`, and flushes the files to the disk.
+4. It adds the line `<SHA-256 of SHA256SUMS>  <session>/SHA256SUMS` to `MANIFEST` in the folder
+   that holds the session: the engagement folder for a session of an engagement, and the log
+   folder for one recorded without.
+
+So there is one `MANIFEST` per folder. `sha256sum -c MANIFEST` there and
+`sha256sum -c SHA256SUMS` in a session folder check the sums with standard tools. When the
+`MANIFEST` line cannot be written, as with a read-only `MANIFEST`, the session is sealed without
+it, and `tlogger seal` on it adds the line later. The session folder itself stays 0700, so that
+`render` can still write `transcript.txt`, which is derived and not sealed.
 
 | Command | What it does |
 |---|---|
@@ -835,16 +911,22 @@ still write `transcript.txt`, which is derived and not sealed.
 | `tlogger verify [SESSION \| --all]` | Prints `<session>  <verdict>` for the session, or `<session>  <verdict>  <folder>` for every session with `--all`, where `<folder>` is the log folder or the engagement folder that holds it, and names each change on stderr: a log changed, missing or no longer 0400, a file the seal does not cover, or `SHA256SUMS` that does not match its `SEAL` or its `MANIFEST` line, or has no `MANIFEST` line. The verdicts are below |
 | `tlogger list` | Lists the sessions of the log folder and its engagement folders, oldest first: state (`recording`, `ended`, `sealed`, `changed`, or `unknown` without a recorder file), start in UTC, recorded time, number of commands, whether a transcript exists, and the engagement, or `-` for a session directly in the log folder |
 
-`seal` refuses a session whose recorder still runs, which it tells from the `recorder` file: the
-process, its start time and the boot it ran in. So a log folder that two machines share must be
-sealed only from the machine that records into it: from another one, a live recorder counts as
-gone. `seal` refuses a session without that file, and a folder that cannot be read, holds an entry
-that no session holds, or a log that is a symlink or another user's file; `transcript.txt`, which
-is not sealed, does not count. It also refuses a session that was sealed before, as its `MANIFEST`
-line shows, whose `SEAL` is gone and whose logs no longer match that line, before it changes any
-file of it; when they match, the session gets its `SEAL` again. Beside a `MANIFEST` that cannot be
-read, it refuses a session that holds a `SHA256SUMS` or a log of mode 0400, which may have been
-sealed before. A recording that ended unexpectedly is not sealed by itself; its notice says to run
+`seal` refuses:
+
+- a session whose recorder still runs, or one without a `recorder` file;
+- a folder that cannot be read, holds an entry that no session holds, or a log that is a symlink
+  or another user's file; `transcript.txt`, which is not sealed, does not count;
+- a session that was sealed before, as its `MANIFEST` line shows, whose `SEAL` is gone and whose
+  logs no longer match that line. It changes no file of it. When the logs match, the session gets
+  its `SEAL` again;
+- beside a `MANIFEST` that cannot be read, a session that holds a `SHA256SUMS` or a log of mode
+  0400, which may have been sealed before.
+
+`seal` tells from the `recorder` file whether the recorder still runs: the process, its start time
+and the boot it ran in. So a log folder that two machines share must be sealed only from the
+machine that records into it: from another one, a live recorder counts as gone.
+
+A recording that ended unexpectedly is not sealed by itself; its notice says to run
 `tlogger seal`.
 
 | Verdict | Meaning |
@@ -861,31 +943,32 @@ sealed before. A recording that ended unexpectedly is not sealed by itself; its 
 Each line of `verify --all` holds three fields split by two spaces: the session id, the verdict
 and the folder, written with `~` for your home folder as tlogger's messages write paths. The
 folder comes last and is the only field that may hold spaces, since only the log folder's own
-path may hold them, so split each line at its first two two-space gaps and keep the rest whole.
-`verify SESSION`, and `verify` without an argument, print the first two fields alone. Up to
-0.2.0, `verify --all` printed two fields as well.
+path may hold them. So split each line at its first two two-space gaps and keep the rest whole.
+`verify SESSION`, and `verify` without an argument, print the first two fields alone.
 
-`verify` exits 1 when a session is `changed` or `missing`, or when a `MANIFEST` is there but cannot
-be read, which it names on stderr. Otherwise it exits 4 when a session is `unsealed` or `unknown`,
-and names both counts apart on stderr, and 0 when there is none.
-`verify --all` exits 3, with `no sessions in <log folder>`, only when it finds neither a session
-folder nor a `MANIFEST` line that names a session, so a log folder that prune emptied still
-verifies, with exit 0.
+The exit status of `verify`:
+
+- 1 when a session is `changed` or `missing`, or when a `MANIFEST` is there but cannot be read,
+  which it names on stderr;
+- otherwise 4 when a session is `unsealed` or `unknown`; it names both counts apart on stderr;
+- otherwise 0;
+- 3 for `verify --all`, with `no sessions in <log folder>`, only when it finds neither a session
+  folder nor a `MANIFEST` line that names a session. So a log folder that prune emptied still
+  verifies, with exit 0.
 
 `seal --all` and `verify --all` sort the sessions of every folder by id, so by start time. A
 folder that you made by hand in the log folder counts as an engagement folder when it is named
 and owned as one, as [Viewing a session](#viewing-a-session) describes: `seal --all` seals its
 ended sessions too, makes their logs read-only and adds their lines to its `MANIFEST`.
 
-The sessions of 0.2.0 and older stay where they are, directly in the log folder, with its
-`MANIFEST` as it was. `list` shows them with the engagement `-`, and `verify` keeps saying `ok`
-for them. tlogger never moves a session and never removes a `MANIFEST` line; `tlogger prune`
-removes only the sessions you name, after you archived them, and keeps their `MANIFEST` lines. If
-you move a sealed session by hand, for example into another engagement folder, `verify` says
-`changed` for it, since no `MANIFEST` line there names it, until you move it back or run
-`tlogger seal <id>`, which adds the missing line to the `MANIFEST` of its new folder as long as
-`SHA256SUMS` still matches its `SEAL`; `verify --all` says `moved` for its line in the old folder.
-So set the engagement before the first terminal of the job.
+The sessions of 0.2.0 and older lie directly in the log folder. `list` shows them with the
+engagement `-`, and `verify` says `ok` for them.
+
+tlogger never moves a session and never removes a `MANIFEST` line. If you move a sealed session by
+hand, for example into another engagement folder, `verify` says `changed` for it, since no
+`MANIFEST` line there names it. Move it back, or run `tlogger seal <id>`, which adds the missing
+line to the `MANIFEST` of its new folder as long as `SHA256SUMS` still matches its `SEAL`.
+`verify --all` says `moved` for its line in the old folder.
 
 > **Note:** the sums show a later change only against a copy kept apart from the logs. Anyone who
 > can write the log folder can also rewrite `SHA256SUMS`, `SEAL` and `MANIFEST` together. Note the
@@ -910,16 +993,15 @@ you keep the logs, and when and how you destroy them. Four commands help:
 `--none` for the sessions directly in the log folder, such as those of 0.2.0. They have no default
 folder and never use the engagement in the config. `--older-than DAYS` takes only the sessions
 that started more than DAYS times 24 hours ago, by the UTC time in the session id, never by file
-times. Both need `python3`, not `python3-pyte`. Both refuse, and write nothing, while
-`logdir_mount` is set and its volume is not mounted or does not hold the log folder, so that no
-copy lands on the disk beneath.
+times. Both refuse, and write nothing, while `logdir_mount` is set and its volume is not mounted
+or does not hold the log folder, so that no copy lands on the disk beneath.
 
 ### Archiving
 
 End every terminal that records into the folder first, with `exit` or Ctrl+D, or run
-`tlogger stop` there; a closed window leaves its session unsealed, and archive refuses it. Run
-`tlogger archive` in a terminal that does not record into it: a session still recorded is
-`recording`, and archive refuses it.
+`tlogger stop` there. A closed window leaves its session unsealed, and a session still recorded is
+`recording`; archive refuses both. So run `tlogger archive` in a terminal that does not record
+into the folder.
 
 ```bash
 tlogger archive acme
@@ -943,11 +1025,12 @@ tlogger: the archive lies on the same volume as the logs; copy it to encrypted s
 - archive reads the archive back through the check of `--verify` before it keeps it, and only
   then prints its SHA-256. Keep that sum apart from the logs, as you keep the seal's.
 - It refuses, and writes nothing, when a session is not `ok`, naming each one with what to do:
-  `tlogger seal --all` for `unsealed`, or `--older-than` to leave a session out. It also refuses
-  a file to copy that is a symlink, not a regular file, another user's or has a second hard link;
-  a log folder, engagement folder or session folder that its group or others may write in,
-  sticky bit or not; and an `.archive` that is a symlink, not a folder, another user's or not
-  0700. With no session to take, it exits 3.
+  `tlogger seal --all` for `unsealed`, or `--older-than` to leave a session out.
+- It also refuses a file to copy that is a symlink, not a regular file, another user's or has a
+  second hard link; a log folder, engagement folder or session folder that its group or others may
+  write in, sticky bit or not; and an `.archive` that is a symlink, not a folder, another user's
+  or not 0700.
+- With no session to take, it exits 3.
 
 An archive is a cleartext copy of every password typed in its sessions. tlogger never encrypts,
 uploads or deletes an archive, and cannot follow where a copy goes. `.archive` lies on the same
@@ -958,23 +1041,26 @@ volume: copy it to other encrypted storage, or hand it over encrypted.
 
 `tlogger archive --verify FILE` reads the archive as a stream, unpacks nothing and writes
 nothing. It prints `<session>  ok` or `<session>  changed` for each session, exits 0 when every
-one is `ok` and 1 otherwise, and names each fault on stderr. It applies the rules of
-`tlogger verify` to each session, and also checks the `.sha256` file beside FILE, the names and
-types of the members, that nothing follows the end of the archive, and that the archived
-`MANIFEST` is the start of the `MANIFEST` of the folder whose name the archive holds: the
-engagement folder of that name, or the log folder itself for an archive made with `--none`. It
-compares with such a folder when the folder has a tie to the archive: its `MANIFEST` names a
-session of the archive, or its `PRUNED` records one. There an emptied or missing `MANIFEST` fails
-the check. A `MANIFEST` that cannot be read, and a `PRUNED` that cannot be read where the
-`MANIFEST` names no session of the archive, fail it with or without a tie. Otherwise a folder with
-no tie, as on another computer,
-is not compared, so a copy checked there is checked by itself, and its SHA-256 is what shows
-that it is yours. A session put back by hand belongs in its old folder on the computer that
-made the archive: in another folder of that name, its `MANIFEST` line is missing. The check
-cannot tell a `MANIFEST` and `PRUNED` that were both removed from a folder with no tie; the
-SHA-256 you kept apart can.
-Without the `.sha256` file, it says so and prints the archive's SHA-256 to compare with the one
-that archive printed. A FILE that is missing, not gzip or cut short exits 1.
+one is `ok` and 1 otherwise, and names each fault on stderr. A FILE that is missing, not gzip or
+cut short exits 1. It applies the rules of `tlogger verify` to each session, and also checks:
+
+- the `.sha256` file beside FILE. Without that file, it says so and prints the archive's SHA-256
+  to compare with the one that archive printed;
+- the names and types of the members, and that nothing follows the end of the archive;
+- that the archived `MANIFEST` is the start of the `MANIFEST` of the folder whose name the archive
+  holds: the engagement folder of that name, or the log folder itself for an archive made with
+  `--none`.
+
+It compares with such a folder when the folder has a tie to the archive: its `MANIFEST` names a
+session of the archive, or its `PRUNED` records one:
+
+- With a tie, an emptied or missing `MANIFEST` fails the check.
+- A `MANIFEST` that cannot be read, and a `PRUNED` that cannot be read where the `MANIFEST` names
+  no session of the archive, fail it with or without a tie.
+- Otherwise a folder with no tie, as on another computer, is not compared. A copy checked there is
+  checked by itself, and its SHA-256 is what shows that it is yours.
+- A folder whose `MANIFEST` and `PRUNED` were both removed has no tie left, so the check cannot
+  tell that they are gone; the SHA-256 you kept apart still shows that the archive is yours.
 
 `ok` means that the archive is whole and agrees with itself. Its SHA-256, compared with the sum
 you kept apart, shows that it is the archive you made.
@@ -992,9 +1078,10 @@ tlogger verify restore/acme/20261112T100000Z-a1B2c3
 - As root, tar would give the files owner 0, as the archive stores them, and tlogger refuses
   another user's files.
 - Without `umask 077`, the unpacked folders get the modes of your usual umask.
-- Never unpack into the log folder: the archived `MANIFEST` would replace the live one. To put a
-  session back, move only its session folder into its old folder. Its `MANIFEST` line is still
-  there, so it verifies `ok` again.
+- Never unpack into the log folder: the archived `MANIFEST` would replace the live one.
+- To put a session back, move only its session folder into its old folder, on the computer that
+  made the archive. Its `MANIFEST` line is still there, so it verifies `ok` again. In another
+  folder of that name, the line is missing.
 
 ### Pruning
 
@@ -1038,25 +1125,33 @@ type the folder's name: the engagement, or for `--none` the last part of the log
 `--confirm NAME` gives that answer without the question, and outside a terminal `--delete` needs
 it, or prune exits 2. Any other name exits 1, and nothing changes.
 
-Then prune looks at FILE again, as it is about to be the only copy: it flushes FILE and the file
+Then prune looks at FILE again, as it is about to be the only copy. It flushes FILE and the file
 system it lies on to the disk, asks the system to drop what the cache holds of FILE, and compares
 its SHA-256 with the one it checked. When FILE changed or is gone, or cannot be flushed, prune
-removes nothing. Where the file system cannot flush, copy FILE to another disk, and prune with that
-copy. Before it removes a session, it compares the device, inode, size and times of FILE, and stops
-when they changed.
+removes nothing. Where the file system cannot flush, copy FILE to another disk, and prune with
+that copy. Before it removes a session, it compares the device, inode, size and times of FILE, and
+stops when they changed.
 
-prune takes no FILE in memory (`tmpfs`), unless the logs lie there too, and none on an overlay, as
-the root of a live system is, unless the logs lie on the same one: a restart may empty it. It looks
-only at the file system that FILE lies on, not below it, as at a container file, a loop device, zram
-or a FUSE folder in memory. Nor does it take a FILE that lies in a session it would remove.
+prune does not take every FILE:
 
-Then prune works on one session at a time, oldest first, and holds off HUP, INT, PIPE, QUIT and
+- none in memory (`tmpfs`), unless the logs lie there too, and none on an overlay, as the root of
+  a live system is, unless the logs lie on the same one: a restart may empty it. prune looks only
+  at the file system that FILE lies on, not below it, as at a container file, a loop device, zram
+  or a FUSE folder in memory;
+- none that lies in a session it would remove.
+
+Then prune works on one session at a time, oldest first. It holds off HUP, INT, PIPE, QUIT and
 TERM while it does, so that a pager on its output that you quit early stops nothing. For each
-session, it checks it again, appends its line to `PRUNED`, flushes it to the disk and prints it,
-then removes the files that `SHA256SUMS` lists, `transcript.txt`, `SHA256SUMS` and `SEAL` last,
-each by its own name with `unlink`, and the empty folder with `rmdir`. It never uses `rm -r` or a
-glob, and follows no symlink. When it is done, it names the number of sessions it removed and the
-`PRUNED` file that records them.
+session, prune:
+
+1. checks the session again;
+2. appends its line to `PRUNED`, flushes it to the disk and prints it;
+3. removes the files that `SHA256SUMS` lists, `transcript.txt`, `SHA256SUMS` and `SEAL` last, each
+   by its own name with `unlink`;
+4. removes the empty folder with `rmdir`.
+
+It never uses `rm -r` or a glob, and follows no symlink. When it is done, it names the number of
+sessions it removed and the `PRUNED` file that records them.
 
 prune never removes a `MANIFEST`, `PRUNED`, an engagement folder, even an empty one, the log
 folder, `.archive` or an archive, the rc backups or the quarantine.
@@ -1101,8 +1196,8 @@ purpose, such as:
 2026-11-28T10:00:00Z  20261104T101500Z-a1B2c3  <sum>  -  -  by hand
 ```
 
-Append that line to record a session that you deleted by hand, as earlier versions of this README
-said to do, and `verify --all` says `pruned` for it.
+Append that line to record a session that you deleted by hand, and `verify --all` says `pruned`
+for it.
 
 ### A prune cut short
 
@@ -1174,14 +1269,14 @@ either for good:
 tlogger discard 20261112T100000Z-a1B2c3
 ```
 
-SESSION is required: a session id, which names a folder in the log folder or in one of its
-engagement folders, as for `seal` and `verify`, or a path to a session folder, which holds a `/`.
-discard never takes the newest session by default, and takes one session at a time. A path to a
-session in the log folder or in a folder of it gets every check of a session named by its id
-below. The folders are compared by device and inode, so a path through a symlink, a second mount
-or a bind mount of the log folder counts too. For that, discard by path must know where the log
-folder lies: it reads the config, and needs zsh and `HOME`, as the other commands do, and it
-refuses with exit 1 when the config has an error.
+SESSION is required: a session id or a path to a session folder, as for `seal` and `verify`.
+discard never takes the newest session by default, and takes one session at a time.
+
+A path to a session in the log folder or in a folder of it gets every check below that a session
+named by its id gets. The folders are compared by device and inode, so a path through a symlink, a
+second mount or a bind mount of the log folder counts too. For that, discard by path must know
+where the log folder lies: it reads the config, and needs zsh and `HOME`, as the other commands
+do. It refuses with exit 1 when the config has an error.
 
 It refuses, exits 1 and changes nothing when:
 
@@ -1191,12 +1286,11 @@ It refuses, exits 1 and changes nothing when:
   remove sealed sessions;
 - one of its logs has mode 400, as seal leaves them, so it may be a sealed session whose seal is
   gone;
-- its recorder still runs: it verifies `recording`, or a process writes it, recorder file or
-  not. A recording is found by the files a process holds open for writing: any process, whatever
-  its name, that holds the session's `output.raw`, `timing` or `input.raw` open for writing
-  counts, so a recorder under another name does too, while a `tlogger replay` or a `less` of the
-  session, which only read, does not. A process named `script` whose command line names the
-  session's `output.raw` counts as well;
+- its recorder still runs: it verifies `recording`, or a process writes it, recorder file or not.
+  Any process, whatever its name, that holds the session's `output.raw`, `timing` or `input.raw`
+  open for writing counts. A `tlogger replay` or a `less` of the session only reads and does not
+  count. A process named `script` whose command line names the session's `output.raw` counts as
+  well;
 - it has no recorder file, and its folder or a file in it changed in the last 10 minutes, since a
   terminal that writes no recorder file may still record into it. A change counts by the file's
   change time too, which `touch` cannot set back;
@@ -1235,15 +1329,19 @@ question, and outside a terminal discard needs it, or exits 2. Any other id exit
 
 Then it holds off HUP, INT, PIPE, QUIT and TERM, goes into the session's folder and takes a lock
 on it. `seal` takes the same lock for its whole run on a session, so the two never work on one
-session at once: a seal that runs first makes discard find the session sealed, and one that
-comes later waits until discard is done. When another command holds the lock for 10 seconds,
-discard exits 1 and removes nothing, and seal refuses that session with `another tlogger command
-works on session <id>; try again`. A lock that cannot be taken at all, as on some network file
-systems, is not waited for: seal and discard go on without it, as they do without `flock`.
-discard checks the session again, and when its folder is no longer the one it showed, as when it
-was moved or replaced, it exits 1 with `its folder changed while discard checked it` and removes
-nothing. It appends a line to `PRUNED` in the folder that holds the session, with mode 0600 when
-it creates the file, flushes it to the disk and prints it:
+session at once:
+
+- A seal that runs first makes discard find the session sealed. One that comes later waits until
+  discard is done.
+- When another command holds the lock for 10 seconds, discard exits 1 and removes nothing, and
+  seal refuses that session with `another tlogger command works on session <id>; try again`.
+- A lock that cannot be taken at all, as on some network file systems, is not waited for: seal and
+  discard go on without it, as they do without `flock`.
+
+discard checks the session again. When its folder is no longer the one it showed, as when it was
+moved or replaced, it exits 1 with `its folder changed while discard checked it` and removes
+nothing. Otherwise it appends a line to `PRUNED` in the folder that holds the session, with mode
+0600 when it creates the file, flushes it to the disk and prints it:
 
 ```text
 2026-11-28T10:00:00Z  20261112T100000Z-a1B2c3  -  -  -  discarded unsealed by tlogger X.Y.Z

@@ -1,28 +1,37 @@
 #!/usr/bin/env bash
 # tlogger: install, remove and report the zsh plugin that records terminal sessions as evidence
-# for penetration tests, set its mode and engagement, check where the logs lie, render, show,
-# replay, seal and verify the sessions, archive and prune them, and discard one that is not
-# sealed. It manages a 4-line block at the top of the zsh rc, the plugin files, the config and the
-# state folders; the plugin does the recording, on tlogger start or, in auto mode, in every new
-# terminal.
+# for penetration tests. It also sets the plugin's mode and engagement, checks where the logs lie,
+# renders, shows, replays, seals, verifies, lists, archives and prunes the sessions, and discards
+# one that is not sealed. It manages a 4-line block at the top of the zsh rc, the plugin files, the
+# config and the state folders. The plugin does the recording, on tlogger start or, in auto mode,
+# in every new terminal.
 
-# Exit status: 0 done or nothing to change; 1 error or refusal, for status an install in part, for
-# verify a changed or missing session, for archive --verify a changed one, for prune a session to
-# keep or a wrong folder name, for discard a wrong id or a session it does not find, and for
-# doctor a warning or a check it could not decide; 2 usage error, or --mode, --yes or the
-# --confirm of prune or discard missing where no terminal can answer; 3 not installed, nothing to
-# remove or no session to view, archive or prune, and for discard no log folder; 4 for verify, a
-# finished session left unsealed or without a recorder file. Executing the file runs main;
-# sourcing it only sets the globals and defines the functions, for tests.
-# TLOGGER_SKEL, the file a missing rc is seeded from, exists for tests, as do TLOGGER_PYTHON and
-# TLOGGER_SCRIPTREPLAY, which name the python3 and scriptreplay that render, show and replay run,
-# TLOGGER_PROC, the /proc whose boot id and processes seal's liveness check and discard read and
-# whose self/mountinfo doctor, archive, prune and discard read, TLOGGER_SYSFS, the /sys whose
-# block devices doctor follows, TLOGGER_FSTAB, the file doctor reads instead of /etc/fstab,
-# TLOGGER_NOW, the time in seconds since 1970 that discard's 10-minute rule takes instead of the
-# clock, 1 to 12 digits without a leading 0, and TLOGGER_LOCK_WAIT, the seconds, 1 to 3 digits,
-# that seal and discard wait for the lock of a session folder instead of 10; a value of another
-# form is ignored. Production never sets them.
+# Exit status:
+#   0  done, or nothing to change.
+#   1  error or refusal. For status an install in part, for verify a changed or missing session,
+#      for archive --verify a changed one, for prune a session to keep or a wrong folder name, for
+#      discard a wrong id or a session it does not find, and for doctor a warning or a check it
+#      could not decide.
+#   2  usage error, or --mode, --yes or the --confirm of prune or discard missing where no
+#      terminal can answer.
+#   3  not installed, nothing to remove, or no session to view, archive or prune. For discard no
+#      log folder.
+#   4  for verify, a finished session left unsealed or without a recorder file.
+# Executing the file runs main. Sourcing it, for tests, only sets the globals and defines the
+# functions.
+# These variables exist for the tests, and production never sets them:
+#   TLOGGER_SKEL          the file a missing rc is seeded from.
+#   TLOGGER_PYTHON        the python3 that render, show, replay, archive and prune run.
+#   TLOGGER_SCRIPTREPLAY  the scriptreplay that replay runs.
+#   TLOGGER_PROC          the /proc whose boot id and processes recorder_state and discard read,
+#                         and whose self/mountinfo doctor, archive, prune and discard read.
+#   TLOGGER_SYSFS         the /sys whose block devices doctor follows.
+#   TLOGGER_FSTAB         the file doctor reads instead of /etc/fstab.
+#   TLOGGER_NOW           the time in seconds since 1970 that discard's 10-minute rule takes
+#                         instead of the clock, 1 to 12 digits without a leading 0.
+#   TLOGGER_LOCK_WAIT     the seconds, 1 to 3 digits, that seal and discard wait for the lock of a
+#                         session folder instead of 10.
+# A TLOGGER_NOW or TLOGGER_LOCK_WAIT of another form is ignored.
 
 # =======================================================
 #                    GLOBAL SETTINGS
@@ -73,10 +82,10 @@ ENGAGEMENT_RE='^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$'
 DECIMAL_RE='^([0-9]+(\.[0-9]+)?|\.[0-9]+)$'
 
 # The zsh code that prints the paths tlogger needs, one 'TLOGGER_Q:' line each. It runs without
-# -f, so the user's .zshenv applies, and the prefix sets its lines apart from anything .zshenv
-# prints; the empty first line ends a line .zshenv leaves open. A value that holds a newline
-# prints empty, and resolve_paths refuses it. As in zsh, ZDOTDIR falls back to HOME only when it
-# is unset, and the XDG folders also when they are empty, as the XDG spec says.
+# -f, so that the user's .zshenv applies, and prints on fd 37, apart from what .zshenv prints on
+# stdout. A value that holds a newline prints empty, and resolve_paths refuses it. As in zsh,
+# ZDOTDIR falls back to HOME only when it is unset. The XDG folders fall back also when they are
+# empty, as the XDG spec says.
 IFS= read -r -d '' ZSH_PATH_QUERY << 'EOF' || true
 for k v in \
     ZDOTDIR "${ZDOTDIR-$HOME}" \
@@ -211,13 +220,17 @@ FOLDER_NAME=
 SELECTED=()
 CUTOFF=
 
-# What prune knows of its archive, set by prune_archive: ARCH_SUM, the SHA-256 of the archive
-# file, and ARCH_NAME, its file name; by session id, ARCH_SESSION, the SHA-256 of its archived
-# SHA256SUMS, and ARCH_LISTED, the files that lists, in its order and split by spaces; and by
-# '<id>/<file>', ARCH_FILE, the SHA-256 of each archived file, SHA256SUMS and SEAL among them.
-# prune_session sets ACTION, remove, finish or keep, for one session, REASON, why it is kept,
-# VERIFY_OUT, verify's lines about a kept one, and FINISH_LINE, the PRUNED line of a finish.
-# PRUNED_FILE is the PRUNED file of FOLDER.
+# What prune knows of its archive, set by prune_archive unless another function is named:
+#   ARCH_SUM      the SHA-256 of the archive file.
+#   ARCH_NAME     its file name, and ARCH_PATH its path as given.
+#   ARCH_SESSION  by session id, the SHA-256 of its archived SHA256SUMS.
+#   ARCH_LISTED   by session id, the files that SHA256SUMS lists, in its order, split by spaces.
+#   ARCH_FILE     by '<id>/<file>', the SHA-256 of each archived file, also SHA256SUMS and SEAL.
+#   ARCH_ID       what archive_id prints of the archive; archive_on_disk sets it.
+#   ARCH_PARENT   the folder that holds it, and ARCH_FS its file system; archive_place sets both.
+# For one session, prune_session sets ACTION, remove, finish or keep; REASON, why it is kept;
+# VERIFY_OUT, verify's lines about a kept one; and FINISH_LINE, the PRUNED line of a finish.
+# PRUNED_FILE is the PRUNED file that prune or discard appends to.
 ARCH_SUM=
 ARCH_NAME=
 declare -gA ARCH_SESSION=() ARCH_LISTED=() ARCH_FILE=()
@@ -251,16 +264,20 @@ DISCARD_ORDER=(input.raw commands.tsv started exited stop-requested transcript.t
 SEAL_FILES=(output.raw timing input.raw commands.tsv recorder started exited stop-requested)
 SEAL_EXTRAS_RE='^(transcript\.txt(\.part)?|(SHA256SUMS|SEAL)(\.part\.[A-Za-z0-9]{6})?)$'
 
-# Set by recorder_state: yes while the recorder of a session still runs, no once it has gone,
-# unknown without a recorder file. Set by seal_session: SEAL_RESULT, sealed, completed (a
-# missing MANIFEST line added), already, live, mismatch or refused, SEAL_SUM, the SHA-256 of
-# SHA256SUMS, and WHY, the reason of a refusal; by manifest_add: MANIFEST_ADDED, 1 when it
-# appended. Set by verify_session: VERDICT, ok, changed, unsealed, recording or unknown, and by
-# gone_verdict pruned, moved or missing. Set by cmd_verify for verify --all alone: VERIFY_FOLDER,
-# the folder of the line, shown with ~, which verify_session and gone_verdict add as a third
-# field while it is set. Set by manifest_sums: MANIFEST_SUMS, the sum of the last MANIFEST line
-# of each session id. Set by parse_session_args: ARG_SESSION, the SESSION argument, and ARG_ALL and
-# ARG_STDOUT, 1 for --all and --stdout.
+# What the functions of seal and verify report:
+#   MANIFEST_SUMS   by manifest_sums: the sum of the last MANIFEST line of each session id.
+#   LIVE            by recorder_state: yes while the recorder of a session still runs, no once it
+#                   has gone, unknown without a recorder file.
+#   MANIFEST_ADDED  by manifest_add: 1 when it appended.
+#   SEAL_RESULT     by seal_session: sealed, completed (a missing MANIFEST line added), already,
+#                   live, mismatch or refused; with SEAL_SUM, the SHA-256 of SHA256SUMS, and WHY,
+#                   the reason of a refusal.
+#   VERDICT         by verify_session: ok, changed, unsealed, recording or unknown; by
+#                   gone_verdict: pruned, moved or missing.
+#   VERIFY_FOLDER   by cmd_verify, for verify --all alone: the folder of the line, shown with ~,
+#                   which verify_session and gone_verdict add as a third field while it is set.
+# parse_session_args sets ARG_SESSION, the SESSION argument, and ARG_ALL and ARG_STDOUT, 1 for
+# --all and --stdout.
 declare -gA MANIFEST_SUMS=()
 # Set by dir_entries: the entries of a folder, as full paths.
 DIR_ENTRIES=()
@@ -275,12 +292,9 @@ WHY=
 VERDICT=
 VERIFY_FOLDER=
 
-# What doctor found. read_mountinfo fills MI_POINT, MI_TYPE, MI_DEV, MI_SOURCE, MI_ID, MI_PARENT
-# and MI_RO, one entry per row of mountinfo, and MI_KNOWN with the ids; mount_row_of sets ROW, a
-# row or -1; doctor_place sets PLACE_REAL, PLACE_ROW, PLACE_AUTOFS, PLACE_NET and PLACE_STUCK for a
-# folder; doctor_volume sets MOUNT_OK; walk_device fills WALK_CRYPT, WALK_LAYERS, WALK_PLAIN and
-# WALK_OTHER; btrfs_devices sets BTRFS_DEVICES and BTRFS_ALL; doctor_line counts DOCTOR_WARN and
-# DOCTOR_UNKNOWN.
+# What doctor found; the functions say what each global means. read_mountinfo fills the MI_ ones,
+# mount_row_of sets ROW, doctor_place the PLACE_ ones, doctor_volume MOUNT_OK and btrfs_devices the
+# BTRFS_ ones. walk_device fills the WALK_ ones, and doctor_line counts the DOCTOR_ ones.
 declare -gA MI_KNOWN=()
 MI_ID=()
 MI_PARENT=()
@@ -522,12 +536,11 @@ usage_error() {
     exit 2
 }
 
-# Remove what this run made and did not keep: the work folder, the smoke test's folder, temp
-# files and links, a partial backup and a release folder being built or replaced, after moving a
-# release that was set aside back into place; and put back the terminal settings that replay
-# changed. Runs from the EXIT trap, ignores every failure and never changes the exit status. It
-# ignores HUP, INT, QUIT and TERM from its first line: bash ends an EXIT trap that a trapped
-# signal interrupts, so a second Ctrl+C would otherwise leave temp files behind.
+# Remove what this run made and did not keep, move a release that was set aside back into place,
+# and put back the terminal settings that replay changed. Runs from the EXIT trap, ignores every
+# failure and never changes the exit status. It ignores HUP, INT, QUIT and TERM from its first
+# line: bash ends an EXIT trap that a trapped signal interrupts, so a second Ctrl+C would
+# otherwise leave temp files behind.
 cleanup() {
     local p
     trap '' HUP INT QUIT TERM
@@ -711,11 +724,10 @@ check_recorder() {
 # Ask zsh, with the user's .zshenv applied, for ZDOTDIR and the XDG base folders, and set every
 # path global from the answer. Exits 1 when zsh is missing, gives no answer within 10 seconds,
 # reports no value for a key, or reports one that is not an absolute path without a newline.
-# The query's stderr is dropped, since start-up file errors name the home folder in full. The answer
-# ends with a line of its own, which the shell that runs zsh prints once zsh has ended: a job that
-# .zshenv leaves running may hold the pipe open, so that its end would not come. No start-up file
-# knows the random part of that line. The answer comes on fd 37, and stdout goes to /dev/null, so
-# that such a job, which may go on to print, meets no closed pipe.
+# The query's stderr is dropped, since start-up file errors name the home folder in full.
+# A job that .zshenv leaves running may hold the pipe open. So the answer ends with a line of its
+# own, printed once zsh has ended, whose random part no start-up file knows. Such a job may also go
+# on to print, so the answer comes on fd 37 and stdout goes to /dev/null: it meets no closed pipe.
 resolve_paths() {
     local line key value end fd status=
     local -i deadline
@@ -1411,7 +1423,8 @@ prune_backups() {
 
 # Replace the rc with the file NEW after a backup (PRUNE as for backup_rc; keep means uninstall).
 # Keeps the mode and a hard-linked rc's inode; a missing rc is created with mode 0644. Exits 1 when
-# the rc changed since it was read or lacks NEW afterwards. The first write keeps SAVED_BLOCK.
+# the rc changed since it was read or lacks NEW afterwards. Once it writes, cleanup keeps
+# SAVED_BLOCK.
 write_rc() {
     local new=$1 prune=$2 tmp links left="the code and config may already be updated"
     if [[ $prune == keep ]]; then
@@ -1865,15 +1878,14 @@ check_dir_safe() {
     fi
 }
 
-# Exit 1 unless the existing folder DIR may hold sessions for the session commands: DIR, called
-# WHAT in the messages ('the log folder', 'the engagement folder' or 'the folder'), is no
-# symlink, is a folder, is this user's, and neither its group nor others may write in it unless
-# its sticky bit is set, as the plugin's _tlogger_check_dir asks of a folder it records into.
-# Another user who may write in DIR could rename a session folder and put another in its place.
-# Unlike the plugin, it does not ask for write permission: a folder closed to 0500 still lists
-# and verifies, and seal and render fail on their own when they cannot write. With OWNERS root,
-# a folder of root's passes too, such as the root of a mounted disk that holds a copy of a
-# session; root can change any folder anyway.
+# Exit 1 unless the existing folder DIR, called WHAT in the messages, may hold sessions: it must be
+# a folder of this user's, no symlink, and neither its group nor others may write in it unless its
+# sticky bit is set. The plugin's _tlogger_check_dir asks the same of a folder it records into:
+# whoever may write in DIR could rename a session folder and put another in its place. Unlike the
+# plugin, it does not ask for write permission: a folder closed to 0500 still lists and verifies,
+# and seal and render fail on their own when they cannot write. With OWNERS root, a folder of
+# root's passes too, such as the root of a mounted disk that holds a copy of a session; root can
+# change any folder anyway.
 check_holder_dir() {
     local dir=$1 what=$2 owners=${3-} info mode uid
     if [[ -L $dir ]]; then
@@ -1939,15 +1951,14 @@ ensure_dir() {
 
 # Read the config into CONFIG_MODE, CONFIG_LOGDIR, CONFIG_ENGAGEMENT and CONFIG_LOGDIR_MOUNT
 # without running it, by the line rules of lib/config.zsh: key=value lines, blank lines and '#'
-# comments, with the whitespace around a value trimmed and the trailing slashes of a logdir or a
-# logdir_mount dropped; an empty engagement or logdir_mount means none. Every other key, the
-# plugin's record_input, min_free_mb, record_ssh, record_tmux, recorder, prompt, prompt_time,
-# stamp, stamp_vpn, vpn_ifaces and history_timestamps included, is accepted unchecked, and install
-# keeps its line as it is; the recorder value goes to CONFIG_RECORDER and its line number to
-# CONFIG_RECORDER_LINE, for resolve_recorder. Sets CONFIG_ERROR, instead of exiting, for an
-# unsafe file, a bad line, a repeated key or an invalid mode, logdir, engagement or logdir_mount.
-# An invalid engagement does not stop the reading, so that any other error still wins; when it is
-# the only one, CONFIG_ENGAGEMENT_BAD is 1 and the other values are read.
+# comments. The whitespace around a value is trimmed, and a logdir or logdir_mount loses its
+# trailing slashes; an empty engagement or logdir_mount means none. Every other key, the plugin's
+# own ones included, is accepted unchecked, and install keeps its line as it is. The recorder value
+# goes to CONFIG_RECORDER and its line number to CONFIG_RECORDER_LINE, for resolve_recorder.
+# Sets CONFIG_ERROR, instead of exiting, for an unsafe file, a bad line, a repeated key or an
+# invalid mode, logdir, engagement or logdir_mount. An invalid engagement does not stop the
+# reading, so that any other error still wins; when it is the only one, CONFIG_ENGAGEMENT_BAD is 1
+# and the other values are read.
 read_config() {
     local line key value n=0 bad_engagement='' dir
     local blank_re='^[[:space:]]*(#|$)' key_re='^[a-z][a-z0-9_]*='
@@ -2294,11 +2305,9 @@ resolve_recorder() {
 }
 
 # Run RECORDER once as auto mode runs it, but with the command true, in a new private temp folder
-# SMOKE_DIR: 'TZ=UTC0 RECORDER --quiet --logging-format advanced --log-timing SMOKE_DIR/timing
-# --log-out SMOKE_DIR/output.raw --command true', with stdin from /dev/null, the output dropped
-# and, where timeout exists, a limit of 10 seconds. Succeeds when the recorder exits 0 and both
-# logs exist; a recorder that is missing, not executable or lacks --logging-format fails, as does
-# one that fails or times out. Removes the folder again; exits 1 when it cannot create it.
+# SMOKE_DIR, with a limit of 10 seconds where timeout exists. Succeeds when the recorder exits 0
+# and both logs exist, so a recorder that is missing or lacks --logging-format fails. Removes the
+# folder again; exits 1 when it cannot create it.
 smoke_test() {
     local status=0
     local -a limit=()
@@ -2488,8 +2497,8 @@ install_question() {
     printf '%s?\n' "$action"
 }
 
-# Print LABEL VALUE pairs as rows of the install plan. Only a migration run, with its longer
-# labels, widens the column, so that a plain install prints what it always printed.
+# Print LABEL VALUE pairs as rows of the install plan. Only a migration run, which has longer
+# labels, widens the label column.
 plan_rows() {
     local width=9
     if (( OPT_REMOVE || OPT_QUARANTINE_SET )); then
@@ -2853,10 +2862,9 @@ note_mode_preset() {
 }
 
 # tlogger mode [auto|manual]: without an argument, print the mode in the config on stdout, manual
-# when the config has no mode= line. With one, set it: only the mode= line changes, or one is
-# appended, through a temp file in the config folder, mode 0600, and a rename; auto must pass the
-# smoke test first. Exits 0 when done or already so, 1 for an unsafe or invalid config or a failed
-# smoke test, 2 for a wrong or extra argument and 3 when there is no config.
+# when the config has no mode= line. With one, set it, as set_config does: no other line changes.
+# auto must pass the smoke test first. Exits 0 when done or already so, 1 for an unsafe or invalid
+# config or a failed smoke test, 2 for a wrong or extra argument and 3 when there is no config.
 cmd_mode() {
     local want='' current
     case ${1-} in
@@ -2910,9 +2918,8 @@ cmd_mode() {
 # =======================================================
 
 # tlogger engagement [NAME | --none]: without an argument, print the engagement in the config on
-# stdout, none when it has none. With NAME, set it, and with --none clear it, as engagement=: only
-# the engagement= line changes, or one is appended, through a temp file in the config folder,
-# mode 0600, and a rename, as tlogger mode does. Creates no folder: the first recording in the
+# stdout, none when it has none. With NAME, set it, and with --none clear it, as engagement=, the
+# way set_config does: no other line changes. Creates no folder: the first recording in the
 # engagement makes it. Refuses every config error but an invalid engagement, which a new value
 # replaces and only the printing form refuses. Exits 0 when done or already so, 1 for an unsafe
 # or invalid config, 2 for a bad name or a usage error and 3 when there is no config.
@@ -3066,9 +3073,9 @@ cmd_version() {
 #                         DOCTOR
 # =======================================================
 
-# Print PATH, a mount point, as a config line logdir_mount=PATH, in the ~ form, noting that the
-# config wants the full path when PATH lies under HOME, and the real one, which the kernel lists,
-# when HOME is a symlink or runs through one.
+# Print the config line logdir_mount=PATH for the mount point PATH, in the ~ form. When PATH lies
+# under HOME, it notes that the config wants the full path, or the real one, which the kernel
+# lists, when HOME is a symlink or runs through one.
 mount_hint() {
     local hint home
     hint=$(shown "$1")
@@ -3083,9 +3090,9 @@ mount_hint() {
     fi
 }
 
-# Set REPLY to a hint for the log folder LOGDIR, which as written does not lie in MOUNT, when only
-# HOME, as it is in one and with its symlinks resolved in the other, keeps them apart; else to
-# nothing.
+# Set REPLY to a hint for the log folder LOGDIR, which as written does not lie in MOUNT, when the
+# two differ only in how they write HOME: as it is in one, with its symlinks resolved in the other.
+# Else set REPLY to nothing.
 real_path_hint() {
     local logdir mount
     logdir=$(shown "$1")
@@ -3106,11 +3113,11 @@ unescape_mount() {
     REPLY=${s//\\134/\\}
 }
 
-# Fill MI_POINT, MI_TYPE, MI_DEV, MI_SOURCE, MI_ID, MI_PARENT and MI_RO, one entry per row of
-# TLOGGER_PROC/self/mountinfo (default /proc), in its order: the mount point and the source
-# decoded, the file system type, the MAJ:MIN of the device, the ids of the mount and of its parent,
-# and 1 when the mount or its file system is read-only; and MI_KNOWN with each id. Only reads that
-# file. Returns 1 when it cannot be read.
+# Read TLOGGER_PROC/self/mountinfo (default /proc), one entry per row, in its order: MI_POINT and
+# MI_SOURCE, the mount point and the source, decoded; MI_TYPE, the file system type; MI_DEV, the
+# MAJ:MIN of the device; MI_ID and MI_PARENT, the ids of the mount and of its parent; and MI_RO, 1
+# when the mount or its file system is read-only. MI_KNOWN gets each id. Returns 1 when the file
+# cannot be read.
 read_mountinfo() {
     local file=${TLOGGER_PROC:-/proc}/self/mountinfo line left type source super
     local -a f
@@ -3148,13 +3155,13 @@ read_mountinfo() {
     done < "$file"
 }
 
-# Set ROW to the mountinfo row that holds PATH, as the kernel walks to it: from the root mount,
-# whose parent is no row, down to the mounts on it, each time the one whose mount point comes first
-# on the way to PATH, the last of two at one point. A deeper mount that a later one hides is never
-# reached, and neither is one stacked on / itself, as a process keeps the root it has. Without a
-# root mount among the rows, as in a chroot, the walk starts with the mounts whose parent is no
-# row. -1 when no row holds PATH, when there are two root mounts, or when a mount whose parent is no
-# row may hold PATH beside a root mount.
+# Set ROW to the mountinfo row that holds PATH, as the kernel walks to it. The walk starts at the
+# root mount, whose parent is no row. It goes on to the mounts on it, each time to the one whose
+# mount point comes first on the way to PATH, the last of two at one point. So it never reaches a
+# deeper mount that a later one hides, nor one stacked on / itself, as a process keeps the root it
+# has. Without a root mount among the rows, as in a chroot, it starts with the mounts whose parent
+# is no row. ROW is -1 when no row holds PATH, when there are two root mounts, or when a mount
+# whose parent is no row may hold PATH beside a root mount.
 mount_row_of() {
     local path=$1 point i
     local -i len next cur=-1 steps=0 roots=0
@@ -3248,16 +3255,18 @@ doctor_stuck() {
         "that its volume works"
 }
 
-# Set PLACE_REAL, PLACE_ROW, PLACE_AUTOFS, PLACE_NET and PLACE_STUCK for the folder PATH: its real
-# path, with every symlink of the part that exists resolved, the mountinfo row it lies on, 1 when
-# that row is an automount point not mounted yet, 1 when it is a network file system, and the
-# part that did not answer in time, empty when every part did. With a part that did not answer,
-# the row is not known for sure, and every check that relies on it is unknown.
-# The path is resolved one part at a time, by readlink on each symlink, up to 40 of them, and
-# readlink -m on the result. A part that lies on an automount point not mounted yet, as written
-# or reached through a symlink, ends it, with the rest kept as written: looking into that point
-# would mount it, and for LUKS could ask for a passphrase. A part is only looked at through
-# doctor_tool, under timeout, and the first that does not answer ends it too.
+# Find out where the folder PATH lies, and set:
+#   PLACE_REAL    its real path, with every symlink of the part that exists resolved.
+#   PLACE_ROW     the mountinfo row it lies on, -1 when it is not known.
+#   PLACE_AUTOFS  1 when that is an automount point not mounted yet.
+#   PLACE_NET     1 when it is a network file system.
+#   PLACE_STUCK   the part that did not answer in time, empty when every part did. With one, the
+#                 row is not known for sure, and every check that relies on it is unknown.
+# It resolves one part at a time, by readlink on each symlink, up to 40 of them, and readlink -m
+# on the result, always through doctor_tool, under timeout. The first part that does not answer
+# ends it, with the rest kept as written. So does a part on an automount point not mounted yet, as
+# written or reached through a symlink: looking into that point would mount it, and for LUKS could
+# ask for a passphrase.
 doctor_place() {
     local rest=$1 cur=/ next part target real tail=''
     local -i links=0 link rc
@@ -3348,9 +3357,9 @@ doctor_line() {
 }
 
 # Set REPLY to the deepest mount point in TLOGGER_FSTAB (default /etc/fstab) at or above one of
-# the PATHs, when mountinfo shows it not mounted, or to nothing: a deeper entry that is mounted
-# holds the PATHs, whatever is not mounted above it. / and entries that are no path, such as
-# swap, do not count.
+# the PATHs when mountinfo shows it not mounted, else to nothing. Only the deepest counts: when it
+# is mounted, it holds the PATHs, whatever is not mounted above it. / and entries that are no
+# path, such as swap, do not count.
 fstab_unmounted() {
     local file=${TLOGGER_FSTAB:-/etc/fstab} spec point path best=''
     local -i mounted best_mounted=0
@@ -3389,9 +3398,9 @@ fstab_unmounted() {
 
 # Set REPLY, for the log folder DIR on a volume that is not mounted, to a note on what already
 # lies there on the disk beneath: its number of entries, or nothing when it is no folder. Lists
-# the folder, under timeout, and reads none of its files. Nothing when doctor_place found the
-# folder on an automount point not mounted yet, which the listing would mount, or on a network
-# file system.
+# the folder, under timeout, and reads none of its files. REPLY is also empty when doctor_place
+# found an automount point not mounted yet, which the listing would mount, or a network file
+# system.
 shadow_note() {
     local dots
     local -i n=0
@@ -3946,17 +3955,16 @@ doctor_encryption() {
     fi
 }
 
-# tlogger doctor: check, and change nothing, the log folder of the config and, with an
-# engagement, its engagement folder: whether the volume that holds it is mounted, whether the
-# folder is a private real folder of this user's, whether its file system keeps Unix permissions
-# and whether its storage is encrypted. Prints one line per check, ok, warn or unknown, and a
-# last line. Reads TLOGGER_PROC/self/mountinfo, TLOGGER_SYSFS, TLOGGER_FSTAB and folder modes,
-# and runs only readlink, stat, test, find and timeout, found through PATH, and no root tool. It
-# touches nothing on an automount point that is not mounted yet, and runs every command that
-# touches the folder's path under timeout, 10 seconds; a look that runs out of time makes the
-# checks that need it unknown, never ok. A config error is a warning, and the default log folder
-# is checked instead. Refuses without timeout. Exits 0 when every check is ok, 1 on any warn or
-# unknown or without timeout, 2 on a usage error.
+# tlogger doctor: check, and change nothing, the log folder of the config and, with an engagement,
+# its engagement folder: whether the volume that holds it is mounted, whether the folder is a
+# private real folder of this user's, whether its file system keeps Unix permissions and whether
+# its storage is encrypted. Prints one line per check, ok, warn or unknown, and a last line. A
+# config error is a warning, and the default log folder is checked instead.
+# The checks run only readlink, stat, test, find and timeout, found through PATH, and no root tool.
+# They touch nothing on an automount point that is not mounted yet. Every command that touches the
+# folder's path runs under timeout, 10 seconds; a look that runs out of time makes the checks that
+# need it unknown, never ok.
+# Exits 0 when every check is ok, 1 on any warn or unknown or without timeout, 2 on a usage error.
 cmd_doctor() {
     local logdir mount='' engagement='' dir summary
     local -i log_row create=0 eng_create=0
@@ -4075,18 +4083,17 @@ check_session_dir() {
     done
 }
 
-# Set SESSION_DIR and SESSION_ID from the SESSION argument of render, show and replay. An
-# argument with a / is a path to a session folder anywhere, made absolute without resolving
-# symlinks, whose last part must be neither '.' nor '..', in a folder that check_holder_dir
-# accepts, as this user's or root's, when it is a folder or a symlink. Any other argument must be
-# a session id, a folder in the log folder or in one of its engagement folders (see
-# find_engagement_dirs); none picks the newest session of both levels by name, which starts with
-# the UTC time, among the real folders named like sessions. The log folder is the config's
-# logdir, else the default. Exits 3 when the log folder is missing or holds no session, 1 for an
-# argument that is no id, an id without a folder or with more than one, an unsafe config, a log,
-# engagement or holding folder that check_holder_dir refuses, or a folder that check_session_dir
-# refuses. Without an argument, says on stderr when the session it took is still being recorded, as
-# in a recorded terminal.
+# Set SESSION_DIR and SESSION_ID from the SESSION argument of render, show, replay, seal, verify
+# and discard, which is one of:
+#   - a path to a session folder anywhere, with a / in it. It is made absolute without resolving
+#     symlinks. Its last part must be neither '.' nor '..' and hold no control character, and the
+#     folder that holds it must pass check_holder_dir, as this user's or root's;
+#   - a session id, a folder in the log folder or in one of its engagement folders;
+#   - nothing, for the newest session of both levels by name, which starts with the UTC time. It
+#     says on stderr when that one is still being recorded, as in a recorded terminal.
+# Exits 3 when the log folder is missing, or holds no session to take as the newest. Exits 1 for
+# an argument that is no id, an id without a folder or with more than one, an unsafe config, or a
+# folder that check_holder_dir or check_session_dir refuses.
 resolve_session() {
     local arg=$1 logdir dir parent newest=0
     local -a matches=()
@@ -4155,8 +4162,7 @@ resolve_session() {
 }
 
 # Set LOGDIR to the log folder: the config's logdir, else the default. Exits 3 when it does not
-# exist, 1 for an unsafe config or a log folder that check_holder_dir refuses: a symlink, no
-# folder, another user's, or writable by its group or by others without the sticky bit.
+# exist, 1 for an unsafe config or a log folder that check_holder_dir refuses.
 resolve_logdir() {
     resolve_paths
     read_config
@@ -4185,11 +4191,10 @@ note_other_logdir() {
 
 # Set ENGAGEMENT_DIRS to the engagement folders of LOGDIR: its entries with a valid engagement
 # name that are folders, whether the config names them or they were made by hand. Nothing deeper
-# counts. Each one must pass check_holder_dir, so a symlink to a folder, another user's folder or
-# one that its group or others may write in exits 1 instead of being skipped, and no command
-# overlooks its sessions; a symlink to a file or to nothing is no engagement folder. A real
-# folder named MANIFEST or PRUNED, the files beside the sessions of a folder, that holds an entry
-# named like a session exits 1 too, with a message to rename it, rather than drop out of sight.
+# counts. Each one must pass check_holder_dir: a folder that it refuses, such as a symlink to one,
+# exits 1 instead of being skipped, so that no command overlooks its sessions. A symlink to a file
+# or to nothing is no engagement folder. A real folder named MANIFEST or PRUNED, as the files
+# beside the sessions are, exits 1 too when it holds an entry named like a session.
 find_engagement_dirs() {
     local LC_ALL=C entry name
     ENGAGEMENT_DIRS=()
@@ -4253,12 +4258,11 @@ list_sessions() {
     fi
 }
 
-# Set PYTHON to the interpreter that runs libexec/tlogger_view.py, /usr/bin/python3, run as
-# '-I' so that neither the environment, the user site nor the working folder reaches it. Exit 1
-# with 'CMD cannot read ...' when that file is missing or unreadable, with 'CMD needs python3'
-# unless the interpreter runs the file's probe, and, when WANT is pyte, with
-# 'CMD needs python3-pyte (...)' when pyte does not import. TLOGGER_PYTHON, exported and not
-# empty, names another interpreter; it exists for the tests, and production never sets it.
+# Set PYTHON to the interpreter that runs libexec/tlogger_view.py, /usr/bin/python3, run with -I
+# so that neither the environment, the user site nor the working folder reaches it. TLOGGER_PYTHON,
+# exported and not empty, names another one; it exists for the tests, and production never sets
+# it. Exits 1, in a message that names CMD, when that file cannot be read, when the interpreter
+# does not run the file's probe, or, when WANT is pyte, when pyte does not import.
 require_python() {
     local cmd=$1 want=${2-} out
     local view=$SRC_ROOT/libexec/tlogger_view.py
@@ -4314,12 +4318,11 @@ run_render() {
     fi
 }
 
-# Succeed when SESSION_DIR/transcript.txt is a readable regular file of this user's, not a
-# symlink, newer than output.raw and timing, with the header line that render writes for this
-# session and no control byte but LF and HT, so that show can page it as it is. The file sits in
-# a folder that a crafted session may have filled, so show prints it only when it looks like
-# render's own: valid UTF-8, with no NUL or other C0 byte, no DEL and no C1 control (C2 80 to
-# C2 9F). Without iconv the file counts as untrusted and is rendered again.
+# Succeed when show can page SESSION_DIR/transcript.txt as it is: a readable regular file of this
+# user's, not a symlink, newer than output.raw and timing, that looks like render's own. A crafted
+# session may hold any file of that name, so it must start with the header line that render writes
+# for this session, and be valid UTF-8 without a C0 byte but LF and HT, a DEL or a C1 control (C2 80
+# to C2 9F). Without iconv the file counts as untrusted and is rendered again.
 transcript_fresh() {
     local t=$SESSION_DIR/transcript.txt
     local LC_ALL=C first chunk carry=''
@@ -4350,9 +4353,9 @@ positive_decimal() {
 # Put back the terminal settings that replay changed, if any, then discard the keys still queued:
 # scriptreplay leaves those it has not read, and the shell would run them as a command. Ignores
 # every failure, so that cleanup can call it at any time. Touches the terminal only while this
-# process group owns it (see owns_tty). A replay that Ctrl+Z suspended and kill ended runs this
-# in the background: there stty and the flush would make SIGTTOU stop this shell until fg, the
-# shell above owns the terminal and its keys, and the filter put its settings back at Ctrl+Z.
+# process group owns it (see owns_tty). A replay that Ctrl+Z suspended and kill ended runs this in
+# the background. There stty and the flush would make SIGTTOU stop this shell until fg. The shell
+# above owns the terminal and its keys then, and the filter put the settings back at Ctrl+Z.
 restore_tty() {
     if [[ -n $TTY_SAVED ]]; then
         if owns_tty; then
@@ -4367,7 +4370,7 @@ restore_tty() {
 # Succeed while this shell's process group is the foreground group of its controlling terminal,
 # as /proc/<pid>/stat gives them: its fields after the name are state, ppid, pgrp, session,
 # tty_nr and tpgid. A terminal that hung up has no foreground group, so it fails then. Succeeds
-# when the file cannot be read, so that a system without /proc does as before.
+# when the file cannot be read, so that restore_tty also works without /proc.
 owns_tty() {
     local stat=''
     local -a field
@@ -4381,12 +4384,13 @@ owns_tty() {
 
 # Run SCRIPTREPLAY with the arguments given, its stdout piped through the filter of
 # tlogger_view.py, and exit unless both succeed: with the filter's status, or 1 after
-# scriptreplay's messages, home paths shown as ~. scriptreplay sets raw mode only on a terminal
-# stdout, which a pipe is not, so on a terminal its keys come from a new open of /dev/tty in
-# non-canonical mode without echo, and the O_NONBLOCK it sets on its stdin, which it puts back
-# only on a terminal stdout, stays off the shell's own terminal file. Without a stdin terminal
-# and a /dev/tty that opens, it reads /dev/null, never a stdin it may share with the calling
-# shell. Needs WORK for scriptreplay's messages; restore_tty undoes the stty and drops queued keys.
+# scriptreplay's messages, home paths shown as ~. Needs WORK for those messages; restore_tty
+# undoes the stty and drops queued keys.
+# scriptreplay sets raw mode only on a terminal stdout, which a pipe is not. So on a terminal its
+# keys come from a new open of /dev/tty, in non-canonical mode without echo. The new open also
+# keeps the O_NONBLOCK that scriptreplay sets on its stdin, and puts back only on a terminal
+# stdout, off the shell's own terminal file. Without a stdin terminal and a /dev/tty that opens, it
+# reads /dev/null, never a stdin it may share with the calling shell.
 # bash and scriptreplay ignore SIGTSTP during the pipeline, so that Ctrl+Z stops nothing until the
 # filter has restored the terminal. A SIGTSTP that was ignored when tlogger started stays ignored.
 replay_through_filter() {
@@ -4515,10 +4519,10 @@ cmd_show() {
 # scriptreplay reads a copy of the timing in WORK that tlogger_view.py's replay-timing cleans:
 # without the H lines, whose comma under a locale such as de_DE stops scriptreplay 2.42, and
 # without malformed lines. N becomes --divisor and S --maxdelay; both must be positive decimal
-# numbers. input.raw is never replayed, and scriptlive is never run. Exits 0 when done, 1 for a
-# bad session, a missing scriptreplay or python3 or a failed replay, 2 for a usage error, 3 when
-# there is no session, and 128 plus the signal number after SIGHUP, SIGINT, SIGQUIT or SIGTERM;
-# bash ignores SIGQUIT, and the filter's status 131 passes it on.
+# numbers. input.raw is never replayed, and scriptlive is never run.
+# Exits 0 when done, 1 for a bad session, a missing scriptreplay or python3 or a failed replay, 2
+# for a usage error, 3 when there is no session, and 128 plus the signal number after SIGHUP,
+# SIGINT, SIGQUIT or SIGTERM; bash ignores SIGQUIT, and the filter's status 131 passes it on.
 cmd_replay() {
     local speed='' maxdelay='' session='' opt value
     local -i count=0 status=0
@@ -4707,13 +4711,11 @@ sha256_of() {
 
 # Take an exclusive flock on the session folder DIR through a read-only fd on the folder itself,
 # so that seal and discard never work on one session at once. LOCK_FD holds it until
-# unlock_session closes it; the exit of tlogger closes it too. It waits TLOGGER_LOCK_WAIT
-# seconds, for tests only, else 10. Returns 1, holding nothing, when DIR cannot be opened, and 2
-# when another holds the lock all that time (flock's -E 75) or a signal kills flock. A lock that
-# cannot be taken at all is not "busy": without flock on PATH (status 127), or when flock fails
-# in any other way, as on NFS, where flock on a read-only fd fails with EBADF (65) or ENOLCK (71),
-# it closes the fd and goes on without a lock, as manifest_add and prune_record do; LOCK_FD is
-# then empty.
+# unlock_session or the exit of tlogger closes it. It waits TLOGGER_LOCK_WAIT seconds, for tests
+# only, else 10. Returns 1, holding nothing, when DIR cannot be opened, and 2 when another holds
+# the lock all that time or a signal kills flock. A lock that cannot be taken at all, as without
+# flock or on NFS, is not "busy": it returns 0 with LOCK_FD empty, and the caller goes on without
+# a lock, as manifest_add and prune_record do.
 lock_session() {
     # Byte ranges, so that no locale widens [0-9].
     local LC_ALL=C wait=10 rc=0
@@ -4727,10 +4729,9 @@ lock_session() {
     fi
     flock -x -w "$wait" -E 75 "$LOCK_FD" 2> /dev/null || rc=$?
     # 75, which -E sets for a lock another holds all the wait, and a flock killed by a signal
-    # (above 128) count as busy, so that no seal and discard ever work on one session at once.
-    # Every other failure means that no lock can be had: 65 or 71 for a lock the file system
-    # refuses (EBADF or ENOLCK on NFS), 64 for a flock too old for -E, 127 for no flock at all.
-    # Then go on without one.
+    # (above 128) count as busy. Every other failure means that no lock can be had: 65 or 71 for a
+    # lock the file system refuses, as NFS does on a read-only fd (EBADF or ENOLCK), 64 for a flock
+    # too old for -E, 127 for no flock at all.
     if (( rc == 75 || rc > 128 )); then
         unlock_session
         return 2
@@ -4749,10 +4750,9 @@ unlock_session() {
 
 # Seal the session folder DIR as seal_run does, under the lock of lock_session, held for the
 # whole run, so that a discard of the same session ends before it or waits until it is done. A
-# lock not had in time refuses the session with WHY 'another tlogger command works on session
-# <id>; try again'; a folder that cannot be opened goes on without a lock, to the refusals of
-# seal_run, and so does a lock that cannot be taken at all (see lock_session). Sets what seal_run
-# sets, and returns as it does.
+# lock not had in time refuses the session. Without a lock, because the folder cannot be opened
+# or no lock can be taken at all, it goes on to the checks of seal_run. Sets what seal_run sets,
+# and returns as it does.
 seal_session() {
     local rc=0
     SEAL_RESULT=refused SEAL_SUM='' WHY='' LIVE=''
@@ -4767,30 +4767,30 @@ seal_session() {
     return "$rc"
 }
 
-# Seal the session folder DIR. Refuses a session that seal_check refuses; one that holds a
-# SHA256SUMS or a log of mode 0400, and so may have been sealed, beside a MANIFEST that cannot be
-# read; and, unless the MANIFEST names it, one whose recorder still runs or that has no recorder
-# file. Writes SHA256SUMS over the SEAL_FILES the session holds,
-# in their order, through a temp file and a rename; makes them and SHA256SUMS 0400; writes SEAL,
-# 0400, with the tlogger version, the UTC time and the SHA-256 of SHA256SUMS, as a temp file;
-# flushes them all to the disk with sync before SEAL gets its name; and appends
-# '<sum>  <id>/SHA256SUMS' to the MANIFEST of the folder that holds DIR with manifest_add. A
-# session without SEAL that the MANIFEST names was sealed: it is refused as a mismatch, before any
-# file of it changes, unless the sums of its files are still those of that line, which give it its
-# SEAL again. A session sealed already only gets its missing MANIFEST line, as long as
-# SHA256SUMS still has the sum SEAL names; else it is refused as a mismatch. Sets SEAL_RESULT,
-# SEAL_SUM and, on a refusal, WHY; returns 1 on a refusal or a failure. Only seal_session runs it.
+# Seal the session folder DIR: write SHA256SUMS over the SEAL_FILES the session holds, in their
+# order, make them and SHA256SUMS 0400, write SEAL, 0400, with the tlogger version, the UTC time
+# and the SHA-256 of SHA256SUMS, and append '<sum>  <id>/SHA256SUMS' to the MANIFEST of the folder
+# that holds DIR. SHA256SUMS and SEAL each get their name by a rename, and all is flushed to the
+# disk before SEAL gets its own.
+# Refuses a session that seal_check refuses; one that seal_trace takes for sealed before, beside a
+# MANIFEST that cannot be read; and, unless the MANIFEST names it, one whose recorder still runs or
+# that has no recorder file.
+# A session without SEAL that the MANIFEST names was sealed. It gets its SEAL again when the sums
+# of its files are still those of that line; else it is refused as a mismatch, before any file of
+# it changes. A session with a SEAL only gets a missing MANIFEST line, as long as SHA256SUMS still
+# has the sum SEAL names; else it is refused as a mismatch.
+# Sets SEAL_RESULT, SEAL_SUM and, on a refusal, WHY; returns 1 on a refusal or a failure. Only
+# seal_session runs it.
 seal_run() {
     local dir=$1 id=${1##*/} parent=${1%/*} f tmp sum stamp manifest line
     local -a files=() paths=()
     manifest=$parent/MANIFEST
     if [[ -e $dir/SEAL || -L $dir/SEAL ]]; then
         SEAL_RESULT=already
-        # A seal whose MANIFEST line never got written, as when the MANIFEST was read-only or the
-        # run was cut short, gets it now, as long as SHA256SUMS still has the sum SEAL names.
-        # Nothing else is written: no SEAL, no SHA256SUMS and no log. A line there already ends it
-        # without a write, so that a read-only MANIFEST stays fine, as long as it has the sum
-        # SEAL names; manifest_add checks again under its lock.
+        # A MANIFEST line can be missing when the MANIFEST was read-only or the run was cut short.
+        # Only that line is written. A line there already, with the sum SEAL names, ends it without
+        # a write, so that a read-only MANIFEST stays fine; manifest_add checks again under its
+        # lock.
         line=$(manifest_line "$manifest" "$id") || {
             SEAL_RESULT=refused
             WHY="session $id is sealed, but cannot read $(shown "$manifest");"
@@ -4995,12 +4995,12 @@ manifest_line() {
     fi
 }
 
-# Append '<SUM>  <ID>/SHA256SUMS' to the file MANIFEST under flock, creating it with mode 0600,
-# and flush it to the disk. Append nothing when a line for ID is there
-# already, which it checks under the same lock, so that two seals at once add it once. A file
-# that does not end with a newline, as after a write that a full disk cut short, gets one
-# first. Sets MANIFEST_ADDED to 1 when it appended, else 0; sets WHY and fails when it cannot
-# read or write the file.
+# Append '<SUM>  <ID>/SHA256SUMS' to the file MANIFEST under flock, creating it with mode 0600 (the
+# umask of main), and flush it to the disk. Appends nothing when a line for ID is there already,
+# which it checks under the same lock, so that two seals at once add it once. A file that does not
+# end with a newline, as after a write that a full disk cut short, gets one first. Sets
+# MANIFEST_ADDED to 1 when it appended, else 0; sets WHY and fails when it cannot read or write
+# the file.
 manifest_add() {
     local manifest=$1 id=$2 sum=$3 rc=0 line
     MANIFEST_ADDED=0
@@ -5044,15 +5044,19 @@ manifest_add() {
     sync -- "$manifest" 2> /dev/null || true
 }
 
-# Check the session folder DIR and print '<id>  <verdict>' on stdout, setting VERDICT; while
-# VERIFY_FOLDER is set, as verify --all sets it, '<id>  <verdict>  <folder>'. Every other caller,
-# prune and discard among them, reads the two fields. A session without SEAL that no line of the
-# MANIFEST beside it names is recording, unsealed or unknown, as recorder_state finds its recorder.
-# Any other is sealed: ok, or changed when its SEAL is missing; when a file SHA256SUMS names is
-# missing, not a regular file, not 0400 or of another sum; when SHA256SUMS or SEAL is not 0400;
-# when the folder cannot be read or holds an entry the seal does not cover; when SHA256SUMS cannot
-# be read, or does not have the sum SEAL names, or else the sum of its MANIFEST line, or has no
-# MANIFEST line. Each finding goes to stderr as '<id>: ...'.
+# Check the session folder DIR, set VERDICT and print '<id>  <verdict>' on stdout. While
+# VERIFY_FOLDER is set, as verify --all sets it, the line is '<id>  <verdict>  <folder>'. Every
+# other caller, prune and discard among them, reads the two fields. Each finding goes to stderr as
+# '<id>: ...'.
+# A session without SEAL that no line of the MANIFEST beside it names is recording, unsealed or
+# unknown, as recorder_state finds its recorder. Any other is sealed: ok, or changed when
+#   - its SEAL is missing;
+#   - its folder cannot be read, or holds an entry the seal does not cover;
+#   - SHA256SUMS cannot be read, or holds a line that names no file of a session;
+#   - a file SHA256SUMS names is missing, not a regular file, not 0400 or of another sum;
+#   - SHA256SUMS or SEAL is not 0400;
+#   - SHA256SUMS does not have the sum SEAL names, or that of its line in the MANIFEST, or no
+#     MANIFEST line can be read for it.
 verify_session() {
     local dir=$1 id=${1##*/} line name want got mode e sum sealed='' mline manifest
     local -A listed=()
@@ -5169,11 +5173,11 @@ verify_session() {
     printf '%s  %s%s\n' "$id" "$VERDICT" "${VERIFY_FOLDER:+  $VERIFY_FOLDER}"
 }
 
-# Print the state that list shows for the session folder DIR: recording, ended or unknown for one
-# that was never sealed, as recorder_state finds its recorder; changed for one whose SEAL is gone,
-# which its MANIFEST line shows; for a sealed one sealed, or changed when a quick look finds a file
-# of SHA256SUMS missing or not 0400, or SHA256SUMS unreadable or without the sum that SEAL names.
-# verify checks every sum.
+# Print the state that list shows for the session folder DIR. One without SEAL is changed when a
+# MANIFEST line shows that it was sealed, else recording, ended or unknown, as recorder_state finds
+# its recorder. One with SEAL is sealed, or changed when a quick look finds a file of SHA256SUMS
+# missing or not 0400, or SHA256SUMS unreadable or without the sum that SEAL names. verify checks
+# every sum.
 list_state() {
     local dir=$1 line name sealed='' sum
     if [[ -L $dir/SEAL || ! -f $dir/SEAL ]]; then
@@ -5338,12 +5342,12 @@ manifest_sums() {
         END { for (id in s) print id "\t" s[id] }' "$manifest" 2> /dev/null)
 }
 
-# Print, for the session ID of which the folder DIR holds no real folder any more and whose last
-# MANIFEST line there holds SUM, '<id>  pruned' when DIR/PRUNED records it with that sum,
+# Print the verdict of the session ID, whose last line in the MANIFEST of the folder DIR holds SUM
+# and which has no real folder there: '<id>  pruned' when DIR/PRUNED records it with that sum,
 # '<id>  moved' when another folder of FOLDERS holds a session folder ID whose SHA256SUMS has that
-# sum, or else '<id>  missing' with the line to append to DIR/PRUNED, stamped NOW, if it was
-# removed on purpose, or with what lies there instead, a symlink or another file; each line ends
-# in '  <folder>' while VERIFY_FOLDER is set. Sets VERDICT.
+# sum, else '<id>  missing'. The line ends in '  <folder>' while VERIFY_FOLDER is set. For a
+# missing one, stderr names what lies there instead, a symlink or another file, or the line to
+# append to DIR/PRUNED, stamped NOW, if it was removed on purpose. Sets VERDICT.
 gone_verdict() {
     local id=$1 sum=$2 dir=$3 now=$4 other copy got
     shift 4
@@ -5375,10 +5379,10 @@ gone_verdict() {
     fi
 }
 
-# Say, for the session folder DIR that verify found not ok and not recording, that a prune was
-# cut short in it, and succeed, when the PRUNED file beside it records its id with the sum of its
-# MANIFEST line, or else of its SHA256SUMS: prune writes that line before it removes the first
-# file, so the folder may hold only some of its files, or none. Fail when PRUNED does not.
+# Succeed, and say that a prune was cut short in the session folder DIR, which verify found not ok
+# and not recording, when the PRUNED file beside it records its id with the sum of its MANIFEST
+# line, or else of its SHA256SUMS. prune writes that line before it removes the first file, so the
+# folder may hold only some of its files, or none.
 cut_short_hint() {
     local dir=$1 id=${1##*/} sum pruned=${1%/*}/PRUNED
     if [[ -L $pruned || ! -f $pruned ]]; then
@@ -5396,21 +5400,20 @@ cut_short_hint() {
     return 1
 }
 
-# tlogger verify [SESSION | --all]: check one session, by default the newest, or every session of
-# the log folder and its engagement folders with --all, and print '<id>  <verdict>' for each (see
-# verify_session); --all adds the folder, '<id>  <verdict>  <folder>': the folder that holds the
+# tlogger verify [SESSION | --all]: check one session, by default the newest, or with --all every
+# session of the log folder and its engagement folders, and print '<id>  <verdict>' for each (see
+# verify_session). --all adds the folder, '<id>  <verdict>  <folder>': the folder that holds the
 # session, or whose MANIFEST names a gone one, shown with ~. Only the log folder's path may hold
-# spaces, so the folder is all after the second two-space gap. --all also reads the MANIFEST of
-# each of these folders and gives each id it names that has no real folder there any more a line
-# of its own (see gone_verdict): by id, the session folders' lines first, then those of the
-# MANIFESTs, the log folder's first. A MANIFEST that is there but cannot be read is named, and
-# counts as changed. A session that is not ok and that PRUNED records is a prune cut short, and
-# verify says so; it counts as changed.
-# Exits 0 when no sealed session changed or is missing and every finished one is sealed; 1 when
-# one changed or is missing, a MANIFEST cannot be read or the sessions cannot be sorted; 4 when
-# none of these but a finished session is unsealed or has no
-# recorder file, naming both counts apart; 3 when there is neither a session nor a MANIFEST line
-# for a gone one. A session still recorded does not count.
+# spaces, so the folder is all after the second two-space gap.
+# --all also gives a line (see gone_verdict) to each id that the MANIFEST of one of these folders
+# names and that has no real folder there. The lines go by id; for one id, those of the session
+# folders come first, then those of the MANIFESTs, each time the log folder's first.
+# A MANIFEST that is there but cannot be read is named, and counts as changed. So does a session
+# that is neither ok nor recording and that PRUNED records: a prune was cut short in it.
+# Exits 1 when a session changed or is missing, a MANIFEST cannot be read or the sessions cannot be
+# sorted; else 4 when a finished session is unsealed or has no recorder file, naming both counts
+# apart; 3 when there is neither a session nor a MANIFEST line for a gone one; else 0. A session
+# still recorded does not count.
 cmd_verify() {
     local dir id kind rest sum folder now changed=0
     local -i unsealed=0 unknown=0 count
@@ -5553,13 +5556,12 @@ cmd_list() {
 # =======================================================
 
 # Exit 1 unless the volume that logdir_mount names, when the config sets it, is mounted and holds
-# the log folder LOGDIR as written: the bash form of the plugin's _tlogger_mount_ok, so that no
-# copy of the logs lands on the disk beneath a volume that is not mounted. The row of
-# TLOGGER_PROC/self/mountinfo (default /proc) that the kernel reaches for that path, as mount_row_of
-# finds it, must be one for that mount point, so that a volume that a later mount hides does not
-# count; an automount point not mounted yet counts as not mounted, and so does a mountinfo that
-# cannot be read. Reads mountinfo alone and looks at nothing under the mount point, so that it never
-# mounts an automount.
+# the log folder LOGDIR as written, so that no copy of the logs lands on the disk beneath a volume
+# that is not mounted. It is the bash form of the plugin's _tlogger_mount_ok. The row that
+# mount_row_of finds for that mount point must be its own, so a volume that a later mount hides
+# does not count. An automount point not mounted yet counts as not mounted, and so does a mountinfo
+# that cannot be read. Reads mountinfo alone and looks at nothing under the mount point, so that it
+# never mounts an automount.
 check_logdir_mount() {
     local mount=$CONFIG_LOGDIR_MOUNT i
     local -i mounted=0
@@ -5816,14 +5818,15 @@ archive_verify() {
 
 # tlogger archive (ENGAGEMENT | --none) [--older-than DAYS] | --verify FILE: pack the sealed
 # sessions of one folder, the engagement folder ENGAGEMENT or with --none the log folder itself,
-# into <log folder>/.archive/<name>-<UTC time>.tar.gz with a .sha256 file beside it, both 0400,
-# through libexec/tlogger_view.py archive-write, which checks the archive before it keeps it; or
-# check an archive with --verify (see archive_verify). With --older-than DAYS it takes only the
-# sessions whose id names a start more than DAYS x 24 hours ago. It never takes the config's
-# engagement, and changes, moves and removes nothing. It checks, in this order, and refuses with
-# nothing written: the log folder, logdir_mount, the folders, a session to take, the verdict of
-# each one, which must be ok, the files it would copy, .archive, python3 and the archive's name.
-# Exits 0 when done, 1 for a refusal, 2 for a usage error, 3 without a log folder or a session.
+# into <log folder>/.archive/<name>-<UTC time>.tar.gz with a .sha256 file beside it, both 0400.
+# libexec/tlogger_view.py archive-write checks the archive before it keeps it. --verify checks an
+# archive instead (see archive_verify). --older-than DAYS takes only the sessions whose id names a
+# start more than DAYS x 24 hours ago. It never takes the config's engagement, and changes, moves
+# and removes nothing.
+# It checks, in this order, and refuses with nothing written: the log folder, logdir_mount, the
+# folders, a session to take, the verdict of each one, which must be ok, the files it would copy,
+# .archive, python3 and the archive's name. Exits 0 when done, 1 for a refusal, 2 for a usage
+# error, 3 without a log folder or a session.
 cmd_archive() {
     local engagement='' file='' days='' dir out stamp sum word archives
     local -i none=0 verify=0 count=0 days_set=0 refused=0
@@ -5933,8 +5936,8 @@ cmd_archive() {
 
 # Print the last line of the file PRUNED whose fields after the UTC time start with WANT, such as
 # '<id>  <sum>  ', or nothing. A PRUNED that is a symlink, not a regular file or unreadable
-# holds no line. prune reads it to finish a prune cut short; verify --all can read it for the
-# sessions whose folders are gone.
+# holds no line. prune reads it to finish a prune cut short, and verify to find one and to tell
+# which gone sessions were pruned.
 pruned_line() {
     # Byte ranges, so that no locale widens [0-9].
     local LC_ALL=C file=$1 want=$2 line last=''
@@ -6024,10 +6027,10 @@ prune_entry_reason() {
 }
 
 # Succeed when the session folder DIR, not ok for verify, is a prune cut short that prune may
-# finish with the archive: PRUNED_FILE holds a line for its id with the SHA-256 of its archived
-# SHA256SUMS, the archive's file name and SHA-256, and every entry left in it is a regular file
-# of this user's with one link that is either transcript.txt, or 0400 and archived with the same
-# sum: a file its archived SHA256SUMS lists, SHA256SUMS or SEAL. Sets FINISH_LINE to that line.
+# finish with the archive. PRUNED_FILE must hold a line for its id with the SHA-256 of its archived
+# SHA256SUMS and the archive's file name and SHA-256. Every entry left must pass
+# prune_entry_reason and be transcript.txt, or 0400 and archived with the same sum: a file its
+# archived SHA256SUMS lists, SHA256SUMS or SEAL. Sets FINISH_LINE to that line.
 prune_finish_ok() {
     local dir=$1 id=${1##*/} e name want mode got
     FINISH_LINE=
@@ -6061,14 +6064,16 @@ prune_finish_ok() {
 }
 
 # Set ACTION for the session folder DIR of FOLDER, as the plan of prune shows it: remove, finish
-# (see prune_finish_ok), or keep with REASON, the first that holds of: its folder, which must be
-# this user's, no symlink, closed to its group and others, and open to this user; its verdict,
-# which must be ok; the archive, which must hold it with the sum of its SEAL and MANIFEST line;
-# its entries, which may only be the files its SHA256SUMS lists, SHA256SUMS, SEAL and
-# transcript.txt; and each entry (see prune_entry_reason). A whole session is remove even when
-# PRUNED holds a line for it, as after a restore, or a prune stopped before its first removal:
-# each removal gets its own line. VERIFY_OUT holds verify's lines about a session kept for its
-# verdict. Reads and changes nothing else.
+# (see prune_finish_ok), or keep with REASON, the first of these that fails:
+#   - its folder is this user's, no symlink, not writable by its group or others, and open to this
+#     user;
+#   - its verdict is ok;
+#   - the archive holds it with the sum of its SEAL and MANIFEST line;
+#   - its entries are only the files its SHA256SUMS lists, SHA256SUMS, SEAL and transcript.txt;
+#   - each entry passes prune_entry_reason.
+# A whole session is remove even when PRUNED holds a line for it, as after a restore, or a prune
+# stopped before its first removal: each removal gets its own line. VERIFY_OUT holds verify's
+# lines about a session kept for its verdict. Changes nothing.
 prune_session() {
     local dir=$1 id=${1##*/} mode out verdict sealed mline e name a ok
     local -a allowed
@@ -6170,11 +6175,11 @@ archive_changed() {
         "prune again"
 }
 
-# Set ARCH_PARENT to the folder that holds the archive at ARCH_PATH itself, when that is a symlink,
-# and ARCH_FS to the type of its file system. Exit 1 when that is in memory, which a restart
-# empties, unless the logs lie there too, or an overlay, whose upper layer may be in memory as on a
-# live system, unless the logs lie on the same one. It does not look below the file system: at a
-# container file, a loop device, zram or a FUSE folder in memory.
+# Set ARCH_PARENT to the folder that holds the archive, behind any symlink at ARCH_PATH, and
+# ARCH_FS to the type of its file system. Exit 1 when that cannot be told; when it is in memory,
+# which a restart empties, unless the logs lie there too; or when it is an overlay, whose upper
+# layer may be in memory as on a live system, unless the logs lie on the same one. It does not look
+# below the file system: at a container file, a loop device, zram or a FUSE folder in memory.
 archive_place() {
     local path logs dev logs_dev
     # The x keeps a line end of the name.
@@ -6274,13 +6279,13 @@ prune_record() {
     sync -- "$PRUNED_FILE" 2> /dev/null || return 2
 }
 
-# Remove the session folder DIR of FOLDER, which the plan marked WANT, remove or finish. Checks
-# it again first and exits 1, removing nothing, when its mark changed, or then the archive, which
-# archive_on_disk looked at, as its identity shows. For remove, it appends its
-# PRUNED line, synced, before any removal; for finish, the line PRUNED holds stands. Prints that
-# line on stdout. Then it removes each file by its own name with unlink, the files its archived
-# SHA256SUMS lists, in that order, then transcript.txt, SHA256SUMS and SEAL, and the folder with
-# rmdir; for finish, only the files still there. The first removal that fails exits 1.
+# Remove the session folder DIR of FOLDER, which the plan marked WANT, remove or finish. First it
+# checks both again, and exits 1, removing nothing, when the mark of DIR changed or the archive is
+# not the one archive_on_disk looked at. For remove, it appends its PRUNED line, synced, before
+# any removal; for finish, the line PRUNED holds stands. It prints that line on stdout. Then it
+# removes each file by its own name with unlink: the files its archived SHA256SUMS lists, in that
+# order, then transcript.txt, SHA256SUMS and SEAL; for finish, only those still there. The folder
+# goes last, with rmdir. The first removal that fails exits 1.
 prune_one() {
     local dir=$1 want=$2 id=${1##*/} line stamp name f
     local -a names
@@ -6327,15 +6332,15 @@ prune_one() {
 # log folder itself, that the archive FILE holds, checked whole and made of that same folder.
 # It prints the plan, one line per session of the selection, remove, finish or keep with a
 # reason, and what stays; without --delete it writes nothing. It is all or nothing: one kept
-# session keeps them all. With --delete and the folder's name, from --confirm or typed at the
-# question on a terminal, it makes sure that the archive is on its disk (see archive_on_disk), then
-# works session by session, oldest first, as long as the archive stays the same, with HUP, INT,
-# PIPE, QUIT and TERM ignored (see prune_one), and writes a line in the folder's PRUNED before it
-# removes a session. It never runs rm, chmod or a glob to remove, and never touches the MANIFEST,
-# PRUNED's lines, the folders above the sessions, .archive or an archive. Exits 0 when done or for a
-# dry run that --delete would carry out when the archive can be flushed, 1 for a refusal, a failure
-# or a wrong name, 2 for a usage error or a missing --confirm off a terminal, 3 without a log folder
-# or a session.
+# session keeps them all.
+# --delete needs the folder's name, from --confirm or typed at the question on a terminal. Once it
+# has made sure that the archive is on its disk (see archive_on_disk), it removes session by
+# session, oldest first (see prune_one), with HUP, INT, PIPE, QUIT and TERM ignored, as long as the
+# archive stays the same. It never runs rm, chmod or a glob to remove, and never touches the
+# MANIFEST, PRUNED's lines, the folders above the sessions, .archive or an archive.
+# Exits 0 when done or for a dry run that --delete would carry out when the archive can be flushed,
+# 1 for a refusal, a failure or a wrong name, 2 for a usage error or a missing --confirm off a
+# terminal, 3 without a log folder or a session.
 cmd_prune() {
     local engagement='' file='' days='' confirm='' dir answer word stays
     local -i none=0 count=0 days_set=0 delete=0 confirm_set=0 file_set=0 held=0 i
@@ -6474,21 +6479,20 @@ discard_manifest() {
 }
 
 # Exit 1 when a process under TLOGGER_PROC (default /proc) writes the logs of the session folder
-# DIR, whose id is ID, whatever its name, so that a recorder binary under another name counts,
-# while a scriptreplay of the session or a less of its output.raw, which only read, do not. A
-# process writes them when one of its fds holds DIR's output.raw, timing or input.raw open for
-# writing: one find over every <pid>/fd/ picks the entries whose link ends in /output.raw,
-# /timing or /input.raw, by -lname, which reads the link and stats nothing; of those, only one
-# whose <pid>/fdinfo/<fd> has a line 'flags:' with O_WRONLY or O_RDWR in the low two bits of its
-# octal value is then followed, so that a hung mount behind a file a reader holds cannot block
-# it, and it counts when it resolves, by device and inode, to one of the three files of DIR.
-# Its refusal says that a process holds the logs open for writing. A process named exactly script in
-# <pid>/stat, between the first '(' and the last ')', as the plugin's handshake reads it, also
-# writes them when an argument of its cmdline is DIR/output.raw as written, as the handshake
-# looks for it, or another path ending in /output.raw to the same file, by device and inode, as
-# a session named by a path spelled otherwise has. Only real folders <pid>, fd and fdinfo with
-# real files stat, cmdline and fdinfo count; what cannot be read is skipped, as the fd/ of
-# another user's process is.
+# DIR, whose id is ID. One that only reads them, such as a scriptreplay of the session or a less of
+# its output.raw, does not count. A process writes them when one of these holds:
+#   - One of its fds holds DIR's output.raw, timing or input.raw open for writing, whatever the
+#     process is called, so that a recorder binary under another name counts. One find over every
+#     <pid>/fd/ picks the links that end in /output.raw, /timing or /input.raw, by -lname, which
+#     reads the link and stats nothing. Only one that <pid>/fdinfo/<fd> shows open for writing is
+#     followed, so that a hung mount behind a file a reader holds cannot block it. It counts when
+#     it resolves, by device and inode, to one of the three files of DIR.
+#   - It is named exactly script in <pid>/stat, between the first '(' and the last ')', as the
+#     plugin's handshake reads it, and an argument of its cmdline is DIR/output.raw as written, as
+#     the handshake looks for it, or another path ending in /output.raw to the same file, by device
+#     and inode, as a session named by a path spelled otherwise has.
+# Only real folders <pid>, fd and fdinfo with real files stat, cmdline and fdinfo count; what
+# cannot be read is skipped, as the fd/ of another user's process is.
 discard_writer() {
     # Byte ranges, so that no locale widens [0-9] or [0-7].
     local LC_ALL=C dir=$1 id=$2 want=$1/output.raw p line comm a got key name hit fd info
@@ -6546,8 +6550,8 @@ discard_writer() {
     if (( ${#hits[@]} == 0 )); then
         return 0
     fi
-    # The open mode first, from fdinfo, which touches no file system: only a link open for
-    # writing is followed, so that a hung mount behind a file that a reader holds never blocks.
+    # The open mode comes from fdinfo, which touches no file system; only a link open for writing
+    # is followed.
     writers=()
     for hit in "${hits[@]}"; do
         fd=${hit##*/} p=${hit%/fd/*}
@@ -6605,19 +6609,23 @@ discard_now() {
 # Exit 1 with the first refusal of discard for the session folder DIR, else set DISCARD_STATE to
 # unsealed or unknown. BY_ID is 1 when the folder that holds it is the log folder LOGDIR or an
 # engagement folder: for a session named by its id, or by a path that discard_in_logdir finds
-# there. In this order: for BY_ID, the volume of
-# logdir_mount (see check_logdir_mount); the folder that holds it (see check_closed_dir); its
-# folder, which must be this user's, no symlink, closed to its group and others, sticky bit or
-# not, and open to this user; a seal, which a SEAL, a SHA256SUMS, a temp file of either or a line
-# in the MANIFEST beside it shows, then a log of mode 0400, as seal leaves it, and for BY_ID a
-# line in the MANIFEST of the log folder or of any engagement folder, as for a sealed session
-# moved by hand; its verdict, which must be unsealed or unknown; no process that writes its
-# output.raw (see discard_writer); for unknown, no change to the folder or an entry in the last
-# 10 minutes, by the later of mtime and ctime, as a terminal that writes no recorder file may
-# still record; its entries, which may only be SEAL_FILES, transcript.txt and
-# transcript.txt.part, each a regular file of this user's, no symlink, with one link (see
-# prune_entry_reason); and PRUNED_FILE (see check_pruned_file), of this user's with one link, in
-# a folder this user may write in. Reads and changes nothing else; discard runs it twice.
+# there. It checks, in this order:
+#   - for BY_ID, the volume of logdir_mount (see check_logdir_mount);
+#   - the folder that holds it (see check_closed_dir);
+#   - its folder: this user's, no symlink, not writable by its group or others, sticky bit or not,
+#     and open to this user;
+#   - no seal: no SEAL, no SHA256SUMS, no temp file of either and no line in the MANIFEST beside it;
+#     then no log of mode 0400, as seal leaves it; and for BY_ID no line in the MANIFEST of the log
+#     folder or of any engagement folder, as for a sealed session moved by hand;
+#   - its verdict, which must be unsealed or unknown;
+#   - no process that writes its logs (see discard_writer);
+#   - for unknown, no change to the folder or an entry in the last 10 minutes, by the later of
+#     mtime and ctime, as a terminal that writes no recorder file may still record;
+#   - its entries: only SEAL_FILES, transcript.txt and transcript.txt.part, each of which passes
+#     prune_entry_reason;
+#   - PRUNED_FILE (see check_pruned_file), of this user's with one link, in a folder this user may
+#     write in.
+# Changes nothing; discard runs it twice.
 discard_check() {
     local dir=$1 by_id=$2 id=${1##*/} parent=${1%/*} mode e name ok f verdict now t m c links
     local -a entries=() times=()
@@ -6759,9 +6767,9 @@ discard_show() {
         start "$start" length "$(list_duration "$dir")" commands "$count"
 }
 
-# Exit 1 for the file F of the session folder DIR, whose id is ID, that discard could not
-# remove: run discard again while the folder, the current one, still holds output.raw and
-# timing, as a session folder does, or else remove the rest by hand, since discard no longer
+# Exit 1 for the file F of the session folder DIR, whose id is ID, that discard could not remove.
+# Says to run discard again while the folder, which must be the current one, still holds output.raw
+# and timing, as a session folder does; else to remove the rest by hand, since discard no longer
 # finds it.
 discard_cut() {
     local f=$1 dir=$2 id=$3
@@ -6785,13 +6793,12 @@ discard_same() {
 }
 
 # Succeed when the folder that holds the session folder DIR, named by its path, is the log folder
-# or a folder in it, as an engagement folder is, by device and inode (stat -L of the folder and
-# of the folder above it, against the log folder's), not by path, so that a symlink, a second
-# mount or a bind mount of the log folder is caught too; discard then gives the session the
-# checks of one named by its id, and LOGDIR is the log folder as written. The log folder is the
-# config's logdir, else the default; one that does not exist never matches. Needs zsh and HOME,
-# as resolve_paths does, and exits 1 for an unsafe config, as resolve_logdir does, since discard
-# could not tell where the log folder lies.
+# or a folder in it, as an engagement folder is; discard then gives the session the checks of one
+# named by its id. Compares device and inode, not paths, so that a symlink, a second mount or a
+# bind mount of the log folder is caught too. Sets LOGDIR to the log folder as written: the
+# config's logdir, else the default. One that does not exist never matches. Needs zsh and HOME, as
+# resolve_paths does. Exits 1 for an unsafe config, since discard could not tell where the log
+# folder lies.
 discard_in_logdir() {
     local parent=${1%/*} real out up upup
     parent=${parent:-/}
@@ -6812,18 +6819,18 @@ discard_in_logdir() {
 # never the newest by default; a path whose folder is the log folder or a folder in it gets the
 # checks of an id (see discard_in_logdir). It takes the folder's device and inode at once, refuses
 # what discard_check refuses, shows the session (see discard_show) and goes on only once you type
-# its id, or give it as --confirm ID. Then, with HUP, INT, PIPE, QUIT and TERM ignored, it goes
-# into the folder, which must still be that one, takes the lock that seal takes (see
-# lock_session), waiting up to 10 seconds, checks that the path still names that folder, checks
-# the session again and the path once more. It appends '<UTC time>  <id>  -  -  -  discarded
-# <state> by tlogger <version>' to the PRUNED beside it, synced (see prune_record), prints that
-# line, and removes each file by its own name, relative to the folder, with unlink, in the order
-# of DISCARD_ORDER, then the folder by its name with rmdir from the folder above it, and only
-# then lets the lock go. Output that cannot be written never stops the removal. It never runs
-# rm, chmod or a glob to remove, and never touches the MANIFEST, other sessions, .archive or an
-# archive. Exits 0 when done, 1 for a refusal, a failure, a wrong id, a session it does not find
-# or a lock it cannot have, 2 for a usage error or a missing --confirm off a terminal, 3 without
-# a log folder.
+# its id, or give it as --confirm ID.
+# Then, with HUP, INT, PIPE, QUIT and TERM ignored, it goes into the folder, which must still be
+# that one, takes the lock that seal takes (see lock_session), and checks the path, the session and
+# the path once more. It appends '<UTC time>  <id>  -  -  -  discarded <state> by tlogger <version>'
+# to the PRUNED beside it, synced, and prints that line. It removes each file by its own name,
+# relative to the folder, with unlink, in the order of DISCARD_ORDER, then the folder by its name
+# with rmdir from the folder above it, and only then lets the lock go. Output that cannot be
+# written never stops the removal. It never runs rm, chmod or a glob to remove, and never touches
+# the MANIFEST, other sessions, .archive or an archive.
+# Exits 0 when done, 1 for a refusal, a failure, a wrong id, a session it does not find or a lock
+# it cannot have, 2 for a usage error or a missing --confirm off a terminal, 3 without a log
+# folder.
 cmd_discard() {
     local session='' confirm='' answer dir id stamp line f ident here
     local -i count=0 confirm_set=0 by_id=1
