@@ -480,13 +480,33 @@ assert_doctor() {
     mount_row 8:17 "$V/work" ext4 /dev/sdb1
     run_tlogger doctor
     assert_doctor 1
-    assert_check log volume warn "$V/work"
+    assert_check log volume warn "$V/work/evidence" 'is hidden by another mount' "$V/work,"
     assert_check log encryption warn 'no encryption found above sdb1'
+    # No recording creates a missing folder there.
+    rmdir "$V/work/evidence/tlogger"
+    run_tlogger doctor
+    assert_doctor 1
+    assert_check log folder warn 'does not exist'
+    mkdir -m 700 "$V/work/evidence/tlogger"
     # And a volume on top of that one holds it again.
     MOUNT_PARENT=$MOUNT_ID mount_row 254:0 "$V/work/evidence" ext4 "$LUKS_SOURCE"
     run_tlogger doctor
     assert_doctor 0
     assert_check log encryption ok LUKS2
+}
+
+@test "of two mounts at the point of logdir_mount the upper one counts, whatever the order" {
+    local id
+    root_on_lvm
+    id=$MOUNT_ID
+    mkdir -p "$V/evidence/tlogger"
+    chmod 700 "$V/evidence/tlogger"
+    write_config "logdir=$V/evidence/tlogger"$'\n'"logdir_mount=$V/evidence"$'\n'
+    MOUNT_PARENT=$(( id + 2 )) mount_row 254:0 "$V/evidence" ext4 "$LUKS_SOURCE"
+    MOUNT_PARENT=$id mount_row 0:60 "$V/evidence" autofs systemd-1
+    run_tlogger doctor
+    assert_doctor 0
+    assert_check log volume ok "$V/evidence"
 }
 
 @test "a mount stacked on / does not hold the log folder, and two root mounts are unknown" {

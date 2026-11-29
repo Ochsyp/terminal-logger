@@ -195,6 +195,34 @@ scan() {
         'bash -c "true;script -q"'
         "echo it\\'s; script -q"
         'echo "a \" b"; script -q'
+        "echo \$'it\\'s'; script -q"
+        "echo \$'\"'; script -q"
+        'cmd=(script -qf "$log"); exec "${cmd[@]}"'
+        'typeset -a cmd=(script -q -f $log)'
+        'cmd=(script out.raw) && exec $cmd'
+        "readonly cmd='exec script -q x'; eval \$cmd"
+        'local cmd="exec script -q -f $log"'
+        "cmd='exec script -q x'; eval \$cmd"
+        'MSG="my test session" script -qf x.log'
+        "PS1='rec [ %~ ] ' script -q"
+        'LOGDIR="$HOME/Pen test local" exec script -qf x'
+        'TITLE="work for client" script -q x'
+        'TITLE="work for script in hand" script -q x'
+        'LOG=~/Pen\ test script -q'
+        "PS1='it\"s test' script"
+        'source <(echo "exec script -q x")'
+        'echo "exec script -q x" | zsh'
+        "echo text' ; script -q"
+        "echo bye' EXIT; if true; then exec script -q x; fi"
+        "echo \"\${x:-\"don't\"}\"; script -q"
+        'echo "a"; echo "b" && script -q'
+        'local script; script -q'
+        'for script in a b; do script -q $script; done'
+        'which script && script -q'
+        'type script >/dev/null || true; exec script -q'
+        'plugins=(git script zsh); script -q'
+        'echo started `script -q`'
+        'printf "%s" "$(script -q)"'
         "echo 'a \\'; script -q"
     )
     local expected=none i
@@ -244,8 +272,11 @@ scan() {
         'printf "%s\n" "run; script first"'
         'if true; then echo "the script is here"; fi'
         'true && { echo "the script is here"; }'
-        'echo "it is $(date) script time"'
-        'echo hi >&2 script'
+        'echo "the $name script is here" "and there" again'
+        'source ${DIR}script x'
+        '[[ -f ${DIR}script ]] && source ${DIR}script'
+        'cp ${n}script /tmp'
+        '${ROOT}/bin/script x'
         'source script'
         '. script'
         'which script'

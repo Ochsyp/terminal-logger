@@ -110,13 +110,32 @@ make_plugin_release() {
     assert_block_on_top "$RC"
 }
 
+@test "a job of .zshenv that prints after zsh has ended goes on to its end" {
+    need zsh
+    local i
+    printf 'alias ll=ls\n' > "$RC"
+    # shellcheck disable=SC2016 # zsh expands it, not bash.
+    printf '%s\n' '(sleep 2; print one; print two; : > "$HOME/done") &!' > "$HOME/.zshenv"
+    run_tlogger status 3>&-
+    [ "$status" -eq 3 ]
+    for (( i = 0; i < 50; i++ )); do
+        if [[ -e $HOME/done ]]; then
+            break
+        fi
+        sleep 0.2
+    done
+    [ -e "$HOME/done" ]
+}
+
 @test "what .zshenv prints in the form of an answer does not count over the answer of zsh" {
     need zsh
     need symlinks
     local rest
     printf 'alias ll=ls\n' > "$RC"
-    for rest in 'TLOGGER_Q:ZDOTDIR=/nowhere' 'TLOGGER_Q:END=0' 'TLOGGER_Q:END=124'; do
-        printf 'print -r -- %s\n' "$rest" > "$HOME/.zshenv"
+    for rest in 'TLOGGER_Q:ZDOTDIR=/nowhere' 'TLOGGER_END:=0' 'TLOGGER_END:=124' \
+        'TLOGGER_END:1234=0'; do
+        # On stdout, and where the answer goes.
+        printf '%s\n' "print -r -- $rest" "print -r -u 37 -- $rest 2> /dev/null" > "$HOME/.zshenv"
         run_tlogger status
         [ "$status" -eq 3 ]
         [[ $stderr != *'zsh reported'* && $stderr != *'did not answer'* ]]

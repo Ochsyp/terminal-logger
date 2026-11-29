@@ -990,6 +990,16 @@ assert_kept() {
     assert_archived 1 session "$SHOWN/acme"
 }
 
+@test "archive --verify shows a home that is a symlink as ~, also in the real path of an archive" {
+    need symlinks
+    need python3
+    mv "$HOME" "$BATS_TEST_TMPDIR/real-home"
+    ln -s real-home "$HOME"
+    run_tlogger archive --verify "$BATS_TEST_TMPDIR/real-home/none.tar.gz"
+    [ "$status" -eq 1 ]
+    [ "$stderr" = 'tlogger: ~/none.tar.gz does not exist' ]
+}
+
 @test "archive and prune refuse a volume of logdir_mount that a later mount hides" {
     need modes
     need python3

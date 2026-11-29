@@ -1149,6 +1149,25 @@ changed_release() {
     done
 }
 
+@test "a release that cannot be moved back is left beside its place, whole, and named" {
+    need symlinks
+    local old
+    changed_release
+    # shellcheck disable=SC2016 # The stand-in expands it.
+    stand_in_mv 'case $SRC in */.build.* | */.old.*) exit 1 ;; esac'
+    install_standing_in "$SRC"
+    [ "$status" -eq 1 ]
+    old=$(find "$DATA/releases" -mindepth 1 -maxdepth 1)
+    [[ $old == */.old.* ]]
+    (cd "$old" && sha256sum --quiet --check MANIFEST)
+    [ "$(sha_of "$old/lib/tlogger.zsh")" = "$OLD_PLUGIN" ]
+    [[ $stderr == *"tlogger: warning: the old release is left as ~/${old#"$HOME"/}; move it to"* ]]
+    # As the message says, or the next install puts a release there again.
+    install_from "$SRC"
+    [ "$status" -eq 0 ]
+    (cd "$DATA/current" && sha256sum --quiet --check MANIFEST)
+}
+
 @test "a signal while install replaces a release leaves one whole release and no temp folder" {
     need symlinks
     local which sig
@@ -1265,6 +1284,35 @@ changed_release() {
         [ -z "$(find "$DATA" ! -type l -perm /022)" ]
         (cd "$DATA/current" && sha256sum --quiet --check MANIFEST)
     done
+}
+
+@test "install passes a file of the code that is closed, and names one that it cannot close" {
+    need symlinks
+    need modes
+    local real
+    printf 'alias ll=ls\n' > "$RC"
+    make_source_tree "$BATS_TEST_TMPDIR/src" 0.0.1
+    install_from "$BATS_TEST_TMPDIR/src"
+    [ "$status" -eq 0 ]
+    mkdir "$DATA/releases/other"
+    printf 'x\n' > "$DATA/releases/other/file"
+    chmod 644 "$DATA/releases/other/file"
+    # chmod fails for that file, as for another user's.
+    STAND_INS="$BATS_TEST_TMPDIR/stand-ins"
+    mkdir -p "$STAND_INS"
+    real=$(command -v chmod)
+    # shellcheck disable=SC2016 # The stand-in expands it.
+    printf '%s\n' '#!/usr/bin/env bash' \
+        'for f; do [[ $f != */other/file ]] || exit 1; done' \
+        'case " $* " in *" -R "*) exit 1 ;; esac' "exec '$real' \"\$@\"" > "$STAND_INS/chmod"
+    chmod 755 "$STAND_INS/chmod"
+    install_standing_in "$BATS_TEST_TMPDIR/src"
+    [ "$status" -eq 0 ]
+    chmod 666 "$DATA/releases/other/file"
+    install_standing_in "$BATS_TEST_TMPDIR/src"
+    [ "$status" -eq 1 ]
+    [[ $stderr == *'tlogger: cannot take the write permission of group and others from'* ]]
+    [[ $stderr == *'~/.local/share/tlogger/releases/other/file' ]]
 }
 
 @test "a home that is a symlink is shown as ~ in the paths that come from the source tree too" {
