@@ -27,8 +27,8 @@ Each version is the GitHub release `vX.Y.Z`.
 
 - The transcript keeps lines that it lost: text printed below or above a scroll region, where the
   cursor jumped into the region and later text overwrote other lines, and the end of an unfinished
-  line when the terminal gets narrower. It no longer joins two lines of which one had moved, as after
-  insert line, delete line or a scroll of part of the screen.
+  line when the terminal gets narrower. It no longer joins two lines of which one had moved, as
+  after insert line, delete line or a scroll of part of the screen.
 - `tlogger show` shows a session in a folder that you cannot write in, as on a disk mounted
   read-only. A command that takes the newest session says so when it is still being recorded. A
   signal as a replay ends no longer leaves the terminal as the replay had it.
