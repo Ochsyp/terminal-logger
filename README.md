@@ -208,6 +208,17 @@ any tlogger block. If you have edited the rc above the old block's place since, 
 block back by hand. To undo the move of the backup, `mv` the file back and `chmod` it to the old
 mode, which the summary prints. Terminals already open keep the old logger until closed.
 
+For the move, `install` renames the backup into a private folder beside it, `.tlogger-move.` and
+six letters or digits, copies it from there, flushes the copy to the disk and then removes the
+renamed one. Nothing is removed at the old path, so a file that lands there meanwhile stays.
+
+- When the move fails, or HUP, INT, PIPE or TERM stops it, the backup goes back to its path.
+- When something else lies at that path by then, the backup stays in that folder, and a message
+  names it.
+- After a power loss or `kill -9`, the backup may be in that folder without a message. The next
+  `install --quarantine` with the same FILE names it, and leaves it there for you to move back.
+- A program that has the backup open and writes to it as it is removed loses what it writes.
+
 ### Uninstall
 
 ```bash
