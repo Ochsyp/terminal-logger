@@ -5,7 +5,7 @@
 #
 # The texts of phase 11 that these tests pin:
 # - The uninstall plan names the state folder in the line KEEP_STATE below, and the result in
-#   the line KEPT_STATE: uninstall deletes no log; tlogger prune removes the sessions an archive
+#   the line KEPT_STATE, and the plan names open terminals in OPEN_LINE: uninstall deletes no log; tlogger prune removes the sessions an archive
 #   holds, and tlogger discard one session that is not sealed.
 # - help has a row for archive and one for prune, each starting '  archive' or '  prune' at the
 #   start of a line, names their options --older-than, --verify, --archive, --delete and
@@ -22,6 +22,7 @@ SKEL_FIXTURE="$REPO_ROOT/tests/fixtures/skel-zshrc"
 
 # The line of the uninstall plan, and of its result, that names the state folder.
 KEEP_STATE='  keep:    ~/.local/state/tlogger (logs and rc backups; uninstall deletes none of them)'
+OPEN_LINE='  open:    a terminal still recorded cannot seal its session after this; end it first with exit, Ctrl+D or tlogger stop'
 KEPT_STATE='  kept:    ~/.local/state/tlogger (logs and rc backups; tlogger prune removes'
 KEPT_STATE+=' the sessions that an archive holds, when the engagement rules allow it)'
 
@@ -798,6 +799,7 @@ list_releases() {
     grep -qxF "  ~/.local/share/tlogger/releases/$VERSION_TEXT/bin/tlogger" <<< "$output"
     grep -qxF -- '-# >>> tlogger >>>' <<< "$output"
     grep -qxF "$KEEP_STATE" <<< "$output"
+    grep -qxF "$OPEN_LINE" <<< "$output"
     [ "$(sha_of "$RC")" = "$before" ]
     [ -L "$DATA/current" ]
     [ -f "$RELEASE/bin/tlogger" ]
@@ -1016,6 +1018,24 @@ list_releases() {
     done
     [ "$(readlink "$DATA/current")" = releases/0.0.3 ]
     [ "$(list_releases)" = "0.0.2 0.0.3" ]
+}
+
+@test "install says that open terminals keep the release before it, only when it switches" {
+    need symlinks
+    local v
+    printf 'alias ll=ls\n' > "$RC"
+    for v in 0.0.1 0.0.2; do
+        make_source_tree "$BATS_TEST_TMPDIR/src-$v" "$v"
+    done
+    install_from "$BATS_TEST_TMPDIR/src-0.0.1"
+    [ "$status" -eq 0 ]
+    [[ $output != *'terminals already open'* ]]
+    install_from "$BATS_TEST_TMPDIR/src-0.0.2"
+    [ "$status" -eq 0 ]
+    grep -qxF '  open:      terminals already open keep tlogger 0.0.1 until you close them' <<< "$output"
+    install_from "$BATS_TEST_TMPDIR/src-0.0.2"
+    [ "$status" -eq 0 ]
+    [[ $output != *'terminals already open'* ]]
 }
 
 @test "install from a release older than the current one is refused and switches nothing" {

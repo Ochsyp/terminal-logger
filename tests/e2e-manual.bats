@@ -272,7 +272,8 @@ pty_run 'tlogger stop'
 pty_out_has "tlogger: this is a nested shell in session $PTY_ID; type exit to leave it, then run tlogger stop in the main shell" ||
     pty_fail 'tlogger stop in the nested zsh did not refuse'
 pty_run '(tlogger stop)'
-pty_out_has 'tlogger: tlogger stop does not work in a subshell' || pty_fail 'tlogger stop in a subshell did not refuse'
+pty_out_has 'tlogger: tlogger stop does not work in a subshell; run it outside the ( ), in the main shell' ||
+    pty_fail 'tlogger stop in a subshell did not refuse'
 pty_send exit
 pty_end $nested
 sessions=($HOME/.local/state/tlogger/sessions/*(N))
@@ -653,4 +654,52 @@ EOF
     start_and_exit
     [ "$(stat -c %a "$SESSIONS")" = 700 ]
     one_session
+}
+
+@test "a config that is a symlink makes tlogger start refuse, and a correct line lets it record" {
+    mv "$CONFIG" "$HOME/real-config"
+    ln -s "$HOME/real-config" "$CONFIG"
+    drive << 'EOF'
+pty_shell
+pty_run 'tlogger start'
+(( PTY_STATUS == 1 )) || pty_fail "tlogger start returned $PTY_STATUS"
+pty_out_has 'tlogger: NOT recording this terminal: ~/.config/tlogger/config is a symlink or not a regular file; no setting of it counts until that is fixed' ||
+    pty_fail 'no refusal that names the config'
+# The config as a regular file, with a log folder of its own: the same terminal records.
+pty_run 'rm ~/.config/tlogger/config; mv ~/real-config ~/.config/tlogger/config'
+pty_begin 'tlogger start'
+start=$REPLY
+pty_session
+pty_send exit
+pty_end $start
+(( PTY_STATUS == 0 )) || pty_fail "tlogger start returned $PTY_STATUS"
+EOF
+    one_session
+}
+
+@test "the live logs are 0600 under umask 000, and a closed folder keeps the recording" {
+    drive << 'EOF'
+pty_shell
+pty_run 'umask 000'
+pty_begin 'tlogger start'
+start=$REPLY
+pty_session
+pty_run 'stat -c "%a %n" $TLOGGER_SESSION $TLOGGER_SESSION/{output.raw,timing,input.raw,commands.tsv,recorder,started} | sed "s|/.*/||"'
+for line in "700 $PTY_ID" '600 output.raw' '600 timing' '600 input.raw' '600 commands.tsv' '600 recorder' '600 started'; do
+    pty_out_has "$line" || pty_fail "no line $line in: $PTY_OUT"
+done
+# A marker that cannot be created: the recording goes on, and says so.
+pty_run 'chmod 500 $TLOGGER_SESSION; tlogger stop'
+(( PTY_STATUS == 1 )) || pty_fail "tlogger stop returned $PTY_STATUS"
+pty_out_has "tlogger: cannot write the stop marker in session $PTY_ID; the recording goes on" ||
+    pty_fail 'no notice that the stop marker cannot be written'
+pty_run 'chmod 700 $TLOGGER_SESSION; tlogger status'
+pty_out_has "state: REC $PTY_ID" || pty_fail 'the recording did not go on'
+pty_send exit
+pty_end $start
+(( PTY_STATUS == 0 )) || pty_fail "tlogger start returned $PTY_STATUS"
+EOF
+    one_session
+    [ -f "$DIR/SEAL" ]
+    [ ! -e "$DIR/stop-requested" ]
 }
