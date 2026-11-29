@@ -469,7 +469,8 @@ bash_config_error() {
     need modes
     # Lines that are not key=value and name logdir, logdir_mount or engagement, in any case.
     for line in 'logdir_mount = /srv/work' ' logdir_mount=/srv/work' 'LOGDIR_MOUNT=/srv/work' \
-        'logdir_mount: /srv/work' 'export logdir_mount=/srv/work'; do
+        'logdir_mount: /srv/work' 'export logdir_mount=/srv/work' 'LogDirMount = /srv/work' \
+        'logdir-mount = /srv/work' 'logdir mount = /srv/work'; do
         printf '%s\n' 'mode=auto' "$line" 'logdir=/srv/work/logs' > "$CONFIG"
         load_error
         want="$conf line 2 is not a key=value line; write it as"
@@ -533,6 +534,9 @@ bash_config_error() {
     ln -s "$HOME/elsewhere/gone" "$CONF_DIR"
     load_error
     [ "$output" = "$conf lies in a folder that you cannot search; $want" ]
+    run_tlogger list
+    [ "$status" -eq 1 ]
+    [[ $stderr == *"$conf lies in a folder that you cannot search; fix it by hand" ]]
     # A missing folder hides nothing.
     rm "$CONF_DIR"
     load_error

@@ -420,13 +420,13 @@ _tlogger_check_dir() {
 
 # Make the checks tlogger start runs before it records, in this order: the kill switches, this
 # terminal's state, a terminal, the recorder, a config that cannot be trusted, the volume of
-# logdir_mount, the engagement name, logdir (created when missing only if it is the default or logdir_mount is set) and who else
-# may write in it, the engagement folder (created when missing) and who else may write in it,
-# and the free space and inodes where the session goes; then create the session folder and its
-# empty log files, and check that their modes keep them private. Sets REPLY to the new folder, or
-# to the reason a check failed and returns 1. Needs _tlogger_cfg filled. Creates nothing but a
-# missing logdir and engagement folder until the session folder, which it removes again when
-# that folder or a file in it is not private. Loads zstat of zsh/stat.
+# logdir_mount, the engagement name, logdir (created when missing only if it is the default or
+# logdir_mount is set) and who else may write in it, the engagement folder (created when missing)
+# and who else may write in it, and the free space and inodes where the session goes; then create
+# the session folder and its empty log files, and check that their modes keep them private. Sets
+# REPLY to the new folder, or to the reason a check failed and returns 1. Needs _tlogger_cfg filled.
+# Creates nothing but a missing logdir and engagement folder until the session folder, which it
+# removes again when that folder or a file in it is not private. Loads zstat of zsh/stat.
 _tlogger_preflight() {
     emulate -L zsh
     setopt extendedglob
@@ -1149,12 +1149,13 @@ _tlogger_autostart_why() {
 }
 
 # Autostart: record this new terminal with _tlogger_record, as tlogger start does, unless
-# _tlogger_autostart_why finds a reason not to, in which case it does nothing and prints nothing.
-# A recording that ended, started and exited without stop-requested, exits this shell with the
+# _tlogger_autostart_why finds a reason not to, in which case it does nothing and prints nothing. A
+# recording that ended, started and exited without stop-requested, exits this shell with the
 # recorder's exit status, so that the window closes, and prints only the line of the seal. After a
-# pause or a failure, a failed seal among them, whose notices _tlogger_record prints, it returns 0, and the rest of the rc
-# loads in an ordinary NOREC shell. The exit runs here, one function deep, for the reason tlogger
-# gives for its own. Called once, by the plugin's last lines, after _tlogger_init succeeded.
+# pause or a failure, a failed seal among them, whose notices _tlogger_record prints, it returns 0,
+# and the rest of the rc loads in an ordinary NOREC shell. The exit runs here, one function deep,
+# for the reason tlogger gives for its own. Called once, by the plugin's last lines, after
+# _tlogger_init succeeded.
 _tlogger_autostart() {
     emulate -L zsh
     local REPLY

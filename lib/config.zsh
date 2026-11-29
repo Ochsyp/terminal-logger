@@ -7,19 +7,19 @@
 # stamp_vpn, vpn_ifaces and history_timestamps, with config_dir, the folder that holds the config
 # and the disable file, and with default_logdir, the logdir that applies without a logdir line.
 # Lines are key=value, blank or '#' comments; whitespace around a value is trimmed, a repeated key
-# keeps its first value and an unknown key is ignored. An exported TLOGGER_<KEY in upper case>
-# that is not empty wins over the file. An invalid value, or a line that is not key=value, gets
-# one warning on stderr, and the key keeps its default. The key error holds, for _tlogger_preflight
-# to refuse a recording with, the first of these faults: a file that was not read, in a folder that
+# keeps its first value and an unknown key is ignored. An exported TLOGGER_<KEY in upper case> that
+# is not empty wins over the file. An invalid value, or a line that is not key=value, gets one
+# warning on stderr, and the key keeps its default. The key error holds, for _tlogger_preflight to
+# refuse a recording with, the first of these faults: a file that was not read, in a folder that
 # cannot be searched among them; a line that is not key=value and names logdir, logdir_mount or
-# engagement in any case; or a second line of one of them with another value. It is empty
-# otherwise, also for an invalid logdir, which gets its default. vpn_ifaces is kept as its patterns joined
-# by single spaces. engagement and logdir_mount are empty by default, which means no engagement
-# and no mount check, and an empty value means the same; logdir_mount drops its trailing slashes,
-# but / stays. An invalid value of either is kept as it is, without a warning, so that
-# _tlogger_preflight refuses to record rather than drop the guard. A file that is a symlink, not
-# a regular file, another user's or unreadable is not read. recorder= and TLOGGER_RECORDER exist
-# for the tests. Always returns 0, and runs no command.
+# engagement in any case; or a second line of one of them with another value. It is empty otherwise,
+# also for an invalid logdir, which gets its default. vpn_ifaces is kept as its patterns joined by
+# single spaces. engagement and logdir_mount are empty by default, which means no engagement and no
+# mount check, and an empty value means the same; logdir_mount drops its trailing slashes, but /
+# stays. An invalid value of either is kept as it is, without a warning, so that _tlogger_preflight
+# refuses to record rather than drop the guard. A file that is a symlink, not a regular file,
+# another user's or unreadable is not read. recorder= and TLOGGER_RECORDER exist for the tests.
+# Always returns 0, and runs no command.
 _tlogger_load_config() {
     emulate -L zsh
     setopt extendedglob
@@ -107,7 +107,7 @@ _tlogger_load_config() {
             print -ru2 -- "tlogger: warning: $shown_file line $n is not a key=value line; ignored"
             # The longest name first; logdir is part of logdir_mount.
             key=
-            if [[ $line == *${~ld}[_-]${~mt}* ]]; then
+            if [[ $line == *${~ld}[^A-Za-z0-9/=]#${~mt}* ]]; then
                 key=logdir_mount
             elif [[ $line == *${~ld}* ]]; then
                 key=logdir
