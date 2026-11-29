@@ -630,6 +630,18 @@ assert_doctor() {
     [ -f "${LOGS%/*}" ]
 }
 
+@test "a log folder behind a folder that cannot be searched is unknown, not missing" {
+    if (( EUID == 0 )); then
+        skip "it needs a user other than root"
+    fi
+    root_on_lvm
+    chmod 600 "${LOGS%/*}"
+    run_tlogger doctor
+    chmod 700 "${LOGS%/*}"
+    assert_doctor 1
+    assert_check log folder unknown 'cannot look at it'
+}
+
 @test "a log folder with . or .. in its path is a warning while logdir_mount is set" {
     volume_at ext4 254:0 "$LUKS_SOURCE"
     write_config "logdir=$V/evidence/../evidence/tlogger"$'\n'"logdir_mount=$V/evidence"$'\n'

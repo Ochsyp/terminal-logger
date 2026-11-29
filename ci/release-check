@@ -60,10 +60,14 @@ if [[ -L $tree || ! -d $tree ]]; then
 fi
 # No member may be there twice, in any spelling of its path, nor be a hard link: unpacking would
 # hide both. The lists are read whole, so that no reader that stops early breaks a pipe.
-members=$(tar --force-local -tzf "$archive")
-long=$(tar --force-local -tvzf "$archive")
-if [[ -n $(sed -e 's#//*#/#g' -e ':a' -e 's#/\./#/#' -e 'ta' -e 's#/$##' <<< "$members" |
-    LC_ALL=C sort | uniq -d) ]]; then
+if ! members=$(tar --force-local -tzf "$archive") ||
+    ! long=$(tar --force-local -tvzf "$archive") ||
+    ! twice=$(sed -e 's#//*#/#g' -e ':a' -e 's#/\./#/#' -e 'ta' -e 's#^/##' -e 's#^\./##' \
+        -e 's#/\.$##' -e 's#/$##' <<< "$members" | LC_ALL=C sort | uniq -d); then
+    printf 'ci/release-check: cannot list %s\n' "$archive" >&2
+    exit 1
+fi
+if [[ -n $twice ]]; then
     fail "the archive holds an entry twice"
 fi
 if [[ $'\n'$long == *$'\n'h* ]]; then

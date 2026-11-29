@@ -3559,7 +3559,9 @@ doctor_folder() {
         doctor_not_yet folder
         return 0
     fi
-    info=$(doctor_tool stat -c '%f %u %a' -- "$dir" 2> /dev/null) || rc=$?
+    # In the C locale, so that the reason of a failure can be told: only a missing file or folder is
+    # one that does not exist.
+    info=$(LC_ALL=C doctor_tool stat -c '%f %u %a' -- "$dir" 2>&1) || rc=$?
     if timed_out "$rc"; then
         doctor_stuck folder "$dir"
         return 0
@@ -3575,7 +3577,8 @@ doctor_folder() {
         fi
         if (( rc > 1 )); then
             doctor_no_look "$rc" "$dir"
-        elif (( rc == 0 )); then
+        elif (( rc == 0 )) || [[ $info != *'No such file or directory'* &&
+            $info != *'Not a directory'* ]]; then
             doctor_line unknown folder "doctor cannot look at it; check its owner and mode by hand"
         elif (( create )); then
             doctor_create "$dir"

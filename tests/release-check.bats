@@ -107,8 +107,8 @@ run_check() {
     local again
     build_archive "$VERSION_TEXT"
     unpack
-    # In two spellings of its path: as it is, and with a . in it.
-    for again in "${TREE##*/}/LICENSE" "${TREE##*/}/./LICENSE"; do
+    # In three spellings of its path: as it is, and with a . in it or before it.
+    for again in "${TREE##*/}/LICENSE" "${TREE##*/}/./LICENSE" "./${TREE##*/}/LICENSE"; do
         tar --force-local -cf "$BUILD/twice.tar" -C "${TREE%/*}" "${TREE##*/}"
         tar --force-local -rf "$BUILD/twice.tar" -C "${TREE%/*}" "$again"
         gzip -c "$BUILD/twice.tar" > "$ARCHIVE"
@@ -117,7 +117,6 @@ run_check() {
         [[ $stderr == *'the archive holds an entry twice'* ]]
     done
     need hardlinks
-    # The first file of the archive, which a check that stops at its first hit would report.
     rm "$TREE/LICENSE"
     ln "$TREE/README.md" "$TREE/LICENSE"
     repack
