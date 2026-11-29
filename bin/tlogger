@@ -3549,7 +3549,7 @@ doctor_create() {
 # DIR see doctor_create when CREATE is 1, as the first recording creates it; else it is a warning.
 # Looks at DIR under timeout; it changes nothing.
 doctor_folder() {
-    local dir=$1 info hex uid mode test text
+    local dir=$1 info hex uid mode test text why
     local -i create=$2 rc=0 kind
     if [[ -n $PLACE_STUCK ]]; then
         doctor_stuck folder "$PLACE_STUCK"
@@ -3559,9 +3559,7 @@ doctor_folder() {
         doctor_not_yet folder
         return 0
     fi
-    # In the C locale, so that the reason of a failure can be told: only a missing file or folder is
-    # one that does not exist.
-    info=$(LC_ALL=C doctor_tool stat -c '%f %u %a' -- "$dir" 2>&1) || rc=$?
+    info=$(doctor_tool stat -c '%f %u %a' -- "$dir" 2> /dev/null) || rc=$?
     if timed_out "$rc"; then
         doctor_stuck folder "$dir"
         return 0
@@ -3575,10 +3573,20 @@ doctor_folder() {
             rc=0
             doctor_test -L "$dir" || rc=$?
         fi
+        # Neither is there: the reason of stat tells a missing one from one that cannot be looked at.
+        # In the C locale, set in the subshell, so that restoring the old one warns of nothing; and
+        # without the path, which may hold the same words.
+        why=
+        if (( rc == 1 )); then
+            why=$(export LC_ALL=C; doctor_tool stat -c %f -- "$dir" 2>&1 > /dev/null) || rc=$?
+            if timed_out "$rc"; then
+                rc=2
+            fi
+            why=${why//"$dir"/}
+        fi
         if (( rc > 1 )); then
             doctor_no_look "$rc" "$dir"
-        elif (( rc == 0 )) || [[ $info != *'No such file or directory'* &&
-            $info != *'Not a directory'* ]]; then
+        elif [[ $why != *'No such file or directory'* && $why != *'Not a directory'* ]]; then
             doctor_line unknown folder "doctor cannot look at it; check its owner and mode by hand"
         elif (( create )); then
             doctor_create "$dir"
