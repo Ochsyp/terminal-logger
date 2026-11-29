@@ -953,9 +953,9 @@ The exit status of `verify`:
   which it names on stderr;
 - otherwise 4 when a session is `unsealed` or `unknown`; it names both counts apart on stderr;
 - otherwise 0;
-- 3 for `verify --all`, with `no sessions in <log folder>`, only when it finds neither a session
-  folder nor a `MANIFEST` line that names a session. So a log folder that prune emptied still
-  verifies, with exit 0.
+- 3 without a log folder, or without a session when you name none. `verify --all` says
+  `no sessions in <log folder>` only when it finds neither a session folder nor a `MANIFEST` line
+  that names a session, so a log folder that prune emptied still verifies, with exit 0.
 
 `seal --all` and `verify --all` sort the sessions of every folder by id, so by start time. A
 folder that you made by hand in the log folder counts as an engagement folder when it is named
@@ -1043,7 +1043,8 @@ volume: copy it to other encrypted storage, or hand it over encrypted.
 `tlogger archive --verify FILE` reads the archive as a stream, unpacks nothing and writes
 nothing. It prints `<session>  ok` or `<session>  changed` for each session, exits 0 when every
 one is `ok` and 1 otherwise, and names each fault on stderr. A FILE that is missing, not gzip or
-cut short exits 1. It applies the rules of `tlogger verify` to each session, and also checks:
+cut short exits 1. `archive --verify` applies the rules of `tlogger verify` to each session, and
+also checks:
 
 - the `.sha256` file beside FILE. Without that file, it says so and prints the archive's SHA-256
   to compare with the one that archive printed;

@@ -45,7 +45,7 @@ to check by hand. It ends with `No warnings. Nothing was changed.` when every ch
 **Guard the volume.** When the logs live on a volume of their own, such as a LUKS volume mounted
 at `/srv/work`, name its mount point in `~/.config/tlogger/config` beside the log folder. Change
 the `logdir=` line that `install` wrote, and add the `logdir_mount=` line below it. A recording
-refuses when one key has a second line with another value, or when there is a space before the
+refuses when one of these two keys has a second line with another value, or a space before its
 `=`:
 
 ```text

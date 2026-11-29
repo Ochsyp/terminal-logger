@@ -704,9 +704,9 @@ def cmd_filter(args):
         if suspend:
             signal.signal(signal.SIGTSTP, signal.SIG_IGN)
         _ignore_signals()
-        # A signal can come after a short write, before flush has dropped what was written. The
-        # rest of the buffer is given up, since sending it again would repeat that part. RESTORE
-        # starts with ESC, which ends whatever the cut left open. With --suspend, a filter that
+        # A signal can come after a short write, before flush has dropped what was written. So the
+        # whole buffer is given up: sent again, it would repeat that part, in the middle of whatever
+        # the cut left open. RESTORE starts with ESC, which ends that. With --suspend, a filter that
         # does not own the terminal, as when its shell has gone, writes nothing when stop has
         # written RESTORE and nothing came since: the terminal may be another program's by then.
         del sink.buf[:]
