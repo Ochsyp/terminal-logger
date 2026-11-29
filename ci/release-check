@@ -58,11 +58,15 @@ if [[ -L $tree || ! -d $tree ]]; then
     printf 'ci/release-check: %s is not a folder\n' "$name-$version" >&2
     exit 1
 fi
-# No member may be there twice, nor be a hard link, which unpacking would hide.
-if [[ -n $(tar --force-local -tzf "$archive" | LC_ALL=C sort | uniq -d) ]]; then
+# No member may be there twice, in any spelling of its path, nor be a hard link: unpacking would
+# hide both. The lists are read whole, so that no reader that stops early breaks a pipe.
+members=$(tar --force-local -tzf "$archive")
+long=$(tar --force-local -tvzf "$archive")
+if [[ -n $(sed -e 's#//*#/#g' -e ':a' -e 's#/\./#/#' -e 'ta' -e 's#/$##' <<< "$members" |
+    LC_ALL=C sort | uniq -d) ]]; then
     fail "the archive holds an entry twice"
 fi
-if tar --force-local -tvzf "$archive" | grep -q '^h'; then
+if [[ $'\n'$long == *$'\n'h* ]]; then
     fail "the archive holds a hard link"
 fi
 

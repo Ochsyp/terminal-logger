@@ -104,16 +104,20 @@ run_check() {
 }
 
 @test "release-check refuses an entry that is there twice, and a hard link" {
+    local again
     build_archive "$VERSION_TEXT"
     unpack
-    cp "$ARCHIVE" "$BUILD/whole.tar.gz"
-    tar --force-local -cf "$BUILD/twice.tar" -C "${TREE%/*}" "${TREE##*/}"
-    tar --force-local -rf "$BUILD/twice.tar" -C "${TREE%/*}" "${TREE##*/}/LICENSE"
-    gzip -c "$BUILD/twice.tar" > "$ARCHIVE"
-    run_check
-    [ "$status" -eq 1 ]
-    [[ $stderr == *'the archive holds an entry twice'* ]]
+    # In two spellings of its path: as it is, and with a . in it.
+    for again in "${TREE##*/}/LICENSE" "${TREE##*/}/./LICENSE"; do
+        tar --force-local -cf "$BUILD/twice.tar" -C "${TREE%/*}" "${TREE##*/}"
+        tar --force-local -rf "$BUILD/twice.tar" -C "${TREE%/*}" "$again"
+        gzip -c "$BUILD/twice.tar" > "$ARCHIVE"
+        run_check
+        [ "$status" -eq 1 ]
+        [[ $stderr == *'the archive holds an entry twice'* ]]
+    done
     need hardlinks
+    # The first file of the archive, which a check that stops at its first hit would report.
     rm "$TREE/LICENSE"
     ln "$TREE/README.md" "$TREE/LICENSE"
     repack

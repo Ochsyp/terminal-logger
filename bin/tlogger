@@ -3334,7 +3334,7 @@ shadow_note() {
     if (( PLACE_AUTOFS || PLACE_NET )); then
         return 0
     fi
-    if doctor_tool test -d "$1" && ! doctor_tool test -L "$1"; then
+    if doctor_tool test -d "$1" && doctor_test_not -L "$1"; then
         # One dot per entry: a name may hold any byte but a / and a NUL.
         dots=$(doctor_tool find "$1/" -mindepth 1 -maxdepth 1 -printf . 2> /dev/null) || return 0
         n=${#dots}
@@ -3486,6 +3486,13 @@ doctor_test() {
     return "$rc"
 }
 
+# Succeed only when test with the arguments says no; a look that failed is no answer.
+doctor_test_not() {
+    local -i rc=0
+    doctor_test "$@" || rc=$?
+    (( rc == 1 ))
+}
+
 # Print the folder check of a look that failed with RC, 2 or 3 of doctor_test, at PATH.
 doctor_no_look() {
     if (( $1 == 2 )); then
@@ -3561,13 +3568,13 @@ doctor_folder() {
         # Whether DIR is there at all, as stat could not say: a look that runs out of time is no
         # answer, and never a folder that does not exist yet.
         rc=0
-        doctor_tool test -e "$dir" || rc=$?
-        if (( rc != 0 )) && ! timed_out "$rc"; then
+        doctor_test -e "$dir" || rc=$?
+        if (( rc == 1 )); then
             rc=0
-            doctor_tool test -L "$dir" || rc=$?
+            doctor_test -L "$dir" || rc=$?
         fi
-        if timed_out "$rc"; then
-            doctor_stuck folder "$dir"
+        if (( rc > 1 )); then
+            doctor_no_look "$rc" "$dir"
         elif (( rc == 0 )); then
             doctor_line unknown folder "doctor cannot look at it; check its owner and mode by hand"
         elif (( create )); then
@@ -3713,7 +3720,7 @@ walk_device() {
 # lies on the block device MAJMIN, as fs/btrfs/<uuid>/devices lists them, and BTRFS_ALL to 1 when it
 # lists that device and each one listed is there. Only reads sysfs.
 btrfs_devices() {
-    local sysfs=$1 own entry list
+    local sysfs=$1 own entry list missing
     BTRFS_DEVICES=() BTRFS_ALL=0
     own=$(readlink -f -- "$sysfs/dev/block/$2" 2> /dev/null) || own=
     for list in "$sysfs"/fs/btrfs/*/devices; do
@@ -3721,7 +3728,11 @@ btrfs_devices() {
             BTRFS_ALL=1
             # A degraded file system has no link for a device that is gone, but says so here.
             for entry in "${list%/*}"/devinfo/*/missing; do
-                if [[ -e $entry && $(head -c 1 -- "$entry" 2> /dev/null) != 0 ]]; then
+                missing=0
+                if [[ -e $entry ]]; then
+                    { IFS= read -r missing < "$entry"; } 2> /dev/null || missing=1
+                fi
+                if [[ $missing != 0 ]]; then
                     BTRFS_ALL=0
                 fi
             done
@@ -3906,7 +3917,7 @@ cmd_doctor() {
     # already, without logdir_mount, or that it creates itself.
     eng_create=$create
     if [[ -z $mount && -z $PLACE_STUCK ]] && (( ! create && ! PLACE_AUTOFS )) &&
-        doctor_tool test -d "$logdir" && ! doctor_tool test -L "$logdir"
+        doctor_tool test -d "$logdir" && doctor_test_not -L "$logdir"
     then
         eng_create=1
     fi
