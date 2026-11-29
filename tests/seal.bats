@@ -24,7 +24,8 @@
 # - Only lines '<sum>  <id>/SHA256SUMS' whose <id> is named like a session count; a line that a
 #   seal by path wrote for a folder of another name never does. The last line for an id in a
 #   MANIFEST gives its sum.
-# - An id of a MANIFEST is gone when <folder> holds no entry of that name at all, of any type.
+# - An id of a MANIFEST is gone when <folder> holds no real folder of that name: nothing, a
+#   symlink, wherever it points, or another kind of file.
 #   Each gone id gets a line '<id>  <verdict>  <folder>' on stdout, with one of these verdicts:
 #     pruned   <folder>/PRUNED holds a line for <id> with that sum
 #     moved    another folder, the log folder or an engagement folder, holds a session folder
@@ -41,7 +42,17 @@
 #     tlogger: <id>: its folder is gone from <folder> and <folder>/PRUNED does not record it; if
 #     it was removed on purpose, append this line to <folder>/PRUNED: <UTC time>  <id>  <sum>  -
 #     -  by hand
-#   (one line, with two spaces between the fields of the PRUNED line).
+#   (one line, with two spaces between the fields of the PRUNED line). With a symlink or another
+#   kind of file under that name, the line is instead
+#     tlogger: <id>: <folder>/<id> is a symlink, not the session folder that the MANIFEST names
+#     tlogger: <id>: <folder>/<id> is not the session folder that the MANIFEST names
+#   for a symlink and for anything else (each one line).
+# - A MANIFEST that is there but is a symlink, no regular file or unreadable is named once, before
+#   the lines of the sessions, and makes verify exit 1, for --all and for a session beside it:
+#     tlogger: cannot read <folder>/MANIFEST, so verify cannot tell what it names
+#   Then a sealed session beside it is changed, '<id>: cannot read the MANIFEST'.
+# - A sort that fails or gives back too few rows exits 1 with nothing on stdout and
+#     tlogger: cannot sort the sessions of <log folder>
 # - stdout is one line per verdict, by id in byte order; for one id, the lines of its session
 #   folders come first, then those of the MANIFESTs, the log folder's first, then the engagement
 #   folders' by name.
@@ -60,6 +71,26 @@
 #   tlogger: <N> sessions have no recorder file, so tlogger cannot tell whether they ended, and
 #   seal refuses them
 # (each of the last two one line).
+#
+# A session without a SEAL whose MANIFEST line is beside it was sealed: verify says changed, with
+#   tlogger: <id>: SEAL is missing, but the MANIFEST names this session
+# first, whatever its recorder file says, and checks SHA256SUMS and the logs as for a sealed one;
+# list says changed. seal computes its sums and compares them with that line before it writes
+# anything: equal sums give the session its SEAL again, and other sums refuse it, leaving every
+# file, mode and the MANIFEST as they were:
+#   tlogger: session <id> was sealed, but its SEAL is missing and its logs do not match its line
+#   in the MANIFEST; tlogger verify <id> names what changed
+# (one line). seal flushes the logs, SHA256SUMS and the new SEAL to the disk before SEAL gets its
+# name.
+#
+# verify and seal look at each entry of a session folder by itself, so that a name with a line
+# end never passes for two names, and a folder that cannot be read is changed, '<id>: cannot read
+# its folder', and refused by seal. A name that comes from a folder or from SHA256SUMS and holds
+# anything but printable ASCII is shown as printf %q quotes it in the C locale, so that no byte of
+# it reaches the terminal. A SHA256SUMS that cannot be read is changed, '<id>: cannot read
+# SHA256SUMS', and the other sessions are checked all the same; list says changed. A path whose
+# last part holds a control character names no session:
+#   tlogger: the name of the session folder holds a control character
 #
 # MANIFEST and PRUNED are reserved names. A real folder of either name in the log folder that
 # holds an entry named like a session is refused by every command that walks the engagement
@@ -414,26 +445,132 @@ STAND_IN
     [ "$output" = 'a+b(1)  ok' ]
 }
 
-@test "a second first seal of a session whose MANIFEST holds an older sum fails" {
-    local id=20261112T100000Z-a1B2c3 want
+@test "seal refuses a session whose SEAL is gone and whose logs changed, and writes nothing" {
+    local id=20261112T100000Z-a1B2c3 keep want before
+    want="tlogger: session $id was sealed, but its SEAL is missing and its logs do not match its"
+    want+=" line in the MANIFEST; tlogger verify $id names what changed"
     make_session "$id"
     run_tlogger seal "$id"
     [ "$status" -eq 0 ]
-    # SEAL removed and a log changed, then sealed again: the MANIFEST keeps the first sum.
-    rm -f "$LOGS/$id/SEAL" "$LOGS/$id/SHA256SUMS"
+    rm -f -- "$LOGS/$id/SEAL"
     chmod 600 "$LOGS/$id/commands.tsv"
     printf 'S\t1794391300\t2026-11-12T10:01:40Z\t4300\t/srv/work\t-\tid\n' \
         >> "$LOGS/$id/commands.tsv"
-    run_tlogger seal "$id"
-    want="tlogger: session $id is sealed, but the MANIFEST holds another sum for it from an"
-    assert_refused 1 "$want earlier seal; tlogger verify $id names what changed"
-    [ "$(wc -l < "$LOGS/MANIFEST")" -eq 1 ]
+    # With the first SHA256SUMS still there, which proves what changed, and without it.
+    for keep in 1 0; do
+        if (( ! keep )); then
+            rm -f -- "$LOGS/$id/SHA256SUMS"
+        fi
+        before=$(modes_of "$LOGS/$id"; cat "$LOGS/$id"/*; cat "$LOGS/MANIFEST")
+        run_tlogger seal "$id"
+        assert_refused 1 "$want"
+        run_tlogger seal --all
+        assert_refused 1 "$want"
+        [ "$(modes_of "$LOGS/$id"; cat "$LOGS/$id"/*; cat "$LOGS/MANIFEST")" = "$before" ]
+    done
     run_tlogger verify "$id"
     [ "$status" -eq 1 ]
-    # Sealing it again says so too, instead of 'sealed already'.
+    [ "$output" = "$id  changed" ]
+}
+
+@test "seal gives a session whose SEAL is gone its SEAL again when its logs match the MANIFEST" {
+    local id=20261112T100000Z-a1B2c3 sums
+    make_session "$id"
     run_tlogger seal "$id"
-    want="tlogger: session $id is sealed, but its line in the MANIFEST holds another sum than"
-    assert_refused 1 "$want its SEAL; tlogger verify $id names what changed"
+    [ "$status" -eq 0 ]
+    sums=$(cat "$LOGS/$id/SHA256SUMS")
+    rm -f -- "$LOGS/$id/SEAL"
+    run_tlogger seal "$id"
+    [ "$status" -eq 0 ]
+    [ "$stderr" = "$(sealed_notice "$id")" ]
+    [ "$(cat "$LOGS/$id/SHA256SUMS")" = "$sums" ]
+    [ "$(wc -l < "$LOGS/MANIFEST")" -eq 1 ]
+    run_tlogger verify "$id"
+    [ "$status" -eq 0 ]
+    [ "$output" = "$id  ok" ]
+    [ -z "$stderr" ]
+}
+
+@test "a session whose SEAL is gone is changed while the MANIFEST names it, and list says so" {
+    local id=20261112T100000Z-a1B2c3 b=20261112T110000Z-bbbbbb want
+    want="tlogger: $id: SEAL is missing, but the MANIFEST names this session"
+    make_session "$id"
+    make_session "$b"
+    run_tlogger seal --all
+    [ "$status" -eq 0 ]
+    rm -f -- "$LOGS/$id/SEAL"
+    run_tlogger verify "$id"
+    [ "$status" -eq 1 ]
+    [ "$output" = "$id  changed" ]
+    [ "$stderr" = "$want" ]
+    run_tlogger verify --all
+    [ "$status" -eq 1 ]
+    [ "$output" = "$(printf '%s  %s  %s\n' "$id" changed "$SHOWN" "$b" ok "$SHOWN")" ]
+    [ "$stderr" = "$want" ]
+    run_tlogger list
+    [ "$status" -eq 0 ]
+    [[ ${lines[1]} == "$id  changed "* ]]
+    # A log that changed is still named by its sum.
+    chmod 600 "$LOGS/$id/commands.tsv"
+    printf 'x' >> "$LOGS/$id/commands.tsv"
+    chmod 400 "$LOGS/$id/commands.tsv"
+    run_tlogger verify "$id"
+    [ "$status" -eq 1 ]
+    [ "$stderr" = "$want"$'\n'"tlogger: $id: commands.tsv changed" ]
+    # A recorder file rewritten to name a live process does not make it a recording.
+    chmod 600 "$LOGS/$id/recorder"
+    printf '4343 2000 %s 34818\n' "$BOOT" > "$LOGS/$id/recorder"
+    chmod 400 "$LOGS/$id/recorder"
+    fake_process 4343 2000
+    run_tlogger verify "$id"
+    [ "$status" -eq 1 ]
+    [ "$output" = "$id  changed" ]
+    run_tlogger list
+    [[ ${lines[1]} == "$id  changed "* ]]
+}
+
+@test "a session that was never sealed stays unsealed, with a SHA256SUMS of a cut-short seal too" {
+    local id=20261112T100000Z-a1B2c3
+    make_session "$id"
+    run_tlogger verify "$id"
+    [ "$status" -eq 4 ]
+    [ "$output" = "$id  unsealed" ]
+    printf '%s  output.raw\n' "$ZERO_SUM" > "$LOGS/$id/SHA256SUMS"
+    run_tlogger verify "$id"
+    [ "$status" -eq 4 ]
+    [ "$output" = "$id  unsealed" ]
+    run_tlogger seal "$id"
+    [ "$status" -eq 0 ]
+    run_tlogger verify "$id"
+    [ "$status" -eq 0 ]
+}
+
+@test "seal flushes the logs, SHA256SUMS and SEAL before SEAL gets its name" {
+    local id=20261112T100000Z-a1B2c3 dir calls first
+    make_session "$id"
+    # A sync first on PATH that logs whether SEAL is there yet, and its arguments.
+    dir="$BATS_TEST_TMPDIR/stand-ins"
+    calls="$dir/sync-calls"
+    mkdir -p "$dir"
+    cat > "$dir/sync" << 'STAND_IN'
+#!/usr/bin/env bash
+state=unnamed
+[[ ! -e $SEAL_PATH ]] || state=named
+printf '%s\t%s\n' "$state" "$*" >> "${0%/*}/sync-calls"
+STAND_IN
+    chmod 755 "$dir/sync"
+    require_test_home
+    run --separate-stderr env PATH="$dir:$PATH" SEAL_PATH="$LOGS/$id/SEAL" \
+        bash "$TLOGGER" seal "$id" < /dev/null
+    [ "$status" -eq 0 ]
+    # The first call flushes the data of every file, the temp file of SEAL among them.
+    first=$(head -n 1 "$calls")
+    [[ $first == $'unnamed\t-d -- '*"/$id/output.raw "* ]]
+    [[ $first == *"/$id/SHA256SUMS "*"/$id/SEAL.part."* ]]
+    # The calls after it, on the folder and the MANIFEST, come once SEAL has its name.
+    [ "$(tail -n +2 "$calls" | cut -f 1 | sort -u)" = named ]
+    grep -q -- "/$id"$ "$calls"
+    grep -q -- '/MANIFEST'$ "$calls"
 }
 
 @test "a MANIFEST that ends without a newline gets one before the next line" {
@@ -1132,6 +1269,214 @@ STAND_IN
     assert_usage_error 'tlogger: unknown option for verify: --quick'
     run_tlogger list 20261112T100000Z-a1B2c3
     assert_usage_error 'tlogger: list takes no session'
+}
+
+@test "a file name with a line end never passes for names of a session, for verify and seal" {
+    local a=20261112T100000Z-aaaaaa b=20261112T110000Z-bbbbbb c=20261112T120000Z-cccccc
+    local d=20261112T130000Z-dddddd
+    make_session "$a"
+    make_session "$b"
+    make_session "$c"
+    run_tlogger seal --all
+    [ "$status" -eq 0 ]
+    # Two accepted names joined by a line end, and a name that ends in one.
+    : > "$LOGS/$a/"$'transcript.txt\ntiming'
+    : > "$LOGS/$b/"$'later\n'
+    run_tlogger verify "$a"
+    [ "$status" -eq 1 ]
+    [ "$output" = "$a  changed" ]
+    [ "$stderr" = "tlogger: $a: \$'transcript.txt\\ntiming' is not covered by the seal" ]
+    # The bad entries end neither run, and the sessions after them are checked.
+    run_tlogger verify --all
+    [ "$status" -eq 1 ]
+    [ "$output" = "$(printf '%s  %s  %s\n' "$a" changed "$SHOWN" "$b" changed "$SHOWN" \
+        "$c" ok "$SHOWN")" ]
+    [[ $stderr == *"tlogger: $b: \$'later\\n' is not covered by the seal"* ]]
+    # seal refuses a folder with such a name, and seals nothing in it.
+    make_session "$d"
+    : > "$LOGS/$d/"$'transcript.txt\ntiming'
+    run_tlogger seal "$d"
+    [ "$status" -eq 1 ]
+    [ "$stderr" = "tlogger: session $d holds \$'transcript.txt\\ntiming', which no session"\
+" holds; seal refuses it" ]
+    [ ! -e "$LOGS/$d/SEAL" ]
+}
+
+@test "seal and verify print no escape sequence of a file name or of SHA256SUMS" {
+    local a=20261112T100000Z-aaaaaa b=20261112T110000Z-bbbbbb esc=$'\e]52;c;eA==\a' name
+    make_session "$a"
+    make_session "$b"
+    run_tlogger seal "$a"
+    [ "$status" -eq 0 ]
+    : > "$LOGS/$a/x$esc"
+    chmod 600 "$LOGS/$a/SHA256SUMS"
+    printf '%s  y%s\n' "$ZERO_SUM" "$esc" >> "$LOGS/$a/SHA256SUMS"
+    printf 'not a sum %s\n' "$esc" >> "$LOGS/$a/SHA256SUMS"
+    chmod 400 "$LOGS/$a/SHA256SUMS"
+    run_tlogger verify "$a"
+    [ "$status" -eq 1 ]
+    [[ $stderr == *'is not covered by the seal'* && $stderr == *'which no session holds'* ]]
+    [[ $stderr != *$'\e'* && $stderr != *$'\a'* ]]
+    # A C1 control in UTF-8 is quoted too, and a plain name shows as it is.
+    name=$'z\xc2\x9b31m'
+    : > "$LOGS/$b/$name"
+    run_tlogger seal "$b"
+    [ "$status" -eq 1 ]
+    [[ $stderr == *"session $b holds "*', which no session holds'* && $stderr != *$'\xc2\x9b'* ]]
+    rm -f -- "$LOGS/$b/$name"
+    : > "$LOGS/$b/my notes.txt"
+    run_tlogger seal "$b"
+    [ "$status" -eq 1 ]
+    [ "$stderr" = "tlogger: session $b holds my notes.txt, which no session holds;"\
+" seal refuses it" ]
+}
+
+@test "a SHA256SUMS or SEAL that cannot be read is changed, and the next session is checked" {
+    local a=20261112T100000Z-aaaaaa b=20261112T110000Z-bbbbbb c=20261112T120000Z-cccccc
+    need modes
+    make_session "$a"
+    make_session "$b"
+    make_session "$c"
+    run_tlogger seal --all
+    [ "$status" -eq 0 ]
+    chmod 000 "$LOGS/$a/SHA256SUMS"
+    chmod 000 "$LOGS/$b/SHA256SUMS" "$LOGS/$b/SEAL"
+    run_tlogger verify --all
+    [ "$status" -eq 1 ]
+    [ "$output" = "$(printf '%s  %s  %s\n' "$a" changed "$SHOWN" "$b" changed "$SHOWN" \
+        "$c" ok "$SHOWN")" ]
+    [[ $stderr == *"tlogger: $a: cannot read SHA256SUMS"* ]]
+    [[ $stderr == *"tlogger: $b: cannot read SHA256SUMS"* ]]
+    refute_home_shown
+    run_tlogger list
+    [ "$status" -eq 0 ]
+    [[ ${lines[1]} == "$a  changed "* && ${lines[2]} == "$b  changed "* ]]
+    [[ ${lines[3]} == "$c  sealed "* ]]
+    refute_home_shown
+    # SEAL alone: changed as well, and no message names the home folder.
+    chmod 400 "$LOGS/$b/SHA256SUMS"
+    run_tlogger verify "$b"
+    [ "$status" -eq 1 ]
+    [ "$output" = "$b  changed" ]
+    refute_home_shown
+}
+
+@test "a session folder that cannot be listed is changed, and seal refuses one" {
+    local a=20261112T100000Z-aaaaaa b=20261112T110000Z-bbbbbb
+    need modes
+    make_session "$a"
+    make_session "$b"
+    run_tlogger seal "$a"
+    [ "$status" -eq 0 ]
+    chmod 300 "$LOGS/$a" "$LOGS/$b"
+    run_tlogger verify --all
+    chmod 700 "$LOGS/$a"
+    [ "$status" -eq 1 ]
+    [[ $output == *"$a  changed  $SHOWN"* ]]
+    [[ $stderr == *"tlogger: $a: cannot read its folder"* ]]
+    run_tlogger seal "$b"
+    chmod 700 "$LOGS/$b"
+    [ "$status" -eq 1 ]
+    [[ $stderr == *'cannot read'* ]]
+    [ ! -e "$LOGS/$b/SEAL" ]
+}
+
+@test "verify --all names a session whose folder became a symlink or a file" {
+    local a=20261112T100000Z-aaaaaa b=20261112T110000Z-bbbbbb c=20261112T120000Z-cccccc want
+    need symlinks
+    mkdir -m 700 "$HOME/elsewhere"
+    make_session "$a"
+    make_session "$b"
+    make_session "$c"
+    run_tlogger seal --all
+    [ "$status" -eq 0 ]
+    # a: moved to another folder, with a symlink left; b: a file in its place.
+    mv "$LOGS/$a" "$HOME/elsewhere/$a"
+    ln -s "$HOME/elsewhere/$a" "$LOGS/$a"
+    remove_by_hand "$b"
+    printf 'x\n' > "$LOGS/$b"
+    run_tlogger verify --all
+    [ "$status" -eq 1 ]
+    [ "$output" = "$(printf '%s  %s  %s\n' "$a" missing "$SHOWN" "$b" missing "$SHOWN" \
+        "$c" ok "$SHOWN")" ]
+    want='not the session folder that the MANIFEST names'
+    [ "${stderr_lines[0]}" = "tlogger: $a: $SHOWN/$a is a symlink, $want" ]
+    [ "${stderr_lines[1]}" = "tlogger: $b: $SHOWN/$b is $want" ]
+    [ "${#stderr_lines[@]}" -eq 2 ]
+    # A dangling symlink is missing as well, also as the only session.
+    remove_by_hand "$c"
+    mv "$HOME/elsewhere/$a" "$HOME/elsewhere/gone"
+    run_tlogger verify --all
+    [ "$status" -eq 1 ]
+    [ "$output" = "$(printf '%s  %s  %s\n' "$a" missing "$SHOWN" "$b" missing "$SHOWN" \
+        "$c" missing "$SHOWN")" ]
+}
+
+@test "verify names a MANIFEST it cannot read and exits 1" {
+    local a=20261112T100000Z-aaaaaa b=20261112T110000Z-bbbbbb want
+    need modes
+    need symlinks
+    want="tlogger: cannot read $SHOWN/acme/MANIFEST, so verify cannot tell what it names"
+    mkdir -m 700 "$LOGS/acme"
+    make_session "$a"
+    make_session "acme/$b"
+    run_tlogger seal --all
+    [ "$status" -eq 0 ]
+    chmod 000 "$LOGS/acme/MANIFEST"
+    run_tlogger verify --all
+    [ "$status" -eq 1 ]
+    [ "$output" = "$(printf '%s  %s  %s\n' "$a" ok "$SHOWN" "$b" changed "$SHOWN/acme")" ]
+    [ "${stderr_lines[0]}" = "$want" ]
+    [[ $stderr == *"tlogger: $b: cannot read the MANIFEST"* ]]
+    [[ $stderr != *'no line in the MANIFEST'* ]]
+    run_tlogger verify "$b"
+    [ "$status" -eq 1 ]
+    [ "${stderr_lines[0]}" = "$want" ]
+    # With the session gone, the MANIFEST that names it hides nothing.
+    remove_by_hand "acme/$b"
+    run_tlogger verify --all
+    [ "$status" -eq 1 ]
+    [ "$output" = "$a  ok  $SHOWN" ]
+    [ "$stderr" = "$want" ]
+    # A symlink is as bad, and a folder with no MANIFEST at all is fine.
+    chmod 600 "$LOGS/acme/MANIFEST"
+    mv "$LOGS/acme/MANIFEST" "$HOME/manifest"
+    ln -s "$HOME/manifest" "$LOGS/acme/MANIFEST"
+    run_tlogger verify --all
+    [ "$status" -eq 1 ]
+    [ "$stderr" = "$want" ]
+    rm -f -- "$LOGS/acme/MANIFEST"
+    run_tlogger verify --all
+    [ "$status" -eq 0 ]
+    [ -z "$stderr" ]
+}
+
+@test "verify --all exits 1 when its sort fails, and never checks fewer sessions in silence" {
+    local a=20261112T100000Z-aaaaaa dir
+    make_session "$a"
+    run_tlogger seal "$a"
+    [ "$status" -eq 0 ]
+    # Only a gone id, so that the sort of the session folders does not run first.
+    remove_by_hand "$a"
+    dir="$BATS_TEST_TMPDIR/stand-ins"
+    mkdir -p "$dir"
+    printf '#!/usr/bin/env bash\nexit 2\n' > "$dir/sort"
+    chmod 755 "$dir/sort"
+    require_test_home
+    run --separate-stderr env PATH="$dir:$PATH" bash "$TLOGGER" verify --all < /dev/null
+    assert_refused 1 "tlogger: cannot sort the sessions of $SHOWN"
+}
+
+@test "a path whose last part holds a control character names no session" {
+    local dir="$HOME/cases" name
+    mkdir -m 700 "$dir"
+    name=$'x\n'"$ZERO_SUM  20261112T100000Z-a1B2c3"
+    make_session "$dir/$name"
+    run_tlogger seal "$dir/$name"
+    assert_refused 1 'tlogger: the name of the session folder holds a control character'
+    [ ! -e "$dir/MANIFEST" ]
+    run_tlogger verify "$dir/$name"
+    assert_refused 1 'tlogger: the name of the session folder holds a control character'
 }
 
 @test "help names seal, verify and list" {
