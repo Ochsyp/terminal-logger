@@ -1449,8 +1449,8 @@ move_stale() {
         die_move "cannot read the folder beside it"
     aside=$MOVE_DIR/$name
     is_stale "$file" || die_move "it changed before tlogger could move it"
-    # Never over a file, as in another folder that took the place of this one; mv -n may exit 0 then.
     MOVE_RENAMED=1
+    # Never over a file, as in another folder that took the place of this one; mv -n may exit 0 then.
     mv -n -T -- "$file" "$aside" 2> /dev/null || {
         if [[ ! -e $aside && ! -L $aside ]]; then
             MOVE_RENAMED=0
@@ -1494,7 +1494,9 @@ move_stale() {
         STALE_MOVED=''
         die_move "it changed after tlogger had copied it to $(shown "$final")"
     fi
-    if (( status )); then
+    # A part that was killed after the removal has left our folder without the file: then it is done.
+    if (( status )) && { [[ -e $aside || -L $aside ]] ||
+        [[ $(stat -c %d:%i -- "$MOVE_DIR" 2> /dev/null) != "$MOVE_DIR_ID" ]]; }; then
         # Running the move again would only add another copy, so this asks for the one step left.
         trap '' HUP INT PIPE QUIT TERM
         MOVE_DIR='' STALE_MOVED=''

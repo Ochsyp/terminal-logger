@@ -1465,6 +1465,18 @@ before() { if [[ $1 == removed ]]; then command mv -T -- "$HOME"/.tlogger-move.*
     [[ $stderr == *"the original cannot be deleted; it was last ~/.tlogger-move."*", and that folder was moved or replaced"* ]]
 }
 
+@test "a removal that was done counts as done, also when its part of the move was killed" {
+    need symlinks
+    run_move_at removed 'kill -TERM $BASHPID'
+    printf 'exit %s, %s' "$status" "$stderr" >&2
+    [ -e "$HOME/reached" ]
+    [ "$status" -eq 0 ]
+    [ ! -e "$STALE" ]
+    [ "$(cat "$(moved_stale)")" = stale-backup-content ]
+    [ -z "$(left_aside)" ]
+    [[ $stderr != *"cannot be deleted"* ]]
+}
+
 @test "a stop between the copy and the removal leaves two copies, never none" {
     need symlinks
     simple_rc
