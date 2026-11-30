@@ -7,6 +7,27 @@ Each version is the GitHub release `vX.Y.Z`.
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-11-30
+
+Fixes from a check of the whole of 1.0.0: `seal` and `verify`, `archive` and `prune`, `doctor`, the
+transcript, `install`, and statements in the documents that were wrong.
+
+**To know when upgrading:** 1.0.1 refuses in some cases where 1.0.0 went ahead.
+
+- A recording refuses a faulty config, as the first entry below says. The red notice names the file,
+  and the line if there is one. A correct config records as before.
+- A recording, `archive`, `prune` and `discard` refuse a volume of `logdir_mount` that a later mount
+  hides. With `logdir_mount` set, a log folder with `.` or `..` in its path, or one that a symlink
+  leads off the volume, is refused too.
+- `prune --delete` refuses an archive in memory while the logs are not there, one that changed or is
+  gone since it was checked, one that cannot be flushed to its disk, and one in a session it would
+  remove.
+- `install` refuses when it cannot take the write permission of group and others from the folders
+  of the code.
+- `verify` and `list` call a sealed session without its `SEAL` `changed`, and `verify` exits 1 for a
+  `MANIFEST` that cannot be read.
+- A terminal that is open during the upgrade keeps 1.0.0 until you close it.
+
 ### Changed
 
 - A recording refuses a faulty config, where it only warned. These are faulty:
@@ -28,8 +49,6 @@ Each version is the GitHub release `vX.Y.Z`.
   to the comment at its top.
 - Repeated or unused code in `bin/tlogger`, `rcblock.awk` and `tlogger_view.py` is gone, with no
   change in what they do.
-- `VERSION` is `1.0.1-dev` after the release of 1.0.0, so an install from a checkout of `main`
-  names a development version again.
 
 ### Fixed
 
@@ -287,7 +306,8 @@ for penetration tests.
 - `docs/guide.md`, an engagement from start to end.
 - Each release is a tar archive with `SHA256SUMS` and a GitHub build attestation.
 
-[Unreleased]: https://github.com/Ochsyp/terminal-logger/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/Ochsyp/terminal-logger/compare/v1.0.1...HEAD
+[1.0.1]: https://github.com/Ochsyp/terminal-logger/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/Ochsyp/terminal-logger/compare/v0.2.0...v1.0.0
 [0.2.0]: https://github.com/Ochsyp/terminal-logger/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/Ochsyp/terminal-logger/releases/tag/v0.1.0
