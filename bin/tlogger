@@ -569,8 +569,9 @@ cleanup() {
             warn "the move of $(shown "$OPT_QUARANTINE") was stopped; $STALE_SAY" 2>&"$MOVE_ERR" || true
         fi
     fi
-    # Not said yet: the summary and the messages that name the copy empty it.
-    if [[ -n $STALE_MOVED ]]; then
+    # Not said yet: the summary and the messages that name the copy empty it. A copy that was still
+    # among the temp files is gone.
+    if [[ -n $STALE_MOVED && -e $STALE_MOVED ]]; then
         warn "$(shown "$OPT_QUARANTINE") is copied to $(shown "$STALE_MOVED")" 2>&"$MOVE_ERR" || true
     fi
     if [[ -n $ASIDE_RELEASE && ! -e $ASIDE_DEST && ! -L $ASIDE_DEST ]]; then
@@ -1478,23 +1479,28 @@ move_stale() {
         die_move "cannot flush the copy to the disk"
     fi
     sync -f -- "$final" 2> /dev/null || die_move "cannot flush the copy to the disk"
+    STALE_MOVED=$final
     forget_temp "$tmp"
     forget_temp "$final"
-    STALE_MOVED=$final
     # From inside the folder, so that the file checked is the one removed, whatever lies at the
     # folder's path by now.
     (
         cd -P -- "$MOVE_DIR" && is_stale "./$name" || exit 2
-        rm -f -- "./$name"
+        rm -f -- "./$name" || true
+        [[ ! -e ./$name && ! -L ./$name ]] || exit 3
     ) 2> /dev/null || status=$?
     if (( status == 2 )); then
+        trap '' HUP INT PIPE QUIT TERM
         STALE_MOVED=''
         die_move "it changed after tlogger had copied it to $(shown "$final")"
     fi
-    if (( status )) && [[ -e $aside || -L $aside ]]; then
+    if (( status )); then
         # Running the move again would only add another copy, so this asks for the one step left.
         trap '' HUP INT PIPE QUIT TERM
         MOVE_DIR='' STALE_MOVED=''
+        if [[ ! -e $aside && ! -L $aside ]]; then
+            die 1 "$(shown "$file") is copied to $(shown "$final"), but the original cannot be deleted; it was last $(shown "$aside"), and that folder was moved or replaced"
+        fi
         die 1 "$(shown "$file") is copied to $(shown "$final"), but the original, $(shown "$aside"), cannot be deleted; delete it by hand"
     fi
     MOVE_RENAMED=0

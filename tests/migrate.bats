@@ -1450,6 +1450,19 @@ undo_commands() {
     grep -q '^  version:   ' <<< "$output"
 }
 
+@test "a removal that fails in a folder moved away meanwhile does not count as done" {
+    need symlinks
+    stale_file
+    run_with "$MOVE_STEPS"'
+before() { if [[ $1 == removed ]]; then command mv -T -- "$HOME"/.tlogger-move.* "$HOME/taken"; return 1; fi; }' \
+        install --mode manual --yes --quarantine "$STALE"
+    [ "$status" -eq 1 ]
+    [ "$(cat "$HOME/taken/.zshrc.example-backup")" = stale-backup-content ]
+    [ "$(cat "$(moved_stale)")" = stale-backup-content ]
+    [[ $output != *"moved: "* ]]
+    [[ $stderr == *"the original cannot be deleted; it was last ~/.tlogger-move."*", and that folder was moved or replaced"* ]]
+}
+
 @test "a stop between the copy and the removal leaves two copies, never none" {
     need symlinks
     simple_rc
