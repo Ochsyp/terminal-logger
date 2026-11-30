@@ -112,6 +112,11 @@ Each version is the GitHub release `vX.Y.Z`.
   `for script in …`, for another recorder, and finds one run as `/bin/script`.
 - `install` takes the write permission of group and others from the folders of the code. A signal
   while it replaces a release leaves no folder behind.
+- `tlogger install --quarantine` removes only the file that it copied. It renames the file into a
+  private folder beside it first, so that a file that lands at the old path meanwhile stays. It
+  used to delete what lay there. A failure before the removal, or a signal, puts the file back, and
+  a message names the place when that cannot be done.
+- A second HUP, INT or TERM that comes as the first one ends a command no longer skips its cleanup.
 - A terminal whose release is gone, as after two upgrades, seals its session with the current one.
 - `install` says that open terminals keep the release before, and its `open:` line is true for
   terminals more than one release back. `uninstall` says that a terminal still recorded cannot seal
@@ -121,6 +126,7 @@ Each version is the GitHub release `vX.Y.Z`.
 
 **README, the guide and the help, corrected**
 
+- The quarantine folder of `install --quarantine` follows `XDG_STATE_HOME`.
 - A pause holds for one shell. A terminal opened meanwhile in auto mode records itself, passwords
   included. A tmux pane inside a recorded terminal is recorded there even when the pane is paused.
 - `tlogger discard` removes a session that is not sealed. An `unsealed` one can be sealed with

@@ -27,6 +27,14 @@ setup() {
     STALE="$HOME/.zshrc.example-backup"
     OWN=$(cat "$GOLDEN_BLOCK"; printf x)
     OWN=${OWN%x}
+    # On Git for Windows, sync cannot flush a file, and the move would stop there.
+    if ! sync -- "$GOLDEN_BLOCK" 2> /dev/null; then
+        mkdir -p "$BATS_TEST_TMPDIR/sync-bin"
+        printf '#!/usr/bin/env bash
+' > "$BATS_TEST_TMPDIR/sync-bin/sync"
+        chmod +x "$BATS_TEST_TMPDIR/sync-bin/sync"
+        PATH="$BATS_TEST_TMPDIR/sync-bin:$PATH"
+    fi
 }
 
 # Print the old block with the line end EOL, LF by default.
@@ -123,6 +131,87 @@ moved_stale() {
         return 1
     fi
     printf '%s\n' "${files[0]}"
+}
+
+# Stand-ins for the commands that the move runs, for run_with. Each runs the real command, then
+# calls at with the moment that has come: made (the folder aside is there), aside (the file is in
+# it), started (the copy has a temp file), copied, dated, compared, flushed (to the disk), named (the
+# copy's name is taken), published (the copy has it), settled (the quarantine folder is flushed),
+# synced (its file system is), removed, or cleared (the folder aside is gone). When before, called
+# with the same name, fails, the command fails and does nothing. At made, started, named, copied,
+# settled and removed, at runs in a subshell.
+# shellcheck disable=SC2016 # The child expands these.
+MOVE_STEPS='
+at() { :; }
+before() { :; }
+step() {
+    local name=$1
+    shift
+    if [[ -n $name ]]; then
+        before "$name" || return 1
+    fi
+    command "$@" || return
+    if [[ -n $name ]]; then
+        at "$name"
+    fi
+}
+mktemp() {
+    case ${!#} in
+        */.tlogger-move.*) step made mktemp "$@" ;;
+        */quarantine/.moving.*) step started mktemp "$@" ;;
+        */quarantine/.zshrc.example-backup.*) step named mktemp "$@" ;;
+        *) command mktemp "$@" ;;
+    esac
+}
+mv() {
+    case ${!#} in
+        */.tlogger-move.*) step aside mv "$@" ;;
+        */quarantine/.zshrc.example-backup.*) step published mv "$@" ;;
+        *) command mv "$@" ;;
+    esac
+}
+cat() { if [[ ${!#} == */.zshrc.example-backup ]]; then step copied cat "$@"; else command cat "$@"; fi; }
+touch() { if [[ ${!#} == */quarantine/.moving.* ]]; then step dated touch "$@"; else command touch "$@"; fi; }
+cmp() { if [[ ${!#} == */quarantine/.moving.* ]]; then step compared cmp "$@"; else command cmp "$@"; fi; }
+rm() { if [[ ${!#} == */.zshrc.example-backup ]]; then step removed rm "$@"; else command rm "$@"; fi; }
+rmdir() { if [[ ${!#} == */.tlogger-move.* ]]; then step cleared rmdir "$@"; else command rmdir "$@"; fi; }
+sync() {
+    case ${!#} in
+        */quarantine/.moving.*) step flushed sync "$@" ;;
+        */quarantine) step settled sync "$@" ;;
+        */quarantine/.zshrc.example-backup.*) step synced sync "$@" ;;
+        *) command sync "$@" ;;
+    esac
+}
+'
+
+# Run the move of a fresh stale backup, with MOVE_STEPS and the shell code ACTION at MOMENT, once.
+# Leaves the file $HOME/reached when the moment came. Gives the run the default signals, as bash
+# cannot trap one that its parent ignores, as a service manager may. Same contract as run_tlogger.
+run_move_at() {
+    local moment=$1 action=$2
+    command rm -f -- "$HOME/reached" "$QDIR"/.zshrc.example-backup.* || return 1
+    stale_file
+    require_test_home || return 1
+    # shellcheck disable=SC2016 # The child expands these.
+    run --separate-stderr env --default-signal=HUP,INT,PIPE,TERM \
+        bash -c 'source "$1"; eval "$2"; shift 2; main "$@"' _ "$TLOGGER" "$MOVE_STEPS
+at() { if [[ \$1 == $moment && ! -e \$HOME/reached ]]; then : > \"\$HOME/reached\"; $action; fi; }" \
+        install --mode manual --yes --quarantine "$STALE" < /dev/null
+}
+
+# Print the folders that a move left beside the stale backup.
+left_aside() {
+    find "$HOME" -maxdepth 1 -name '.tlogger-move.*'
+}
+
+# Fail unless the stale backup lies at its path with its bytes, and no folder aside and no part of
+# a copy is left.
+assert_stale_back() {
+    [ -f "$STALE" ] && [ ! -L "$STALE" ]
+    [ "$(cat "$STALE")" = stale-backup-content ]
+    [ -z "$(left_aside)" ]
+    [ -z "$(find "$QDIR" -name '.moving.*')" ]
 }
 
 # Print the number of rc backups in the state folder.
@@ -1227,7 +1316,7 @@ undo_commands() {
     simple_rc
     stale_file
     fingerprint
-    run_with 'touch() { printf "more\n" >> "$HOME/.zshrc.example-backup"; command touch "$@"; }' \
+    run_with 'touch() { if [[ $1 == -r ]]; then printf "more\n" >> "$2"; fi; command touch "$@"; }' \
         install --mode manual --yes --remove-block "$OLD_START" "$OLD_END" --block-sha256 "$FP" \
         --quarantine "$STALE"
     [ "$status" -eq 1 ]
@@ -1244,7 +1333,7 @@ undo_commands() {
     stale_file
     fingerprint
     # shellcheck disable=SC2016 # The child expands these.
-    run_with 'cmp() { if [[ ${!#} == */quarantine/.moving.* ]]; then command touch -d "2001-01-01 00:00:00 UTC" -- "$HOME/.zshrc.example-backup"; fi; command cmp "$@"; }' \
+    run_with 'cmp() { if [[ ${!#} == */quarantine/.moving.* ]]; then command touch -d "2001-01-01 00:00:00 UTC" -- "$3"; fi; command cmp "$@"; }' \
         install --mode manual --yes --remove-block "$OLD_START" "$OLD_END" --block-sha256 "$FP" \
         --quarantine "$STALE"
     [ "$status" -eq 1 ]
@@ -1256,17 +1345,19 @@ undo_commands() {
 
 @test "when only the removal fails, it says to delete the original and offers no second copy" {
     need symlinks
+    local aside
     simple_rc
     stale_file
     fingerprint
     # shellcheck disable=SC2016 # The child expands these.
-    run_with 'rm() { if [[ ${!#} == "$HOME/.zshrc.example-backup" ]]; then return 1; fi; command rm "$@"; }' \
+    run_with 'rm() { if [[ ${!#} == */.zshrc.example-backup ]]; then return 1; fi; command rm "$@"; }' \
         install --mode manual --yes --remove-block "$OLD_START" "$OLD_END" --block-sha256 "$FP" \
         --quarantine "$STALE"
     [ "$status" -eq 1 ]
-    [ -f "$STALE" ]
-    cmp "$STALE" "$(moved_stale)"
-    [[ $stderr == *"delete it by hand"* ]]
+    [ ! -e "$STALE" ]
+    aside=$(left_aside)
+    cmp "$aside/.zshrc.example-backup" "$(moved_stale)"
+    [[ $stderr == *"the original, ~/${aside##*/}/.zshrc.example-backup, cannot be deleted; delete it by hand"* ]]
     [[ $stderr != *"install --quarantine"* ]]
     refute_home_shown
 }
@@ -1359,17 +1450,45 @@ undo_commands() {
     grep -q '^  version:   ' <<< "$output"
 }
 
+@test "a removal that fails in a folder moved away meanwhile does not count as done" {
+    need symlinks
+    # A process there keeps a folder that is renamed as its working folder; not so on Windows.
+    need proc
+    stale_file
+    run_with "$MOVE_STEPS"'
+before() { if [[ $1 == removed ]]; then command mv -T -- "$HOME"/.tlogger-move.* "$HOME/taken"; return 1; fi; }' \
+        install --mode manual --yes --quarantine "$STALE"
+    [ "$status" -eq 1 ]
+    [ "$(cat "$HOME/taken/.zshrc.example-backup")" = stale-backup-content ]
+    [ "$(cat "$(moved_stale)")" = stale-backup-content ]
+    [[ $output != *"moved: "* ]]
+    [[ $stderr == *"the original cannot be deleted; it was last ~/.tlogger-move."*", and that folder was moved or replaced"* ]]
+}
+
+@test "a removal that was done counts as done, also when its part of the move was killed" {
+    need symlinks
+    run_move_at removed 'kill -TERM $BASHPID'
+    printf 'exit %s, %s' "$status" "$stderr" >&2
+    [ -e "$HOME/reached" ]
+    [ "$status" -eq 0 ]
+    [ ! -e "$STALE" ]
+    [ "$(cat "$(moved_stale)")" = stale-backup-content ]
+    [ -z "$(left_aside)" ]
+    [[ $stderr != *"cannot be deleted"* ]]
+}
+
 @test "a stop between the copy and the removal leaves two copies, never none" {
     need symlinks
     simple_rc
     stale_file
     fingerprint
-    run_with 'rm() { if [[ ${!#} == "$HOME/.zshrc.example-backup" ]]; then exit 143; fi; command rm "$@"; }' \
+    run_with 'rm() { if [[ ${!#} == */.zshrc.example-backup && ! -e $HOME/stopped ]]; then : > "$HOME/stopped"; kill -TERM $$; return 1; fi; command rm "$@"; }' \
         install --mode manual --yes --remove-block "$OLD_START" "$OLD_END" --block-sha256 "$FP" \
         --quarantine "$STALE"
     [ "$status" -eq 143 ]
     [ -f "$STALE" ]
     cmp "$STALE" "$(moved_stale)"
+    [ -z "$(left_aside)" ]
 }
 
 @test "a stop before the rename leaves the original and no partial copy" {
@@ -1385,6 +1504,419 @@ undo_commands() {
     [ -f "$STALE" ]
     [ -z "$(find "$QDIR" -name '.zshrc.example-backup.*')" ]
     [ -z "$(find "$QDIR" -name '.moving.*')" ]
+}
+
+@test "a file that lands on the old path while the backup moves stays, at every moment" {
+    need symlinks
+    local moment
+    for moment in aside started copied dated compared flushed named published settled synced removed \
+        cleared; do
+        run_move_at "$moment" 'printf "newcomer\n" > "$HOME/new"; command mv -f -- "$HOME/new" "$HOME/.zshrc.example-backup"'
+        printf '%s: exit %s\n%s\n' "$moment" "$status" "$stderr" >&2
+        [ -e "$HOME/reached" ]
+        [ "$status" -eq 0 ]
+        [ "$(cat "$STALE")" = newcomer ]
+        [ "$(cat "$(moved_stale)")" = stale-backup-content ]
+        [ -z "$(left_aside)" ]
+        command rm -f -- "$STALE"
+    done
+}
+
+@test "a folder or a symlink put on the old path while the backup moves stays" {
+    need symlinks
+    local moment
+    printf 'target\n' > "$HOME/target"
+    for moment in aside copied published removed; do
+        run_move_at "$moment" 'command rm -f -- "$HOME/.zshrc.example-backup"; mkdir "$HOME/.zshrc.example-backup"; : > "$HOME/.zshrc.example-backup/inside"'
+        printf '%s, folder: exit %s\n%s\n' "$moment" "$status" "$stderr" >&2
+        [ -e "$HOME/reached" ]
+        [ "$status" -eq 0 ]
+        [ -f "$STALE/inside" ]
+        [ "$(cat "$(moved_stale)")" = stale-backup-content ]
+        [ -z "$(left_aside)" ]
+        command rm -- "$STALE/inside"
+        rmdir "$STALE"
+        run_move_at "$moment" 'command rm -f -- "$HOME/.zshrc.example-backup"; ln -s target "$HOME/.zshrc.example-backup"'
+        printf '%s, symlink: exit %s\n%s\n' "$moment" "$status" "$stderr" >&2
+        [ -e "$HOME/reached" ]
+        [ "$status" -eq 0 ]
+        [ -L "$STALE" ]
+        [ "$(cat "$HOME/target")" = target ]
+        [ "$(cat "$(moved_stale)")" = stale-backup-content ]
+        [ -z "$(left_aside)" ]
+        command rm -- "$STALE"
+    done
+}
+
+@test "text that an open program adds before the removal brings the file back with it" {
+    need symlinks
+    local moment
+    for moment in aside copied compared flushed named published settled synced; do
+        stale_file
+        run_move_at "$moment" 'printf "late\n" >> "$(find "$HOME" -maxdepth 2 -name .zshrc.example-backup)"'
+        printf '%s: exit %s\n%s\n' "$moment" "$status" "$stderr" >&2
+        [ -e "$HOME/reached" ]
+        [ "$status" -eq 1 ]
+        [ "$(cat "$STALE")" = $'stale-backup-content\nlate' ]
+        [[ $stderr == *"was not moved: "@(it changed|the copy differs)* ]]
+        [ -z "$(left_aside)" ]
+        [ -z "$(find "$QDIR" -name '.moving.*')" ]
+        if [[ $moment == @(flushed|named|published|settled|synced) ]]; then
+            # The copy without the change stays, and the message names it.
+            [ "$(cat "$(moved_stale)")" = stale-backup-content ]
+            [[ $stderr == *"~/.local/state/tlogger/quarantine/.zshrc.example-backup."* ]]
+        else
+            [ -z "$(find "$QDIR" -name '.zshrc.example-backup.*')" ]
+        fi
+        command rm -f -- "$STALE"
+    done
+}
+
+@test "what lies at the path in place of the backup is put back as it was" {
+    need symlinks
+    local swap
+    # shellcheck disable=SC2016 # The child expands these.
+    swap='mv() { if [[ ${!#} == */.tlogger-move.* && ! -e $HOME/swapped ]]; then : > "$HOME/swapped"; command rm -f -- "$HOME/.zshrc.example-backup"; put; fi; command mv "$@"; }
+put() { '
+    printf 'target\n' > "$HOME/target"
+    stale_file
+    run_with "$swap printf \"other\\n\" > \"\$HOME/.zshrc.example-backup\"; }" \
+        install --mode manual --yes --quarantine "$STALE"
+    [ "$status" -eq 1 ]
+    [[ $stderr == *"was not moved: it changed"* ]]
+    [ "$(cat "$STALE")" = other ]
+    [ "$(stat -c %h "$STALE")" = 1 ]
+    [ -z "$(left_aside)" ]
+    command rm -- "$HOME/swapped" "$STALE"
+    stale_file
+    run_with "$swap mkdir \"\$HOME/.zshrc.example-backup\"; : > \"\$HOME/.zshrc.example-backup/inside\"; }" \
+        install --mode manual --yes --quarantine "$STALE"
+    [ "$status" -eq 1 ]
+    [ -f "$STALE/inside" ]
+    [ -z "$(left_aside)" ]
+    command rm -- "$HOME/swapped" "$STALE/inside"
+    rmdir "$STALE"
+    stale_file
+    run_with "$swap ln -s target \"\$HOME/.zshrc.example-backup\"; }" \
+        install --mode manual --yes --quarantine "$STALE"
+    [ "$status" -eq 1 ]
+    [ "$(readlink "$STALE")" = target ]
+    [ "$(cat "$HOME/target")" = target ]
+    [ -z "$(left_aside)" ]
+    [ -z "$(find "$QDIR" -name '.zshrc.example-backup.*')" ]
+}
+
+@test "a folder put in place of the one aside loses nothing" {
+    need symlinks
+    run_move_at published 'd=$(find "$HOME" -maxdepth 1 -name ".tlogger-move.*"); command mv -T -- "$d" "$HOME/taken"; mkdir "$d"; printf "other\n" > "$d/.zshrc.example-backup"'
+    [ -e "$HOME/reached" ]
+    [ "$status" -eq 1 ]
+    [ "$(cat "$HOME/taken/.zshrc.example-backup")" = stale-backup-content ]
+    [ "$(cat "$(left_aside)/.zshrc.example-backup")" = other ]
+    [ "$(cat "$(moved_stale)")" = stale-backup-content ]
+    [ ! -e "$STALE" ]
+    [[ $stderr == *"it was last ~/.tlogger-move."*"/.zshrc.example-backup, and that folder was moved or replaced"* ]]
+}
+
+# Send SIG to the move at each moment up to the removal, and fail unless it exits STATUS with the
+# backup back at its path and no copy left. One signal for each test, since every run flushes the
+# file system.
+check_signal_before_removal() {
+    local sig=$1 want=$2 moment
+    for moment in made aside started copied dated compared flushed named published settled synced; do
+        run_move_at "$moment" "kill -$sig \$\$"
+        printf '%s at %s: exit %s\n%s\n' "$sig" "$moment" "$status" "$stderr" >&2
+        [ -e "$HOME/reached" ]
+        [ "$status" -eq "$want" ]
+        assert_stale_back
+        # Also once the copy had its name: the run had not counted it as moved yet.
+        [ -z "$(find "$QDIR" -name '.zshrc.example-backup.*')" ]
+        [[ $stderr != *"put back"* ]]
+    done
+}
+
+@test "HUP at every moment before the removal leaves the backup where it was" {
+    need symlinks
+    check_signal_before_removal HUP 129
+}
+
+@test "INT at every moment before the removal leaves the backup where it was" {
+    need symlinks
+    check_signal_before_removal INT 130
+}
+
+@test "PIPE at every moment before the removal leaves the backup where it was" {
+    need symlinks
+    check_signal_before_removal PIPE 141
+}
+
+@test "TERM at every moment before the removal leaves the backup where it was" {
+    need symlinks
+    check_signal_before_removal TERM 143
+}
+
+@test "a signal after the removal says where the copy is, and nothing untrue" {
+    need symlinks
+    local sig moment
+    local -A num=([HUP]=129 [INT]=130 [PIPE]=141 [TERM]=143)
+    for sig in HUP INT PIPE TERM; do
+        for moment in removed cleared; do
+            run_move_at "$moment" "kill -$sig \$\$"
+            printf '%s at %s: exit %s\n%s\n' "$sig" "$moment" "$status" "$stderr" >&2
+            [ -e "$HOME/reached" ]
+            [ "$status" -eq "${num[$sig]}" ]
+            [ ! -e "$STALE" ]
+            [ "$(cat "$(moved_stale)")" = stale-backup-content ]
+            [ -z "$(left_aside)" ]
+            [[ $stderr == *"~/.zshrc.example-backup is copied to ~/.local/state/tlogger/quarantine/.zshrc.example-backup."* ]]
+            [[ $stderr != *"put back"* && $stderr != *"left as"* ]]
+        done
+    done
+}
+
+@test "a signal after the move and before the summary says where the copy is" {
+    need symlinks
+    run_move_at cleared 'probe_plugin() { kill -INT $$; }'
+    [ -e "$HOME/reached" ]
+    [ "$status" -eq 130 ]
+    [ ! -e "$STALE" ]
+    [ "$(cat "$(moved_stale)")" = stale-backup-content ]
+    [[ $stderr == *"~/.zshrc.example-backup is copied to ~/.local/state/tlogger/quarantine/.zshrc.example-backup."* ]]
+    # A run that reaches its summary says it there, once.
+    run_move_at cleared ':'
+    [ "$status" -eq 0 ]
+    [[ $output == *"moved: "* ]]
+    [[ $stderr != *"is copied to"* ]]
+}
+
+@test "a second signal as the first one ends the move does not skip the way back" {
+    need symlinks
+    local first second moment
+    for first in HUP INT PIPE TERM; do
+        for second in HUP TERM; do
+            for moment in aside compared; do
+                # The second one comes as the EXIT trap starts, before the first line of cleanup.
+                run_move_at "$moment" "eval \"real_\$(declare -f cleanup)\"; cleanup() { kill -$second \$\$; real_cleanup; }; kill -$first \$\$"
+                printf '%s, %s at %s: exit %s\n%s\n' "$first" "$second" "$moment" "$status" "$stderr" >&2
+                [ -e "$HOME/reached" ]
+                (( status > 128 ))
+                assert_stale_back
+                refute_temp_left
+            done
+        done
+    done
+}
+
+@test "Ctrl+\\ does not end a part of the move" {
+    need symlinks
+    local moment
+    for moment in aside copied published removed; do
+        run_move_at "$moment" 'kill -QUIT $BASHPID'
+        printf '%s: exit %s\n%s\n' "$moment" "$status" "$stderr" >&2
+        [ -e "$HOME/reached" ]
+        [ "$status" -eq 0 ]
+        [ ! -e "$STALE" ]
+        [ "$(cat "$(moved_stale)")" = stale-backup-content ]
+        [ -z "$(left_aside)" ]
+    done
+}
+
+@test "a failure at every moment of the move leaves the backup where it was and says so" {
+    need symlinks
+    local moment
+    for moment in made aside started copied dated compared flushed named published settled synced; do
+        stale_file
+        run_with "$MOVE_STEPS
+before() { [[ \$1 != $moment ]]; }" install --mode manual --yes --quarantine "$STALE"
+        printf '%s: exit %s\n%s\n' "$moment" "$status" "$stderr" >&2
+        [ "$status" -eq 1 ]
+        assert_stale_back
+        [ -z "$(find "$QDIR" -name '.zshrc.example-backup.*')" ]
+        [[ $stderr == *"~/.zshrc.example-backup was not moved: "*"; to finish, run: "*"install --quarantine ~/.zshrc.example-backup"* ]]
+        refute_home_shown
+    done
+}
+
+@test "when the old path is taken, a failed or stopped move names where the backup is" {
+    need symlinks
+    local moment aside action
+    for action in 'kill -TERM $$' 'before() { return 1; }'; do
+        for moment in aside dated compared; do
+            run_move_at "$moment" "printf 'newcomer\n' > \"\$HOME/.zshrc.example-backup\"; $action"
+            printf '%s: exit %s\n%s\n' "$moment" "$status" "$stderr" >&2
+            [ -e "$HOME/reached" ]
+            if [[ $action == kill* ]]; then
+                [ "$status" -eq 143 ]
+            else
+                [ "$status" -eq 1 ]
+            fi
+            [ "$(cat "$STALE")" = newcomer ]
+            aside=$(left_aside)
+            [ "$(cat "$aside/.zshrc.example-backup")" = stale-backup-content ]
+            [[ $stderr == *"is left as ~/${aside##*/}/.zshrc.example-backup"* ]]
+            [[ $stderr != *"to finish, run"* ]]
+            [ -z "$(find "$QDIR" -name '.moving.*')" ]
+            refute_home_shown
+            command rm -- "$STALE" "$aside/.zshrc.example-backup"
+            rmdir "$aside"
+        done
+    done
+}
+
+@test "without hard links the backup is put back too, and not over a newcomer" {
+    need symlinks
+    local aside
+    run_move_at dated 'ln() { : > "$HOME/no-links"; return 1; }; kill -TERM $$'
+    [ -e "$HOME/reached" ]
+    [ "$status" -eq 143 ]
+    assert_stale_back
+    [ -e "$HOME/no-links" ]
+    command rm -- "$HOME/no-links"
+    run_move_at dated 'ln() { : > "$HOME/no-links"; return 1; }; printf "newcomer\n" > "$HOME/.zshrc.example-backup"; kill -TERM $$'
+    [ "$status" -eq 143 ]
+    [ -e "$HOME/no-links" ]
+    [ "$(cat "$STALE")" = newcomer ]
+    aside=$(left_aside)
+    [ "$(cat "$aside/.zshrc.example-backup")" = stale-backup-content ]
+    [[ $stderr == *"is left as ~/${aside##*/}/.zshrc.example-backup"* ]]
+}
+
+@test "a second name that cannot be removed as the backup goes back is named" {
+    need symlinks
+    local aside
+    run_move_at dated 'rm() { if [[ ${!#} == */.zshrc.example-backup ]]; then return 1; fi; command rm "$@"; }; kill -TERM $$'
+    [ -e "$HOME/reached" ]
+    [ "$status" -eq 143 ]
+    [ "$(cat "$STALE")" = stale-backup-content ]
+    aside=$(left_aside)
+    [[ $stderr == *"it is back, but ~/${aside##*/}/.zshrc.example-backup is a second name of it"* ]]
+}
+
+@test "a folder aside that is gone or another one before the rename costs nothing" {
+    need symlinks
+    run_move_at made 'command rmdir -- "$HOME"/.tlogger-move.*'
+    printf 'gone: exit %s\n%s\n' "$status" "$stderr" >&2
+    [ -e "$HOME/reached" ]
+    [ "$status" -eq 1 ]
+    assert_stale_back
+    [[ $stderr == *"to finish, run"* ]]
+    [[ $stderr != *"left as"* && $stderr != *"was last"* ]]
+    run_move_at made 'd=$(find "$HOME" -maxdepth 1 -name ".tlogger-move.*"); command mv -T -- "$d" "$HOME/taken"; mkdir "$d"; printf "precious\n" > "$d/.zshrc.example-backup"'
+    printf 'another: exit %s\n%s\n' "$status" "$stderr" >&2
+    [ -e "$HOME/reached" ]
+    [ "$status" -eq 1 ]
+    [ "$(cat "$STALE")" = stale-backup-content ]
+    [ "$(cat "$(left_aside)/.zshrc.example-backup")" = precious ]
+    [ -z "$(find "$QDIR" -name '.zshrc.example-backup.*')" ]
+    [[ $stderr != *"left as"* && $stderr != *"was last"* ]]
+}
+
+@test "a backup that never left its path is not said to lie elsewhere" {
+    need symlinks
+    stale_file
+    run_with "$MOVE_STEPS"'
+before() { if [[ $1 == aside ]]; then command rmdir -- "$HOME"/.tlogger-move.*; printf "more\n" >> "$HOME/.zshrc.example-backup"; fi; }' \
+        install --mode manual --yes --quarantine "$STALE"
+    [ "$status" -eq 1 ]
+    [ "$(cat "$STALE")" = $'stale-backup-content\nmore' ]
+    [[ $stderr == *"to finish, run"* ]]
+    [[ $stderr != *"was last"* && $stderr != *"left as"* ]]
+}
+
+@test "after a move that nothing could end, the next one says where the backup is" {
+    need symlinks
+    mkdir "$HOME/.tlogger-move.Ab12Cd"
+    chmod 700 "$HOME/.tlogger-move.Ab12Cd"
+    stale_file "$HOME/.tlogger-move.Ab12Cd/.zshrc.example-backup"
+    run_tlogger install --mode manual --yes --quarantine "$STALE"
+    [ "$status" -eq 1 ]
+    [[ $stderr == *"it does not exist; a move that is still running, or was cut short, has it as ~/.tlogger-move.Ab12Cd/.zshrc.example-backup"* ]]
+    [[ $stderr == *"nothing changed"* ]]
+    [ "$(cat "$HOME/.tlogger-move.Ab12Cd/.zshrc.example-backup")" = stale-backup-content ]
+    [ ! -e "$QDIR" ]
+    refute_home_shown
+    # With another file at the path, that one is moved, and the first is named.
+    printf 'newcomer\n' > "$STALE"
+    run_tlogger install --mode manual --yes --quarantine "$STALE"
+    [ "$status" -eq 0 ]
+    [[ $stderr == *"warning: ~/.zshrc.example-backup: a move that is still running, or was cut short, has it as ~/.tlogger-move.Ab12Cd/.zshrc.example-backup"* ]]
+    [ "$(cat "$HOME/.tlogger-move.Ab12Cd/.zshrc.example-backup")" = stale-backup-content ]
+    [ "$(cat "$(moved_stale)")" = newcomer ]
+    # And with a symlink, which is refused.
+    ln -s target "$STALE"
+    run_tlogger install --mode manual --yes --quarantine "$STALE"
+    [ "$status" -eq 1 ]
+    [[ $stderr == *"has it as ~/.tlogger-move.Ab12Cd/.zshrc.example-backup"* ]]
+    [[ $stderr == *"it is a symlink"* ]]
+    [ -L "$STALE" ]
+}
+
+# Run the move of a fresh stale backup with a sync that fails with the error WHY where the shell
+# condition WHEN holds for its arguments. Same contract as run_tlogger.
+run_failing_sync() {
+    local when=$1 why=$2
+    command rm -f -- "$QDIR"/.zshrc.example-backup.* || return 1
+    stale_file
+    run_with "sync() { if [[ $when ]]; then echo \"sync: error syncing 'it': $why\" >&2; return 1; fi; command sync \"\$@\"; }" \
+        install --mode manual --yes --quarantine "$STALE"
+    printf '%s: exit %s\n%s\n' "$why" "$status" "$stderr" >&2
+}
+
+# Fail unless the last run said that the copy cannot be flushed, and left only the original.
+assert_not_flushed() {
+    [ "$status" -eq 1 ]
+    assert_stale_back
+    [ -z "$(find "$QDIR" -name '.zshrc.example-backup.*')" ]
+    [[ $stderr == *"was not moved: cannot flush the copy to the disk; to finish, run"* ]]
+}
+
+@test "a copy that cannot be flushed, for whatever reason, removes nothing" {
+    need symlinks
+    local why
+    for why in 'Input/output error' 'No space left on device' 'Invalid argument' \
+        'Operation not supported' 'Permission denied'; do
+        run_failing_sync '${!#} == */quarantine/.moving.*' "$why"
+        assert_not_flushed
+    done
+}
+
+@test "a quarantine folder whose file system flushes no folder does not stop the move" {
+    need symlinks
+    local why
+    for why in 'Invalid argument' 'Operation not supported'; do
+        run_failing_sync '${!#} == */quarantine' "$why"
+        [ "$status" -eq 0 ]
+        [ ! -e "$STALE" ]
+        [ "$(cat "$(moved_stale)")" = stale-backup-content ]
+        [ -z "$(left_aside)" ]
+        [[ $stderr != *flush* ]]
+    done
+}
+
+@test "a quarantine folder that cannot be flushed for another reason removes nothing" {
+    need symlinks
+    local why
+    for why in 'Input/output error' 'No space left on device' 'Permission denied'; do
+        run_failing_sync '${!#} == */quarantine' "$why"
+        assert_not_flushed
+    done
+}
+
+@test "a file system that cannot be flushed whole removes nothing" {
+    need symlinks
+    local why
+    for why in 'Input/output error' 'Invalid argument'; do
+        run_failing_sync '$1 == -f' "$why"
+        assert_not_flushed
+    done
+}
+
+@test "only the user may look into the folder aside" {
+    need symlinks
+    need modes
+    run_move_at aside 'stat -c %a "$HOME"/.tlogger-move.* > "$HOME/mode"'
+    [ "$status" -eq 0 ]
+    [ "$(cat "$HOME/mode")" = 700 ]
 }
 
 @test "the undo commands give back the file when there was no tlogger block" {

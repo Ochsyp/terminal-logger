@@ -182,6 +182,16 @@ STALE_SIZE=
 STALE_DATE=
 STALE_MOVED=
 
+# The private folder beside the stale backup that the move renames it into, and its device and
+# inode. MOVE_RENAMED is 1 from just before that rename until the renamed file is gone. STALE_SAY is
+# what return_stale says when the backup is not back at its path alone, else empty.
+MOVE_DIR=
+MOVE_DIR_ID=
+MOVE_RENAMED=0
+STALE_SAY=
+# The stderr of the move: a signal can end a command that has its own.
+MOVE_ERR=2
+
 # What read_config found in the config: CONFIG_RECORDER is the recorder= value, unchecked, and
 # CONFIG_RECORDER_LINE its line number, 0 when there is none. CONFIG_ENGAGEMENT and
 # CONFIG_LOGDIR_MOUNT are empty for none. CONFIG_ENGAGEMENT_BAD is 1 when the only error in the
@@ -510,8 +520,9 @@ Moving from an older logger, with install:
                       exactly, in quotes. The bytes are saved first, in the quarantine folder.
   --block-sha256 HASH Go on only if that block is the one the dry run showed. --yes needs it,
                       outside a dry run.
-  --quarantine FILE   Move the older logger's stale backup into the quarantine folder,
-                      ~/.local/state/tlogger/quarantine, with mode 0600.
+  --quarantine FILE   Move the older logger's stale backup, with mode 0600, into the quarantine
+                      folder, ~/.local/state/tlogger/quarantine, or tlogger/quarantine under
+                      XDG_STATE_HOME when that is set.
 --remove-block and --quarantine also work alone. --print-only takes none of the three.
 
 Uninstall options:
@@ -536,14 +547,14 @@ usage_error() {
     exit 2
 }
 
-# Remove what this run made and did not keep, move a release that was set aside back into place,
-# and put back the terminal settings that replay changed. Runs from the EXIT trap, ignores every
-# failure and never changes the exit status. It ignores HUP, INT, QUIT and TERM from its first
-# line: bash ends an EXIT trap that a trapped signal interrupts, so a second Ctrl+C would
-# otherwise leave temp files behind.
+# Remove what this run made and did not keep, move a release or a stale backup that was set aside
+# back into place, and put back the terminal settings that replay changed. Runs from the EXIT trap,
+# ignores every failure and never changes the exit status. It ignores HUP, INT, PIPE, QUIT and TERM
+# from its first line: bash ends an EXIT trap that a trapped signal interrupts, so a second Ctrl+C,
+# or a message to a reader that has gone, would otherwise leave temp files behind.
 cleanup() {
     local p
-    trap '' HUP INT QUIT TERM
+    trap '' HUP INT PIPE QUIT TERM
     restore_tty
     remove_smoke_dir
     for p in "${TEMP_PATHS[@]}"; do
@@ -551,6 +562,17 @@ cleanup() {
     done
     if [[ -n $PENDING_BACKUP ]]; then
         rm -f -- "$PENDING_BACKUP" 2> /dev/null || true
+    fi
+    if [[ -n $MOVE_DIR ]]; then
+        return_stale
+        if [[ -n $STALE_SAY ]]; then
+            warn "the move of $(shown "$OPT_QUARANTINE") was stopped; $STALE_SAY" 2>&"$MOVE_ERR" || true
+        fi
+    fi
+    # Not said yet: the summary and the messages that name the copy empty it. A copy that was still
+    # among the temp files is gone.
+    if [[ -n $STALE_MOVED && -e $STALE_MOVED ]]; then
+        warn "$(shown "$OPT_QUARANTINE") is copied to $(shown "$STALE_MOVED")" 2>&"$MOVE_ERR" || true
     fi
     if [[ -n $ASIDE_RELEASE && ! -e $ASIDE_DEST && ! -L $ASIDE_DEST ]]; then
         mv -T -- "$ASIDE_RELEASE" "$ASIDE_DEST" 2> /dev/null || true
@@ -574,11 +596,12 @@ cleanup() {
 }
 
 # Set the traps that turn HUP, INT and TERM into an exit with status 128+n, so that the EXIT trap
-# cleans up. main sets them; write_rc sets them again after a write that ignores those signals.
+# cleans up. main sets them; write_rc sets them again after a write that ignores those signals. Each
+# ignores the signals before it exits: a second one would end the EXIT trap before its first line.
 set_signal_traps() {
-    trap 'exit 129' HUP
-    trap 'exit 130' INT
-    trap 'exit 143' TERM
+    trap 'trap "" HUP INT PIPE QUIT TERM; exit 129' HUP
+    trap 'trap "" HUP INT PIPE QUIT TERM; exit 130' INT
+    trap 'trap "" HUP INT PIPE QUIT TERM; exit 143' TERM
 }
 
 # Create the private work folder WORK under TMPDIR, where copies of the rc and the plans are built.
@@ -1275,11 +1298,20 @@ quarantine_name_max() {
 # with one link, in a folder it can leave, in HOME or ZDOT, no start-up, tlogger or log file, and
 # with a name that fits. Records what the move compares. Call after read_config (CONFIG_LOGDIR).
 check_stale_file() {
-    local file=$OPT_QUARANTINE real dir name target links info logdir parent bytes
+    local file=$OPT_QUARANTINE real dir name target links info logdir parent bytes left
     local -a own=("$DATA_DIR" "$SRC_ROOT" "$CONFIG_DIR" "$STATE_DIR" "$SESSIONS_DIR")
     if [[ $file == *[[:cntrl:]]* ]]; then
         die 1 "cannot quarantine the file: its path holds a control character; move it by hand; nothing changed"
     fi
+    for dir in "${file%/*}"/.tlogger-move.*; do
+        if [[ ${dir##*.} =~ ^[A-Za-z0-9]{6}$ && ! -L $dir && -O $dir && -f $dir/${file##*/} ]]; then
+            left="a move that is still running, or was cut short, has it as $(shown "$dir/${file##*/}")"
+            if [[ ! -e $file && ! -L $file ]]; then
+                refuse_stale "it does not exist; $left"
+            fi
+            warn "$(shown "$file"): $left"
+        fi
+    done
     if [[ -L $file ]]; then
         refuse_stale "it is a symlink"
     fi
@@ -1343,40 +1375,143 @@ check_stale_file() {
     STALE_DATE=$(date -u -d "@$name" +%F 2> /dev/null) || STALE_DATE=unknown
 }
 
-# Exit 1 for a move that failed with REASON, naming the command that finishes the job. The code is
-# installed by now, and the plugin's tlogger command may not exist in this terminal.
+# Succeed when PATH is the file that check_stale_file saw: a regular file, no symlink, of the same
+# device, inode, size and mtime, all of which a rename keeps.
+is_stale() {
+    [[ ! -L $1 && -f $1 && $(stat -c '%d:%i:%s:%.9Y' -- "$1" 2> /dev/null) == "$STALE_ID" ]]
+}
+
+# Put what the move renamed into MOVE_DIR back at its path, but never over something that lies there
+# now, and remove the folder. Works from inside the folder, and only in the one that the move made,
+# so that another one put in its place is left alone. Sets MOVE_DIR to nothing, and STALE_SAY to
+# where the file is, unless it lies at its path alone. Ignores HUP, INT, PIPE, QUIT and TERM from its
+# first line, as its callers exit.
+return_stale() {
+    local file=$OPT_QUARANTINE name=${OPT_QUARANTINE##*/} dir=$MOVE_DIR status=0
+    trap '' HUP INT PIPE QUIT TERM
+    STALE_SAY=''
+    MOVE_DIR=''
+    if [[ -z $dir ]]; then
+        return 0
+    fi
+    (
+        cd -P -- "$dir" && [[ $(stat -c %d:%i .) == "$MOVE_DIR_ID" ]] || exit 1
+        if [[ ! -e ./$name && ! -L ./$name ]]; then
+            exit 0
+        fi
+        # A hard link fails when the path is taken, whatever takes it and when. A folder, and a file
+        # system without hard links, need the rename, which mv -n makes only to a free path. It may
+        # exit 0 without a move.
+        if [[ ! -d ./$name || -L ./$name ]] && ln -P -T -- "./$name" "$file"; then
+            rm -f -- "./$name" || exit 4
+        elif [[ ! -e $file && ! -L $file ]]; then
+            mv -n -T -- "./$name" "$file"
+        fi
+        [[ ! -e ./$name && ! -L ./$name ]] || exit 3
+    ) 2> /dev/null || status=$?
+    if (( status == 4 )); then
+        STALE_SAY="it is back, but $(shown "$dir/$name") is a second name of it, to delete by hand"
+    elif (( status && MOVE_RENAMED )) && ! is_stale "$file"; then
+        STALE_SAY="it could not be put back, and is left as $(shown "$dir/$name")"
+        if (( status == 1 )); then
+            STALE_SAY="it was last $(shown "$dir/$name"), and that folder was moved or replaced"
+        fi
+    fi
+    rmdir -- "$dir" 2> /dev/null || true
+}
+
+# Exit 1 for a move that failed with REASON, after putting the file back. Names the command that
+# finishes the job, or where the file is when it could not be put back. The code is installed by
+# now, and the plugin's tlogger command may not exist in this terminal.
 die_move() {
+    return_stale
+    if [[ -n $STALE_SAY ]]; then
+        die 1 "$(shown "$OPT_QUARANTINE") was not moved: $1; $STALE_SAY"
+    fi
     die 1 "$(shown "$OPT_QUARANTINE") was not moved: $1; to finish, run: $(shown_arg "$CURRENT_LINK/bin/tlogger") install --quarantine $(shown_arg "$OPT_QUARANTINE")"
 }
 
-# Move the stale backup to quarantine/<name>.<UTC>.<random>, mode 0600, keeping its mtime. The copy
-# is finished, compared and renamed before the source goes, so a stop leaves two copies at worst.
-# Sets STALE_MOVED.
+# Move the stale backup to quarantine/<name>.<UTC>.<random>, mode 0600, keeping its mtime. First it
+# renames the file into a private folder beside it. There it checks that this is the file of the
+# plan, copies it, and removes it once the copy has its name and is on the disk, so that nothing is
+# ever removed at the old path. Until then, a failure or a signal puts the file back (see
+# return_stale). QUIT is ignored, since it would end only a part of the work. Sets STALE_MOVED.
 move_stale() {
-    local file=$OPT_QUARANTINE stamp tmp final
+    local file=$OPT_QUARANTINE name=${OPT_QUARANTINE##*/} aside stamp tmp final err fd status=0
     stamp=$(date -u +%Y%m%dT%H%M%SZ 2> /dev/null) || die_move "cannot read the clock"
-    tmp=$(mktemp "$QUARANTINE_DIR/.moving.XXXXXX" 2> /dev/null) ||
+    trap '' QUIT
+    # Without a trap, bash would not wait for the command that runs before it cleans up.
+    trap 'trap "" HUP INT PIPE QUIT TERM; exit 141' PIPE
+    exec {MOVE_ERR}>&2
+    MOVE_DIR=$(mktemp -d "${file%/*}/.tlogger-move.XXXXXX" 2> /dev/null) ||
+        die_move "cannot create a folder beside it"
+    MOVE_DIR_ID=$(stat -c %d:%i -- "$MOVE_DIR" 2> /dev/null) ||
+        die_move "cannot read the folder beside it"
+    aside=$MOVE_DIR/$name
+    is_stale "$file" || die_move "it changed before tlogger could move it"
+    MOVE_RENAMED=1
+    # Never over a file, as in another folder that took the place of this one; mv -n may exit 0 then.
+    mv -n -T -- "$file" "$aside" 2> /dev/null || {
+        if [[ ! -e $aside && ! -L $aside ]]; then
+            MOVE_RENAMED=0
+        fi
+        die_move "cannot rename it into a folder beside it"
+    }
+    is_stale "$aside" || die_move "it changed before tlogger could move it"
+    # In one assignment each, so that no signal comes between a file and its place in TEMP_PATHS.
+    TEMP_PATHS+=("$(mktemp "$QUARANTINE_DIR/.moving.XXXXXX" 2> /dev/null)") ||
         die_move "cannot create a file in $(shown "$QUARANTINE_DIR")"
-    TEMP_PATHS+=("$tmp")
+    tmp=${TEMP_PATHS[-1]}
     chmod 600 -- "$tmp" 2> /dev/null || die_move "cannot set mode 0600 on the copy"
-    { cat -- "$file" > "$tmp"; } 2> /dev/null || die_move "cannot copy it"
-    touch -r "$file" -- "$tmp" 2> /dev/null || die_move "cannot keep its timestamp"
-    cmp -s -- "$file" "$tmp" 2> /dev/null || die_move "the copy differs from it"
-    if [[ $(stat -c '%d:%i:%s:%.9Y' -- "$file" 2> /dev/null) != "$STALE_ID" ]]; then
-        die_move "it changed while tlogger was copying it"
-    fi
-    final=$(mktemp "$QUARANTINE_DIR/${file##*/}.$stamp.XXXXXX" 2> /dev/null) ||
+    (cat -- "$aside" > "$tmp") 2> /dev/null || die_move "cannot copy it"
+    touch -r "$aside" -- "$tmp" 2> /dev/null || die_move "cannot keep its timestamp"
+    cmp -s -- "$aside" "$tmp" 2> /dev/null || die_move "the copy differs from it"
+    is_stale "$aside" || die_move "it changed while tlogger was copying it"
+    sync -- "$tmp" 2> /dev/null || die_move "cannot flush the copy to the disk"
+    TEMP_PATHS+=("$(mktemp "$QUARANTINE_DIR/$name.$stamp.XXXXXX" 2> /dev/null)") ||
         die_move "cannot create a file in $(shown "$QUARANTINE_DIR")"
-    TEMP_PATHS+=("$final")
+    final=${TEMP_PATHS[-1]}
     mv -T -f -- "$tmp" "$final" 2> /dev/null || die_move "cannot rename the copy"
+    # As archive_flush does: the folder, unless its file system flushes no folder, and then the
+    # whole file system, for the folders above, which install may have made just now.
+    if ! err=$(LC_ALL=C sync -- "$QUARANTINE_DIR" 2>&1) &&
+        [[ $err != *': Invalid argument' && $err != *': Operation not supported' ]]; then
+        die_move "cannot flush the copy to the disk"
+    fi
+    sync -f -- "$final" 2> /dev/null || die_move "cannot flush the copy to the disk"
+    STALE_MOVED=$final
     forget_temp "$tmp"
     forget_temp "$final"
-    STALE_MOVED=$final
-    rm -f -- "$file" 2> /dev/null || true
-    # Running the move again would only add another copy, so this asks for the one step left.
-    if [[ -e $file || -L $file ]]; then
-        die 1 "$(shown "$file") is copied to $(shown "$final"), but the original cannot be deleted; delete it by hand"
+    # From inside the folder, so that the file checked is the one removed, whatever lies at the
+    # folder's path by now.
+    (
+        cd -P -- "$MOVE_DIR" && is_stale "./$name" || exit 2
+        rm -f -- "./$name" || true
+        [[ ! -e ./$name && ! -L ./$name ]] || exit 3
+    ) 2> /dev/null || status=$?
+    if (( status == 2 )); then
+        trap '' HUP INT PIPE QUIT TERM
+        STALE_MOVED=''
+        die_move "it changed after tlogger had copied it to $(shown "$final")"
     fi
+    # A part that was killed after the removal has left our folder without the file: then it is done.
+    if (( status )) && { [[ -e $aside || -L $aside ]] ||
+        [[ $(stat -c %d:%i -- "$MOVE_DIR" 2> /dev/null) != "$MOVE_DIR_ID" ]]; }; then
+        # Running the move again would only add another copy, so this asks for the one step left.
+        trap '' HUP INT PIPE QUIT TERM
+        MOVE_DIR='' STALE_MOVED=''
+        if [[ ! -e $aside && ! -L $aside ]]; then
+            die 1 "$(shown "$file") is copied to $(shown "$final"), but the original cannot be deleted; it was last $(shown "$aside"), and that folder was moved or replaced"
+        fi
+        die 1 "$(shown "$file") is copied to $(shown "$final"), but the original, $(shown "$aside"), cannot be deleted; delete it by hand"
+    fi
+    MOVE_RENAMED=0
+    rmdir -- "$MOVE_DIR" 2> /dev/null || true
+    MOVE_DIR=''
+    fd=$MOVE_ERR
+    MOVE_ERR=2
+    exec {fd}>&-
+    trap - PIPE QUIT
 }
 
 # Copy the rc to rc-backups/zshrc.<UTC time>.<random> with mode 0600, and set BACKUP to it. With
@@ -2723,6 +2858,7 @@ cmd_install() {
     fi
     probe_plugin
     print_install_summary
+    STALE_MOVED=''
 }
 
 # =======================================================

@@ -185,7 +185,7 @@ the dry run printed.
 |---|---|
 | `--remove-block START END` | Removes the lines from START to END. Each must equal one whole line of the rc, apart from a Windows line ending. Quote both. |
 | `--block-sha256 HASH` | Goes on only if the block is byte for byte the one the dry run showed. `--yes` needs it, outside a dry run. |
-| `--quarantine FILE` | Moves the file to `~/.local/state/tlogger/quarantine/` with mode 0600 and its timestamp. |
+| `--quarantine FILE` | Moves the file to `~/.local/state/tlogger/quarantine/`, or to `tlogger/quarantine/` under `XDG_STATE_HOME` when that is set, with mode 0600 and its timestamp. |
 
 Everything between the two lines goes, including lines you added there. Its exact bytes are saved
 first as `quarantine/removed-block.L<line>.<time>.<random>`, mode 0600.
@@ -207,6 +207,20 @@ A real run prints the commands that put the block back. They start with
 any tlogger block. If you have edited the rc above the old block's place since, paste the saved
 block back by hand. To undo the move of the backup, `mv` the file back and `chmod` it to the old
 mode, which the summary prints. Terminals already open keep the old logger until closed.
+
+For the move, `install` renames the backup into a private folder beside it, `.tlogger-move.` and
+six letters or digits, copies it from there, flushes the copy to the disk and then removes the
+renamed one. Nothing is removed at the old path, so a file that lands there meanwhile stays.
+
+- When the move fails before the removal, or HUP, INT, PIPE or TERM stops it, the backup goes back
+  to its path.
+- When only the last removal fails, the copy is in the quarantine folder and the original stays in
+  that folder beside its path. A message names both.
+- When something else lies at that path by then, the backup stays in that folder, and a message
+  names it.
+- After a power loss or `kill -9`, the backup may be in that folder without a message. The next
+  `install --quarantine` with the same FILE names it, and leaves it there for you to move back.
+- A program that has the backup open and writes to it as it is removed loses what it writes.
 
 ### Uninstall
 
