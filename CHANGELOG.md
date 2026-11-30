@@ -25,8 +25,8 @@ transcript, `install`, and statements in the documents that were wrong.
 - `install` refuses when it cannot take the write permission of group and others from the folders
   of the code.
 - `verify` and `list` call a session without `SEAL` `changed` while its `MANIFEST` line is there,
-  and `seal` refuses it unless its logs still match that line. `verify` exits 1 for a `MANIFEST` that
-  cannot be read, and `seal` then refuses a session that may have been sealed.
+  and `seal` refuses it unless its logs still match that line. `verify` exits 1 for a `MANIFEST`
+  that cannot be read, and `seal` then refuses a session that may have been sealed.
 - A terminal that is open during the upgrade keeps 1.0.0 until you close it.
 
 ### Changed
