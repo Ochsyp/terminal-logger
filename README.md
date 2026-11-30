@@ -212,7 +212,10 @@ For the move, `install` renames the backup into a private folder beside it, `.tl
 six letters or digits, copies it from there, flushes the copy to the disk and then removes the
 renamed one. Nothing is removed at the old path, so a file that lands there meanwhile stays.
 
-- When the move fails, or HUP, INT, PIPE or TERM stops it, the backup goes back to its path.
+- When the move fails before the removal, or HUP, INT, PIPE or TERM stops it, the backup goes back
+  to its path.
+- When only the last removal fails, the copy is in the quarantine folder and the original stays in
+  that folder beside its path. A message names both.
 - When something else lies at that path by then, the backup stays in that folder, and a message
   names it.
 - After a power loss or `kill -9`, the backup may be in that folder without a message. The next

@@ -183,10 +183,11 @@ STALE_DATE=
 STALE_MOVED=
 
 # The private folder beside the stale backup that the move renames it into, and its device and
-# inode, which are empty until something is renamed into it and once that is gone. STALE_SAY is what
-# return_stale says when the backup is not back at its path alone, else empty.
+# inode. MOVE_RENAMED is 1 from just before that rename until the renamed file is gone. STALE_SAY is
+# what return_stale says when the backup is not back at its path alone, else empty.
 MOVE_DIR=
 MOVE_DIR_ID=
+MOVE_RENAMED=0
 STALE_SAY=
 # The stderr of the move: a signal can end a command that has its own.
 MOVE_ERR=2
@@ -567,9 +568,10 @@ cleanup() {
         if [[ -n $STALE_SAY ]]; then
             warn "the move of $(shown "$OPT_QUARANTINE") was stopped; $STALE_SAY" 2>&"$MOVE_ERR" || true
         fi
-        if [[ -n $STALE_MOVED ]]; then
-            warn "$(shown "$OPT_QUARANTINE") is copied to $(shown "$STALE_MOVED")" 2>&"$MOVE_ERR" || true
-        fi
+    fi
+    # Not said yet: the summary and the messages that name the copy empty it.
+    if [[ -n $STALE_MOVED ]]; then
+        warn "$(shown "$OPT_QUARANTINE") is copied to $(shown "$STALE_MOVED")" 2>&"$MOVE_ERR" || true
     fi
     if [[ -n $ASIDE_RELEASE && ! -e $ASIDE_DEST && ! -L $ASIDE_DEST ]]; then
         mv -T -- "$ASIDE_RELEASE" "$ASIDE_DEST" 2> /dev/null || true
@@ -593,11 +595,12 @@ cleanup() {
 }
 
 # Set the traps that turn HUP, INT and TERM into an exit with status 128+n, so that the EXIT trap
-# cleans up. main sets them; write_rc sets them again after a write that ignores those signals.
+# cleans up. main sets them; write_rc sets them again after a write that ignores those signals. Each
+# ignores the signals before it exits: a second one would end the EXIT trap before its first line.
 set_signal_traps() {
-    trap 'exit 129' HUP
-    trap 'exit 130' INT
-    trap 'exit 143' TERM
+    trap 'trap "" HUP INT PIPE QUIT TERM; exit 129' HUP
+    trap 'trap "" HUP INT PIPE QUIT TERM; exit 130' INT
+    trap 'trap "" HUP INT PIPE QUIT TERM; exit 143' TERM
 }
 
 # Create the private work folder WORK under TMPDIR, where copies of the rc and the plans are built.
@@ -1299,18 +1302,18 @@ check_stale_file() {
     if [[ $file == *[[:cntrl:]]* ]]; then
         die 1 "cannot quarantine the file: its path holds a control character; move it by hand; nothing changed"
     fi
-    if [[ -L $file ]]; then
-        refuse_stale "it is a symlink"
-    fi
     for dir in "${file%/*}"/.tlogger-move.*; do
         if [[ ${dir##*.} =~ ^[A-Za-z0-9]{6}$ && ! -L $dir && -O $dir && -f $dir/${file##*/} ]]; then
             left="a move that is still running, or was cut short, has it as $(shown "$dir/${file##*/}")"
-            if [[ ! -e $file ]]; then
+            if [[ ! -e $file && ! -L $file ]]; then
                 refuse_stale "it does not exist; $left"
             fi
             warn "$(shown "$file"): $left"
         fi
     done
+    if [[ -L $file ]]; then
+        refuse_stale "it is a symlink"
+    fi
     if [[ ! -e $file ]]; then
         refuse_stale "it does not exist"
     fi
@@ -1407,7 +1410,7 @@ return_stale() {
     ) 2> /dev/null || status=$?
     if (( status == 4 )); then
         STALE_SAY="it is back, but $(shown "$dir/$name") is a second name of it, to delete by hand"
-    elif (( status )) && [[ -n $MOVE_DIR_ID ]] && ! is_stale "$file"; then
+    elif (( status && MOVE_RENAMED )) && ! is_stale "$file"; then
         STALE_SAY="it could not be put back, and is left as $(shown "$dir/$name")"
         if (( status == 1 )); then
             STALE_SAY="it was last $(shown "$dir/$name"), and that folder was moved or replaced"
@@ -1433,11 +1436,11 @@ die_move() {
 # ever removed at the old path. Until then, a failure or a signal puts the file back (see
 # return_stale). QUIT is ignored, since it would end only a part of the work. Sets STALE_MOVED.
 move_stale() {
-    local file=$OPT_QUARANTINE name=${OPT_QUARANTINE##*/} aside stamp tmp final err status=0
+    local file=$OPT_QUARANTINE name=${OPT_QUARANTINE##*/} aside stamp tmp final err fd status=0
     stamp=$(date -u +%Y%m%dT%H%M%SZ 2> /dev/null) || die_move "cannot read the clock"
     trap '' QUIT
     # Without a trap, bash would not wait for the command that runs before it cleans up.
-    trap 'exit 141' PIPE
+    trap 'trap "" HUP INT PIPE QUIT TERM; exit 141' PIPE
     exec {MOVE_ERR}>&2
     MOVE_DIR=$(mktemp -d "${file%/*}/.tlogger-move.XXXXXX" 2> /dev/null) ||
         die_move "cannot create a folder beside it"
@@ -1446,8 +1449,13 @@ move_stale() {
     aside=$MOVE_DIR/$name
     is_stale "$file" || die_move "it changed before tlogger could move it"
     # Never over a file, as in another folder that took the place of this one; mv -n may exit 0 then.
-    mv -n -T -- "$file" "$aside" 2> /dev/null ||
+    MOVE_RENAMED=1
+    mv -n -T -- "$file" "$aside" 2> /dev/null || {
+        if [[ ! -e $aside && ! -L $aside ]]; then
+            MOVE_RENAMED=0
+        fi
         die_move "cannot rename it into a folder beside it"
+    }
     is_stale "$aside" || die_move "it changed before tlogger could move it"
     # In one assignment each, so that no signal comes between a file and its place in TEMP_PATHS.
     TEMP_PATHS+=("$(mktemp "$QUARANTINE_DIR/.moving.XXXXXX" 2> /dev/null)") ||
@@ -1480,18 +1488,21 @@ move_stale() {
         rm -f -- "./$name"
     ) 2> /dev/null || status=$?
     if (( status == 2 )); then
+        STALE_MOVED=''
         die_move "it changed after tlogger had copied it to $(shown "$final")"
     fi
     if (( status )) && [[ -e $aside || -L $aside ]]; then
         # Running the move again would only add another copy, so this asks for the one step left.
         trap '' HUP INT PIPE QUIT TERM
-        MOVE_DIR=''
+        MOVE_DIR='' STALE_MOVED=''
         die 1 "$(shown "$file") is copied to $(shown "$final"), but the original, $(shown "$aside"), cannot be deleted; delete it by hand"
     fi
-    MOVE_DIR_ID=''
+    MOVE_RENAMED=0
     rmdir -- "$MOVE_DIR" 2> /dev/null || true
     MOVE_DIR=''
-    exec {MOVE_ERR}>&-
+    fd=$MOVE_ERR
+    MOVE_ERR=2
+    exec {fd}>&-
     trap - PIPE QUIT
 }
 
@@ -2839,6 +2850,7 @@ cmd_install() {
     fi
     probe_plugin
     print_install_summary
+    STALE_MOVED=''
 }
 
 # =======================================================
