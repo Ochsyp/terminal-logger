@@ -186,14 +186,18 @@ sync() {
 '
 
 # Run the move of a fresh stale backup, with MOVE_STEPS and the shell code ACTION at MOMENT, once.
-# Leaves the file $HOME/reached when the moment came. Same contract as run_tlogger.
+# Leaves the file $HOME/reached when the moment came. Gives the run the default signals, as bash
+# cannot trap one that its parent ignores, as a service manager may. Same contract as run_tlogger.
 run_move_at() {
     local moment=$1 action=$2
     command rm -f -- "$HOME/reached" "$QDIR"/.zshrc.example-backup.* || return 1
     stale_file
-    run_with "$MOVE_STEPS
+    require_test_home || return 1
+    # shellcheck disable=SC2016 # The child expands these.
+    run --separate-stderr env --default-signal=HUP,INT,PIPE,TERM \
+        bash -c 'source "$1"; eval "$2"; shift 2; main "$@"' _ "$TLOGGER" "$MOVE_STEPS
 at() { if [[ \$1 == $moment && ! -e \$HOME/reached ]]; then : > \"\$HOME/reached\"; $action; fi; }" \
-        install --mode manual --yes --quarantine "$STALE"
+        install --mode manual --yes --quarantine "$STALE" < /dev/null
 }
 
 # Print the folders that a move left beside the stale backup.
@@ -1643,6 +1647,39 @@ check_signal_before_removal() {
     done
 }
 
+@test "a signal after the move and before the summary says where the copy is" {
+    need symlinks
+    run_move_at cleared 'probe_plugin() { kill -INT $$; }'
+    [ -e "$HOME/reached" ]
+    [ "$status" -eq 130 ]
+    [ ! -e "$STALE" ]
+    [ "$(cat "$(moved_stale)")" = stale-backup-content ]
+    [[ $stderr == *"~/.zshrc.example-backup is copied to ~/.local/state/tlogger/quarantine/.zshrc.example-backup."* ]]
+    # A run that reaches its summary says it there, once.
+    run_move_at cleared ':'
+    [ "$status" -eq 0 ]
+    [[ $output == *"moved: "* ]]
+    [[ $stderr != *"is copied to"* ]]
+}
+
+@test "a second signal as the first one ends the move does not skip the way back" {
+    need symlinks
+    local first second moment
+    for first in HUP INT PIPE TERM; do
+        for second in HUP TERM; do
+            for moment in aside compared; do
+                # The second one comes as the EXIT trap starts, before the first line of cleanup.
+                run_move_at "$moment" "eval \"real_\$(declare -f cleanup)\"; cleanup() { kill -$second \$\$; real_cleanup; }; kill -$first \$\$"
+                printf '%s, %s at %s: exit %s\n%s\n' "$first" "$second" "$moment" "$status" "$stderr" >&2
+                [ -e "$HOME/reached" ]
+                (( status > 128 ))
+                assert_stale_back
+                refute_temp_left
+            done
+        done
+    done
+}
+
 @test "Ctrl+\\ does not end a part of the move" {
     need symlinks
     local moment
@@ -1747,6 +1784,18 @@ before() { [[ \$1 != $moment ]]; }" install --mode manual --yes --quarantine "$S
     [[ $stderr != *"left as"* && $stderr != *"was last"* ]]
 }
 
+@test "a backup that never left its path is not said to lie elsewhere" {
+    need symlinks
+    stale_file
+    run_with "$MOVE_STEPS"'
+before() { if [[ $1 == aside ]]; then command rmdir -- "$HOME"/.tlogger-move.*; printf "more\n" >> "$HOME/.zshrc.example-backup"; fi; }' \
+        install --mode manual --yes --quarantine "$STALE"
+    [ "$status" -eq 1 ]
+    [ "$(cat "$STALE")" = $'stale-backup-content\nmore' ]
+    [[ $stderr == *"to finish, run"* ]]
+    [[ $stderr != *"was last"* && $stderr != *"left as"* ]]
+}
+
 @test "after a move that nothing could end, the next one says where the backup is" {
     need symlinks
     mkdir "$HOME/.tlogger-move.Ab12Cd"
@@ -1766,6 +1815,13 @@ before() { [[ \$1 != $moment ]]; }" install --mode manual --yes --quarantine "$S
     [[ $stderr == *"warning: ~/.zshrc.example-backup: a move that is still running, or was cut short, has it as ~/.tlogger-move.Ab12Cd/.zshrc.example-backup"* ]]
     [ "$(cat "$HOME/.tlogger-move.Ab12Cd/.zshrc.example-backup")" = stale-backup-content ]
     [ "$(cat "$(moved_stale)")" = newcomer ]
+    # And with a symlink, which is refused.
+    ln -s target "$STALE"
+    run_tlogger install --mode manual --yes --quarantine "$STALE"
+    [ "$status" -eq 1 ]
+    [[ $stderr == *"has it as ~/.tlogger-move.Ab12Cd/.zshrc.example-backup"* ]]
+    [[ $stderr == *"it is a symlink"* ]]
+    [ -L "$STALE" ]
 }
 
 # Run the move of a fresh stale backup with a sync that fails with the error WHY where the shell
