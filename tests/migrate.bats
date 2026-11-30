@@ -1452,6 +1452,8 @@ undo_commands() {
 
 @test "a removal that fails in a folder moved away meanwhile does not count as done" {
     need symlinks
+    # A process there keeps a folder that is renamed as its working folder; not so on Windows.
+    need proc
     stale_file
     run_with "$MOVE_STEPS"'
 before() { if [[ $1 == removed ]]; then command mv -T -- "$HOME"/.tlogger-move.* "$HOME/taken"; return 1; fi; }' \
