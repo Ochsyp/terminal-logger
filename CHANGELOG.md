@@ -7,6 +7,11 @@ Each version is the GitHub release `vX.Y.Z`.
 
 ## [Unreleased]
 
+### Changed
+
+- `VERSION` is `1.0.2-dev` after the release of 1.0.1, so an install from a checkout of `main`
+  names a development version again.
+
 ## [1.0.1] - 2026-11-30
 
 Fixes from a check of the whole of 1.0.0: `seal` and `verify`, `archive` and `prune`, `doctor`, the
