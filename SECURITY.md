@@ -39,8 +39,7 @@ Out of scope, since tlogger does not protect against it:
   your own work as evidence; it is no tool for watching someone else.
 - **Other shells and users.** Only the zsh terminals of the user who installed tlogger are
   recorded: not bash, not a graphical program and not another user, and not a terminal whose
-  recording was paused or refused. A pause or a refusal holds for that shell alone, as
-  [Auto mode](README.md#auto-mode) describes.
+  recording was paused or refused, as [Auto mode](README.md#auto-mode) describes.
 - **Its own environment.** tlogger trusts the environment it runs in: `PATH`, the config, and
   the variables that exist for the tests, such as `TLOGGER_PYTHON`, `TLOGGER_PROC`, `TLOGGER_NOW`,
   `TLOGGER_LOCK_WAIT` and `TLOGGER_TEST_TTIN_AFTER_WAKE`. Whoever can set them in your shell can

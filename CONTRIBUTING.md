@@ -83,8 +83,8 @@ keeps the old private flag. Then that pull request merges before anything else: 
 
 ## Privacy
 
-Test data is synthetic only. Never put a real session log, rc such as `.zshrc`, VPN profile,
-screenshot, host name, address or account into the code, the tests, a commit or a pull request.
+Test data is synthetic only: no real session log, rc such as `.zshrc`, VPN profile, screenshot,
+host name, address or account goes into the code, the tests, a commit or a pull request.
 Examples use the user `kali@kali`, the home `/home/kali` and addresses from the documentation
 ranges `192.0.2.0/24`, `198.51.100.0/24` and `203.0.113.0/24`, such as `tun0` `192.0.2.10` and
 `wg0` `198.51.100.7`.
@@ -96,7 +96,7 @@ Contributions from outside are welcome, through a fork and a pull request:
 1. Open an issue first, with the bug form, so that the change fits the plan before you write it.
    Report a vulnerability privately instead, as `SECURITY.md` says.
 2. Fork the repository, and follow steps 1 to 4 of [Workflow](#workflow) on a non-`phase/` branch.
-3. Use synthetic data only, as [Privacy](#privacy) says.
+3. Keep to [Privacy](#privacy).
 4. Your contribution comes under the MIT licence in `LICENSE`, as the rest of the project.
 
 The maintainer merges the pull request or says why not.
@@ -193,8 +193,7 @@ bats tests/
   display, so check them by hand before a change to the stamp's form: in each,
   `printf 'A\033]7711;tlogger-stamp 2026-11-26T13:20:52Z tun0 192.0.2.10\033\\B\n'` must show `AB`
   and leave the title as it was.
-- In `tests/view.bats`, every transcript must hold no control character. Its render tests need a
-  POSIX `python3` with `pyte`, so they skip on Git for Windows.
+- In `tests/view.bats`, every transcript must hold no control character.
 - git stores `bin/tlogger`, the stubs in `tests/stub-bin` and every `.bats` file as executable
   files, and the files that are sourced or read as plain ones. A lint test checks the modes in
   the index, and the standard checks those of the hooks and of `ci/`. Where `core.filemode` is
@@ -203,8 +202,8 @@ bats tests/
 - Tests tagged `root` (`# bats test_tags=root`) run only as root and skip otherwise. The other
   tests expect a non-root user: tlogger refuses root with a HOME that is not root's, so a run as
   root fails them by design.
-- To run the suite as CI does, on Linux with mawk, gawk and the packages that `ci/kali-suite`
-  installs (below), run the untagged tests as yourself, then the root tests as root:
+- To run the suite as CI does, on Linux with the packages that `ci/kali-suite` installs (below),
+  run the untagged tests as yourself, then the root tests as root:
 
   ```bash
   TLOGGER_CI=1 bats --filter-tags '!root' tests/
@@ -213,11 +212,11 @@ bats tests/
 
 - CI's `test` stage runs `ci/test`, and so can any Linux machine with docker: `bash ci/test`. It
   tests HEAD, so commit first. It starts the pinned `kalilinux/kali-rolling` container, where
-  `ci/kali-suite` installs zsh, util-linux, `less`, `python3`, `python3-pyte`, bats, ShellCheck
-  0.11.0, and tmux and GNU screen for `tests/stamp-terminals.bats` alone. The suite, the zsh-based
-  tests included, runs there in the two runs above, the first as a non-root user. The stage fails
-  when any test fails or is skipped, and when the two runs together do not run every test that
-  `bats --count tests/` counts.
+  `ci/kali-suite` installs zsh, util-linux, mawk, gawk, `less`, `python3`, `python3-pyte`, bats,
+  ShellCheck 0.11.0, and tmux and GNU screen for `tests/stamp-terminals.bats` alone. The suite,
+  the zsh-based tests included, runs there in the two runs above, the first as a non-root user.
+  The stage fails when any test fails or is skipped, and when the two runs together do not run
+  every test that `bats --count tests/` counts.
 
 ### zsh pitfalls
 
@@ -264,8 +263,9 @@ rules:
 ### Python rules
 
 `libexec/tlogger_view.py` renders, filters, cleans the timing for `scriptreplay`, and writes and
-checks the archives of `archive` and `prune`. A machine without `pyte` skips the render tests, so
-CI is often the first place a change to it runs:
+checks the archives of `archive` and `prune`. The render tests of `tests/view.bats` need a POSIX
+`python3` with `pyte` and skip without it, as on Git for Windows, so CI is often the first place a
+change to it runs:
 
 - `bin/tlogger` runs it only as `"$PYTHON" -I "$SRC_ROOT/libexec/tlogger_view.py"`, where
   `PYTHON` is `/usr/bin/python3`. `-I` keeps the `PYTHON*` variables, the user site, the script's
@@ -411,19 +411,19 @@ A user installs a release on their own machine, never a host for others:
 
 1. They download the two assets with `curl` from the release's download URLs, which needs no login
    and no key.
-2. They check the archive with `sha256sum -c SHA256SUMS` before they unpack it. The archive's
-   manifest names its commit. Those signed in to the GitHub CLI can also run `gh attestation verify`
-   on the archive, which proves that this repository's `release.yml` built it from `main`. The docs
-   show it as that optional extra, after the steps without a login, and `tests/lint.bats` keeps it
-   so.
+2. They check the archive with `sha256sum -c SHA256SUMS` before they unpack it. Those signed in to
+   the GitHub CLI can also run `gh attestation verify` on the archive, which proves that this
+   repository's `release.yml` built it from `main`. The docs show it as that optional extra, after
+   the steps without a login, and `tests/lint.bats` keeps it so.
 3. They unpack it anywhere and run `./bin/tlogger install` in the folder. That copies the release
    files to `~/.local/share/tlogger/releases/X.Y.Z`, points `~/.local/share/tlogger/current` at it,
    and keeps the release before it. It refuses an unpacked release whose manifest names another
    version than its `VERSION`, and it refuses to replace a newer release.
 
-After each release, the first pull request sets `VERSION` to `X.Y.(Z+1)-dev`. An install from a
-checkout is named after `VERSION`, so a checkout of `main` after that pull request never passes for
-a released version. A checkout of the release commit itself, or of `main` until then, does.
+After each release, the first pull request sets `VERSION` to `X.Y.(Z+1)-dev`, so that a checkout
+of `main` after that pull request never installs as a released version, as
+[Install from a checkout](README.md#install-from-a-checkout) explains. A checkout of the release
+commit itself, or of `main` until then, does.
 
 ## Release audit
 
