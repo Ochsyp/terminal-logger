@@ -83,10 +83,11 @@ keeps the old private flag. Then that pull request merges before anything else: 
 
 ## Privacy
 
-Test data is synthetic only. Never commit a real session log, `.zshrc`, VPN profile or
-screenshot. Examples use the user `kali@kali`, the home `/home/kali` and addresses from the
-documentation ranges `192.0.2.0/24`, `198.51.100.0/24` and `203.0.113.0/24`, such as `tun0`
-`192.0.2.10` and `wg0` `198.51.100.7`.
+Test data is synthetic only. Never put a real session log, `.zshrc`, VPN profile, screenshot,
+host name, address or account into the code, the tests, a commit or a pull request. Examples use
+the user `kali@kali`, the home `/home/kali` and addresses from the documentation ranges
+`192.0.2.0/24`, `198.51.100.0/24` and `203.0.113.0/24`, such as `tun0` `192.0.2.10` and `wg0`
+`198.51.100.7`.
 
 ## Outside contributions
 
@@ -94,22 +95,19 @@ Contributions from outside are welcome, through a fork and a pull request:
 
 1. Open an issue first, with the bug form, so that the change fits the plan before you write it.
    Report a vulnerability privately instead, as `SECURITY.md` says.
-2. Fork the repository, and branch from an up-to-date `main` with a name as Workflow gives them:
-   `fix/`, `feat/`, `docs/` or `chore/` plus a short slug.
-3. Write commit messages and the pull request title as Conventional Commits.
-4. Add a line under `## [Unreleased]` in `CHANGELOG.md`.
-5. Run the checks below; on a Linux machine with docker, `bash ci/test` runs them as CI does.
-6. Use synthetic data only, as Privacy says: never a real log, rc, host name, address or account,
-   not in the code, the tests, the commits or the pull request.
-7. Your contribution comes under the MIT licence in `LICENSE`, as the rest of the project.
+2. Fork the repository, and follow steps 1 to 3 of [Workflow](#workflow), with a `fix/`, `feat/`,
+   `docs/` or `chore/` branch.
+3. Run the checks below; on a Linux machine with docker, `bash ci/test` runs them as CI does.
+4. Use synthetic data only, as [Privacy](#privacy) says.
+5. Your contribution comes under the MIT licence in `LICENSE`, as the rest of the project.
 
-The maintainer reviews the pull request in the browser and through CI, as Workflow describes,
-and merges it or says why not.
+The maintainer merges the pull request or says why not.
 
 ## Checks
 
-Run the suite from the repository root, with bats 1.13.0 or newer, which the standard's
-`.github/standard/tests/lib.bash` needs; `tests/helpers.bash` sources it first:
+Run the suite from the repository root, with [bats-core](https://github.com/bats-core/bats-core)
+1.13.0 or newer, which the standard's `.github/standard/tests/lib.bash` needs;
+`tests/helpers.bash` sources it first:
 
 ```bash
 bats tests/
@@ -177,8 +175,7 @@ bats tests/
     line editor off, or the rc built from `/etc/skel/.zshrc`.
   - `tests/e2e-prompt.bats` matches only whole notices, the segment and the line end after it, with
     or without their colour codes, so that the redraws of the line editor do not matter.
-  - `tests/e2e-view-tty.bats` needs `less`, which only the test container installs; the tool itself
-    does not require it.
+  - `tests/e2e-view-tty.bats` needs `less`; the tool itself does not require it.
 - `tests/e2e-auto.bats` runs on `tests/fixtures/e2e-auto-zshrc`, which sets `E2E_RC_DONE` after the
   tlogger block, so that a test can tell which shell loaded the rest of the rc.
 - In auto mode `script` passes on what was typed before it started, so a line typed into a new
@@ -196,8 +193,7 @@ bats tests/
   display, so check them by hand before a change to the stamp's form: in each,
   `printf 'A\033]7711;tlogger-stamp 2026-11-26T13:20:52Z tun0 192.0.2.10\033\\B\n'` must show `AB`
   and leave the title as it was.
-- In `tests/view.bats`, every transcript must hold no control character. Its render tests need a
-  POSIX `python3` with `pyte`, so they skip on Git for Windows.
+- In `tests/view.bats`, every transcript must hold no control character.
 - git stores `bin/tlogger`, the stubs in `tests/stub-bin` and every `.bats` file as executable
   files, and the files that are sourced or read as plain ones, `libexec/tlogger_view.py` among them.
   A lint test checks the modes in the index, and the standard checks those of the hooks and of
@@ -206,9 +202,8 @@ bats tests/
 - Tests tagged `root` (`# bats test_tags=root`) run only as root and skip otherwise. The other
   tests expect a non-root user: tlogger refuses root with a HOME that is not root's, so a run as
   root fails them by design.
-- To run the suite as CI does, on Linux with zsh, util-linux, mawk, gawk, `less`, `python3`,
-  `python3-pyte`, tmux and GNU screen installed, run the untagged tests as yourself, then the root
-  tests as root:
+- To run the suite as CI does, on Linux with mawk, gawk and the packages that `ci/kali-suite`
+  installs (below), run the untagged tests as yourself, then the root tests as root:
 
   ```bash
   TLOGGER_CI=1 bats --filter-tags '!root' tests/
@@ -236,8 +231,8 @@ Check new code against these rules and the zsh documentation before it gets ther
   one function deep, where the hooks run in full.
 - `zselect -t N` returns 1 when its time runs out, so a function that ends with it must return 0
   itself.
-- `zsh -c` sets `ZSH_EXECUTION_STRING`, which stops autostart, so a test that needs autostart to
-  pass that check runs its code from a script file.
+- `zsh -c` stops autostart, as [Auto mode](README.md#auto-mode) says, so a test that needs
+  autostart to pass that check runs its code from a script file.
 - With job control on, a foreground job that a signal kills can leave the terminal raw: no echo,
   and no CR before LF. A test driver does not depend on either afterwards.
 - `$(<file)` reads a file without a fork; every other command substitution forks.
@@ -252,9 +247,8 @@ The `precmd` and `preexec` hooks run on every prompt and every command, so they 
 rules:
 
 - No fork per command. Hooks use builtins and `$(<file)` only; `sysopen`, `print -u` and closing the
-  file descriptor append to the journal. Only `ip` and `df` fork, at a rate that bounds them. `ip`
-  runs when the VPN interfaces change or a minute has passed, or 5 seconds after it showed a VPN
-  interface without an address. `df` runs at most every five minutes.
+  file descriptor append to the journal. Only `ip` and `df` fork, at the rates that
+  [Command journal and prompt segment](README.md#command-journal-and-prompt-segment) gives.
 - `$?` first. `_tlogger_precmd` reads `$?` in its first statement, since any statement before it
   would put its own status there. zsh hands each hook function the status of the user's command:
   `callhookfunc` (`Src/utils.c`) runs it through `doshfunc` (`Src/exec.c`) with `noreturnval` set,
@@ -262,9 +256,9 @@ rules:
 - Silence. A missing session folder, a read-only file or a failed write prints nothing and stops
   nothing. A hook never changes `$?`, the options or the traps of the user. The journal is opened
   nonblocking, so that a FIFO in its place cannot hold up a prompt.
-- The prompt. A hook never replaces `PROMPT` wholesale: it takes out the exact text it added
-  last time and inserts the new one, with every `%` doubled. It never touches `RPROMPT`,
-  `PROMPT_CR` or `PROMPT_SP`, and Kali's `precmd()` stays as it is.
+- The prompt. A hook never replaces `PROMPT` wholesale, and doubles every `%` of the segment it
+  inserts. It keeps the promises of
+  [Command journal and prompt segment](README.md#command-journal-and-prompt-segment).
 
 ### Python rules
 
@@ -291,11 +285,11 @@ CI is often the first place a change to it runs:
   that none cuts the cleanup short.
 - The timing parser takes at most six fraction digits in I, O and S lines, as `script` writes and
   `scriptreplay` reads them.
-- `render` warns and ends the transcript with a note line when `output.raw` holds more than its
-  timing covers. script's closing line (a newline, one line, a newline, at most 1024 bytes, in any
-  language) does not count as output.
-- `tlogger show` reuses `transcript.txt` only with render's header for the session and no
-  control byte but LF and HT, since the file sits in a folder that a crafted session may fill.
+- The closing line of `script`, which `render` does not count as output past the timing
+  ([The transcript](README.md#the-transcript)), is a newline, one line and a newline, at most 1024
+  bytes, in any language.
+- `tlogger show` reuses `transcript.txt` only as [The transcript](README.md#the-transcript)
+  describes, since the file sits in a folder that a crafted session may fill.
 - `render` opens the session folder with `O_DIRECTORY | O_NOFOLLOW` and every file through its
   descriptor, so it runs on Linux only; `filter`, `replay-timing` and `probe` also run on Git for
   Windows. Python there writes a CR before each LF of what goes through `sys.stderr`, so the tests
