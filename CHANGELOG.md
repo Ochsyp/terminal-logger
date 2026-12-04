@@ -9,6 +9,8 @@ Each version is the GitHub release `vX.Y.Z`.
 
 ### Changed
 
+- README, CONTRIBUTING and SECURITY say each thing once: the others point to it. What tlogger does
+  not protect against is now in SECURITY.md.
 - `VERSION` is `1.0.2-dev` after the release of 1.0.1, so an install from a checkout of `main`
   names a development version again.
 
