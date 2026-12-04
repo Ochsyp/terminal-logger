@@ -24,7 +24,8 @@ which is in the repository and not in a release, describes the workflow.
 - replays a session with `scriptreplay`, through a filter that drops the escape sequences a
   target could abuse, and renders it as a plain-text transcript offline with `python3-pyte`,
   with no tmux anywhere, as [Viewing a session](#viewing-a-session) describes;
-- seals a session as its recording ends normally, with SHA-256 sums, as
+- seals a session as its recording ends normally, with SHA-256 sums, which expose a later
+  change only while a copy of the sums is kept apart from the logs, as
   [Sealing and verifying](#sealing-and-verifying) describes;
 - keeps its logs private under `~/.local/state/tlogger`, in a folder of its own for each
   engagement that you name, as [Engagements](#engagements) describes;
@@ -101,8 +102,9 @@ For development, install from a checkout of this repository in the same way:
 bin/tlogger install --mode auto
 ```
 
-A checkout installs under the version in `VERSION`; the [release contract][contributing-release]
-says when that names a released version. It never holds a release's manifest.
+A checkout installs under the version in `VERSION`. On `main` it ends in `-dev`, except from the
+merge of a release until the next pull request raises it. So a checkout rarely names a released
+version. It never holds a release's manifest.
 
 ### What install does
 
@@ -110,8 +112,9 @@ says when that names a released version. It never holds a release's manifest.
 `--dry-run` shows the same and writes nothing, and `--print-only` prints only the block. Outside a
 terminal, pass `--mode` and `--yes`.
 
-Without `--mode`, install keeps the mode in the config or asks;
-[Modes and settings](#modes-and-settings) describes `auto` and `manual`.
+`--mode auto` records every new terminal as its shell starts, and `--mode manual` records only on
+request, with `tlogger start`. Without `--mode`, install keeps the mode in the config or asks.
+[Modes and settings](#modes-and-settings) describes both.
 
 Before it writes anything in auto mode, `install` runs a smoke test of the recorder. It records
 the command `true` with `script` in a new private temp folder, which it removes again. It gives
@@ -294,12 +297,13 @@ not recorded, with `NOREC` in its prompt:
 
 After a pause, the shell says
 `tlogger: recording paused; this terminal is NOT recorded; tlogger start resumes in a new session`.
-A pause or a refusal holds for that shell only: every other terminal goes on recording, and a new
-one records itself, passwords included. Nor does it stop another recording that the terminal is
-part of, as a tmux or screen pane is of the terminal tmux or screen runs in, or an ssh login back
-to this machine is of the recorded terminal that runs `ssh`. A later `zsh`, `exec zsh` or
-`source ~/.zshrc` in the same terminal records it again as a new terminal does, checks included.
-`exit` in a recording that `exec zsh` or `source ~/.zshrc` started closes the terminal.
+A pause or a refusal holds for that shell only. It does not stop another recording that the
+terminal is part of, as a tmux or screen pane is of the terminal tmux or screen runs in, or an ssh
+login back to this machine is of the recorded terminal that runs `ssh`. A pause holds for that
+shell alone: in auto mode, every other terminal goes on recording, and a new one records itself,
+passwords included. A later `zsh`, `exec zsh` or `source ~/.zshrc` in the same terminal records
+it again as a new terminal does, checks included. `exit` in a recording that `exec zsh` or
+`source ~/.zshrc` started closes the terminal.
 
 The recorded shell is interactive but never a login shell, since `script` starts it as `zsh -i`.
 On an SSH or console login, this means:
@@ -378,8 +382,10 @@ Set the engagement before you open the first terminal of the job. New terminals 
   which [Modes and settings](#modes-and-settings) describes. `--none` leaves the line empty.
 - It refuses a config with an error, apart from an invalid `engagement` line, which `--none` or a
   new name replaces.
-- It creates no folder; the first recording does, as
-  [Kill switches and refusals](#kill-switches-and-refusals) describes.
+- It creates no folder. The first recording creates the engagement folder with mode 0700, and
+  uses one that exists already as it is, after the same checks as on the log folder.
+- An exported `TLOGGER_ENGAGEMENT` wins over the config in the shell that has it, and
+  `tlogger engagement` notes that.
 
 ### Command journal and prompt segment
 
@@ -447,6 +453,7 @@ colour:
   `PROMPT_SP`.
 - Ctrl+P, which switches Kali's prompt between one and two lines, builds a prompt without the
   segment. The segment is back from the next prompt on.
+- `prompt=off` leaves the prompt alone.
 - `TLOGGER_SEGMENT` holds the plain segment for prompt frameworks that build their own prompt,
   such as powerlevel10k or starship. It is exported and without colour,
   `[<UTC time> <VPN list> <state>]` in the form `[2026-11-11T10:00:00Z tun0 192.0.2.10 REC]`; an
@@ -520,10 +527,10 @@ appear once. `install` writes a `mode=` and a `logdir=` line into a new config: 
 | `record_tmux` | `yes`, or `no` so that a tmux pane does not record itself in auto mode | `yes` |
 | `prompt` | `on`, or `off` for no segment in the prompt | `on` |
 | `prompt_time` | `readable` for the time as `2026-11-11 10:00:00 UTC` in the prompt, or `iso` for `2026-11-11T10:00:00Z` | `readable` |
-| `stamp` | `hidden`, `on` or `off`, as [Command journal and prompt segment](#command-journal-and-prompt-segment) describes | `hidden` |
-| `stamp_vpn` | `on`, or `off` to keep the VPN list out of the evidence, as the Note in [Command journal and prompt segment](#command-journal-and-prompt-segment) says | `on` |
+| `stamp` | `hidden` to keep a stamp in the recording, not on the screen, as each recorded command starts; `on` to print it on the screen as well; `off` for none | `hidden` |
+| `stamp_vpn` | `on`, or `off` to keep the VPN list out of the stamps, the segment, the journal and `tlogger status` | `on` |
 | `vpn_ifaces` | The patterns of the VPN interface names, separated by spaces or commas, each of letters, digits, `_`, `.`, `-` and the wildcard `*` | `tun* wg* tap*` |
-| `history_timestamps` | `yes` to turn on zsh's `extended_history` | `no` |
+| `history_timestamps` | `yes` to turn on zsh's `extended_history`, which keeps the start time of each command in the history file | `no` |
 
 An exported `TLOGGER_<KEY>` variable, such as `TLOGGER_LOGDIR=/home/kali/evidence` or
 `TLOGGER_PROMPT=off`, wins over the file in the shell that has it and in the shells that shell
@@ -1068,8 +1075,9 @@ you kept apart, shows that it is the archive you made.
 
 ### Restoring a session
 
-Unpack an archive as yourself, never with `sudo`, into a new private folder, never into the log
-folder, where the archived `MANIFEST` would replace the live one. Then verify each session:
+Unpack an archive as yourself, never with `sudo`, into a new private folder outside the log
+folder, never into the log folder, where the archived `MANIFEST` would replace the live one.
+Then verify each session:
 
 ```bash
 (umask 077 && mkdir restore && tar -xzf acme-20261120T090000Z.tar.gz -C restore)
@@ -1227,7 +1235,8 @@ name holds one, and an engagement name holds none.
   [Restoring a session](#restoring-a-session) describes.
 - A session that `discard` removed. No archive holds it, so nothing brings it back.
 - `PRUNED` and `MANIFEST` lines. Both only grow, and tlogger never removes either.
-- An archive, once it exists: see [Archiving](#archiving).
+- An archive, once it exists: it is a cleartext copy of every password typed in its sessions,
+  and tlogger cannot follow where it goes.
 
 ### Removing is not destroying
 
@@ -1393,8 +1402,28 @@ What a session holds can live on outside its session folder. Destroying it means
 
 ## Development
 
-For the git hooks, see [Guard rails][contributing-guard-rails]; for the tests, see
-[Checks][contributing-checks]. Both are in [CONTRIBUTING.md][contributing].
+Turn on the git hooks once after cloning:
+
+```text
+git config core.hooksPath .githooks
+```
+
+They refuse commits on `main` or `master` and pushes to them. They also refuse private data in
+what a commit or push brings in: denylist terms and the patterns of the rule packs in
+`.githooks/rules/`. [CONTRIBUTING.md][contributing], Guard rails, describes them and the
+workflow.
+
+Run the tests from the repository root with [bats-core](https://github.com/bats-core/bats-core)
+1.13.0 or newer, which the standard's test library needs:
+
+```bash
+bats tests/
+```
+
+Tests that need what a machine lacks skip there, and the tests tagged `root` skip unless run as
+root. CI runs the whole suite on Kali Linux in a container, with ShellCheck 0.11.0, and fails when
+any test is skipped. [CONTRIBUTING.md][contributing] tells what the tests need and how to run the
+suite as CI does.
 
 ## Licence
 
@@ -1402,5 +1431,3 @@ MIT, see [LICENSE](LICENSE).
 
 [contributing]: https://github.com/Ochsyp/terminal-logger/blob/main/CONTRIBUTING.md
 [contributing-checks]: https://github.com/Ochsyp/terminal-logger/blob/main/CONTRIBUTING.md#checks
-[contributing-guard-rails]: https://github.com/Ochsyp/terminal-logger/blob/main/CONTRIBUTING.md#guard-rails
-[contributing-release]: https://github.com/Ochsyp/terminal-logger/blob/main/CONTRIBUTING.md#release-contract

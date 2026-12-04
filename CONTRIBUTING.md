@@ -96,8 +96,10 @@ Contributions from outside are welcome, through a fork and a pull request:
 1. Open an issue first, with the bug form, so that the change fits the plan before you write it.
    Report a vulnerability privately instead, as `SECURITY.md` says.
 2. Fork the repository, and follow steps 1 to 4 of [Workflow](#workflow) on a non-`phase/` branch.
-3. Keep to [Privacy](#privacy).
-4. Your contribution comes under the MIT licence in `LICENSE`, as the rest of the project.
+3. Run the checks below; on a Linux machine with docker, `bash ci/test` runs them as CI does.
+4. Use synthetic data only, as [Privacy](#privacy) says: never a real log, rc, host name, address
+   or account, not in the code, the tests, the commits or the pull request.
+5. Your contribution comes under the MIT licence in `LICENSE`, as the rest of the project.
 
 The maintainer merges the pull request or says why not.
 
