@@ -28,9 +28,9 @@ In scope:
 
 Out of scope, since tlogger does not protect against it:
 
-- **Root, or your own user.** An attacker who is root, or your own user, on the machine that
-  records can edit or delete the logs and seal them again with new sums. The sums show a change
-  only against a copy kept apart from the logs.
+- **Root, or your own user.** Anyone who can write the log folder as you, or as root, on the
+  machine that records or wherever that folder is reachable, can edit or delete the logs and seal
+  them again with new sums. The sums show a change only against a copy kept apart from the logs.
 - **A host that others use.** tlogger is not meant to run there.
 - **The clock.** Every time in the logs, the seals and `PRUNED` comes from the local clock. There
   is no trusted timestamp.
@@ -40,9 +40,7 @@ Out of scope, since tlogger does not protect against it:
 - **Other shells and users.** Only the zsh terminals of the user who installed tlogger are
   recorded: not bash, not a graphical program and not another user, and not a terminal whose
   recording was paused or refused. A pause or a refusal holds for that shell alone, as
-  [Auto mode](README.md#auto-mode) describes: in auto mode, every other terminal goes on
-  recording and a new one records itself, and a shell inside another recorded terminal is in that
-  terminal's recording, paused or not.
+  [Auto mode](README.md#auto-mode) describes.
 - **Its own environment.** tlogger trusts the environment it runs in: `PATH`, the config, and
   the variables that exist for the tests, such as `TLOGGER_PYTHON`, `TLOGGER_PROC`, `TLOGGER_NOW`,
   `TLOGGER_LOCK_WAIT` and `TLOGGER_TEST_TTIN_AFTER_WAKE`. Whoever can set them in your shell can

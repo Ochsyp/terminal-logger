@@ -83,11 +83,11 @@ keeps the old private flag. Then that pull request merges before anything else: 
 
 ## Privacy
 
-Test data is synthetic only. Never put a real session log, `.zshrc`, VPN profile, screenshot,
-host name, address or account into the code, the tests, a commit or a pull request. Examples use
-the user `kali@kali`, the home `/home/kali` and addresses from the documentation ranges
-`192.0.2.0/24`, `198.51.100.0/24` and `203.0.113.0/24`, such as `tun0` `192.0.2.10` and `wg0`
-`198.51.100.7`.
+Test data is synthetic only. Never put a real session log, rc such as `.zshrc`, VPN profile,
+screenshot, host name, address or account into the code, the tests, a commit or a pull request.
+Examples use the user `kali@kali`, the home `/home/kali` and addresses from the documentation
+ranges `192.0.2.0/24`, `198.51.100.0/24` and `203.0.113.0/24`, such as `tun0` `192.0.2.10` and
+`wg0` `198.51.100.7`.
 
 ## Outside contributions
 
@@ -95,11 +95,9 @@ Contributions from outside are welcome, through a fork and a pull request:
 
 1. Open an issue first, with the bug form, so that the change fits the plan before you write it.
    Report a vulnerability privately instead, as `SECURITY.md` says.
-2. Fork the repository, and follow steps 1 to 3 of [Workflow](#workflow), with a `fix/`, `feat/`,
-   `docs/` or `chore/` branch.
-3. Run the checks below; on a Linux machine with docker, `bash ci/test` runs them as CI does.
-4. Use synthetic data only, as [Privacy](#privacy) says.
-5. Your contribution comes under the MIT licence in `LICENSE`, as the rest of the project.
+2. Fork the repository, and follow steps 1 to 4 of [Workflow](#workflow) on a non-`phase/` branch.
+3. Use synthetic data only, as [Privacy](#privacy) says.
+4. Your contribution comes under the MIT licence in `LICENSE`, as the rest of the project.
 
 The maintainer merges the pull request or says why not.
 
@@ -175,7 +173,8 @@ bats tests/
     line editor off, or the rc built from `/etc/skel/.zshrc`.
   - `tests/e2e-prompt.bats` matches only whole notices, the segment and the line end after it, with
     or without their colour codes, so that the redraws of the line editor do not matter.
-  - `tests/e2e-view-tty.bats` needs `less`; the tool itself does not require it.
+  - `tests/e2e-view-tty.bats` needs `less`, which only the test container installs; the tool itself
+    does not require it.
 - `tests/e2e-auto.bats` runs on `tests/fixtures/e2e-auto-zshrc`, which sets `E2E_RC_DONE` after the
   tlogger block, so that a test can tell which shell loaded the rest of the rc.
 - In auto mode `script` passes on what was typed before it started, so a line typed into a new
@@ -184,21 +183,23 @@ bats tests/
   `/proc`.
 - `pty_wait_gone` waits until a closed terminal's shell has ended, and `pty_close` ends a terminal
   so that the next one can start.
-- `tests/journal.bats` runs zsh without a terminal. `zsh -c` runs no hook by itself, so most tests
-  call `_tlogger_preexec` and `_tlogger_precmd` themselves. The test of `$?` after a `precmd()` that
-  ends with another status runs `zsh -f +o promptsp -i -s` on a file of commands instead. The helper
-  `run_hooks` runs zsh under `timeout`, so that a hook that hangs, as on a FIFO in place of the
-  journal, fails its test instead of holding up the suite.
+- `tests/journal.bats` runs zsh without a terminal. Most of its tests run `zsh -c`, and so
+  call `_tlogger_preexec` and `_tlogger_precmd` themselves; [zsh pitfalls](#zsh-pitfalls)
+  says which hooks each way of starting zsh runs. The test of `$?` after a `precmd()` that
+  ends with another status runs `zsh -f +o promptsp -i -s` on a file of commands instead.
+  The helper `run_hooks` runs zsh under `timeout`, so that a hook that hangs, as on a FIFO
+  in place of the journal, fails its test instead of holding up the suite.
 - `tests/stamp-terminals.bats` runs tmux and GNU screen. QTerminal, xterm and VTE terminals need a
   display, so check them by hand before a change to the stamp's form: in each,
   `printf 'A\033]7711;tlogger-stamp 2026-11-26T13:20:52Z tun0 192.0.2.10\033\\B\n'` must show `AB`
   and leave the title as it was.
-- In `tests/view.bats`, every transcript must hold no control character.
+- In `tests/view.bats`, every transcript must hold no control character. Its render tests need a
+  POSIX `python3` with `pyte`, so they skip on Git for Windows.
 - git stores `bin/tlogger`, the stubs in `tests/stub-bin` and every `.bats` file as executable
-  files, and the files that are sourced or read as plain ones, `libexec/tlogger_view.py` among them.
-  A lint test checks the modes in the index, and the standard checks those of the hooks and of
-  `ci/`. Where `core.filemode` is false, as on Git for Windows, stage a new executable file with
-  `git add --chmod=+x`, and check the modes with `git ls-files -s`.
+  files, and the files that are sourced or read as plain ones. A lint test checks the modes in
+  the index, and the standard checks those of the hooks and of `ci/`. Where `core.filemode` is
+  false, as on Git for Windows, stage a new executable file with `git add --chmod=+x`, and
+  check the modes with `git ls-files -s`.
 - Tests tagged `root` (`# bats test_tags=root`) run only as root and skip otherwise. The other
   tests expect a non-root user: tlogger refuses root with a HOME that is not root's, so a run as
   root fails them by design.
@@ -212,11 +213,11 @@ bats tests/
 
 - CI's `test` stage runs `ci/test`, and so can any Linux machine with docker: `bash ci/test`. It
   tests HEAD, so commit first. It starts the pinned `kalilinux/kali-rolling` container, where
-  `ci/kali-suite` installs zsh, util-linux, `less`, `python3`, `python3-pyte`, tmux, GNU screen,
-  bats and ShellCheck 0.11.0. tmux and screen are there for `tests/stamp-terminals.bats` alone. The
-  suite, the zsh-based tests included, runs there as a non-root user with `--filter-tags '!root'`,
-  and the tests tagged root run afterwards as root. The stage fails when any test fails or is
-  skipped, and when the two runs together do not run every test that `bats --count tests/` counts.
+  `ci/kali-suite` installs zsh, util-linux, `less`, `python3`, `python3-pyte`, bats, ShellCheck
+  0.11.0, and tmux and GNU screen for `tests/stamp-terminals.bats` alone. The suite, the zsh-based
+  tests included, runs there in the two runs above, the first as a non-root user. The stage fails
+  when any test fails or is skipped, and when the two runs together do not run every test that
+  `bats --count tests/` counts.
 
 ### zsh pitfalls
 
@@ -310,12 +311,11 @@ to it needs a test there and a line in the changelog. The filter passes:
   every other mode taken out of the list;
 - `ESC 7`, `ESC 8`, `ESC D`, `ESC E`, `ESC M`, and `ESC (` or `ESC )` with `B` or `0`.
 
-It drops everything else: OSC, DCS, SOS, PM and APC strings up to their end, every other CSI,
-requests and window operations among them, every other escape sequence, the other C0 controls,
-DEL and every C1 control, raw or in UTF-8. A string is dropped whole up to its end, however
-long, as a terminal shows none of it; text past 4096 bytes must not come out as plain text. A
-sequence that reaches 4096 bytes stops keeping its bytes, is read on to its final byte and is
-dropped whole.
+It drops everything else: OSC, DCS, SOS, PM and APC strings, every other CSI, requests and window
+operations among them, every other escape sequence, the other C0 controls, DEL and every C1
+control, raw or in UTF-8. A string is dropped whole up to its end, however long, as a terminal
+shows none of it; text past 4096 bytes must not come out as plain text. A sequence that reaches
+4096 bytes stops keeping its bytes, is read on to its final byte and is dropped whole.
 
 At the end of its input and on SIGHUP, SIGINT, SIGQUIT or SIGTERM the filter writes one fixed
 restore sequence, which `FILTER_RESTORE` in `tests/helpers.bash` holds byte for byte. On a signal
@@ -404,8 +404,8 @@ of `.gitattributes`.
 
 Releases are not sealed (`SEAL=no`): they rely on GitHub's immutable releases, `SHA256SUMS` and the
 build attestation. v0.2.0 alone carries a seal, the tag `seal/v0.2.0`, which stays as it is. A bad
-release is ticked **Set as a pre-release**, as the Releasing section says, and X.Y.Z+1 follows;
-users install only a release that the releases page does not mark as a pre-release.
+release is handled as step 5 of [Releasing](#releasing) says; users install only a release that
+the releases page does not mark as a pre-release.
 
 A user installs a release on their own machine, never a host for others:
 
