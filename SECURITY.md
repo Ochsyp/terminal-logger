@@ -12,7 +12,8 @@ then **Report a vulnerability**. Do not open a public issue.
 
 ## Supported versions
 
-Only the latest release gets security fixes, as a new release. There is no fixed response time.
+Only the latest release gets security fixes, as a new release. One maintainer looks after the
+project, so there is no fixed response time.
 
 ## Scope
 
@@ -28,10 +29,9 @@ In scope:
 
 Out of scope, since tlogger does not protect against it:
 
-- **Root, or your own user.** An attacker who is root, or your own user, on the machine that
-  records. Anyone who can write the log folder as you, or as root, can edit or delete the logs
-  and seal them again with new sums. The sums show a change only against a copy kept apart from
-  the logs.
+- **Root, or your own user, on the machine that records.** Anyone who can write the log folder as
+  you, or as root, can edit or delete the logs and seal them again with new sums. The sums show a
+  change only against a copy kept apart from the logs.
 - **A host that others use.** tlogger is not meant to run there.
 - **The clock.** Every time in the logs, the seals and `PRUNED` comes from the local clock. There
   is no trusted timestamp.

@@ -139,7 +139,7 @@ defaults they are:
 |---|---|---|
 | Code | `~/.local/share/tlogger/releases/<version>/`, and `current`, a symlink to the release in use | 0755 folders and `bin/tlogger`, 0644 files |
 | Config | `~/.config/tlogger/config`, as [Modes and settings](#modes-and-settings) describes | 0700 folder, 0600 file |
-| State | `~/.local/state/tlogger/`: `sessions/`, the log folder, for the logs, with a folder of its own for each engagement, one `MANIFEST` and at most one `PRUNED` in the log folder and in each engagement folder, and `.archive/` for the archives; `rc-backups/` for a copy of the rc before each change, of which install keeps the five newest; `quarantine/` for what a [move from an older logger](#moving-from-an-older-logger) takes out | 0700 folders, 0600 files; sealed logs and archives 0400 |
+| State | `~/.local/state/tlogger/`: `sessions/`, the log folder, for the logs, with a folder of its own for each engagement, one `MANIFEST` and at most one `PRUNED` in the log folder and in each engagement folder, and `.archive/` for the archives; `rc-backups/` for a copy of the rc before each change, of which install keeps the five newest; `quarantine/` for what a [move from an older logger](#moving-from-an-older-logger) takes out, never pruned | 0700 folders, 0600 files; sealed logs and archives 0400 |
 
 The rc keeps its mode, its hard links and every byte outside the block, CRLF line ends and a
 missing final newline included. A missing rc is created from `/etc/skel/.zshrc`, or empty without
@@ -258,7 +258,7 @@ In a zsh terminal with the plugin loaded:
 | `tlogger stop` | Pauses: ends the recording and returns to the shell that started it |
 | `tlogger status` | Shows this terminal's state and session (`REC <id>`, `EXT` or `NOREC`), the plugin version, the mode, the log folder, the engagement (`none` without one), `record_input`, `prompt`, `stamp` and the VPN list (`none` without VPN interfaces) |
 | `tlogger mode` | Prints or sets the mode, as [Modes and settings](#modes-and-settings) describes |
-| `tlogger engagement` | Prints, sets or clears the engagement, as [Engagements](#engagements) describes |
+| `tlogger engagement` | Prints the engagement; `tlogger engagement NAME` sets it and `tlogger engagement --none` clears it, as [Engagements](#engagements) describes |
 | `tlogger doctor` | Checks the log folder and its volume, as [Checking the log folder](#checking-the-log-folder) describes |
 
 A recording prints one line before it starts, and the recorded shell confirms that it records:
@@ -299,11 +299,11 @@ After a pause, the shell says
 `tlogger: recording paused; this terminal is NOT recorded; tlogger start resumes in a new session`.
 A pause or a refusal holds for that shell only. It does not stop another recording that the
 terminal is part of, as a tmux or screen pane is of the terminal tmux or screen runs in, or an ssh
-login back to this machine is of the recorded terminal that runs `ssh`. A pause holds for that
-shell alone: in auto mode, every other terminal goes on recording, and a new one records itself,
-passwords included. A later `zsh`, `exec zsh` or `source ~/.zshrc` in the same terminal records
-it again as a new terminal does, checks included. `exit` in a recording that `exec zsh` or
-`source ~/.zshrc` started closes the terminal.
+login back to this machine is of the recorded terminal that runs `ssh`. After a pause, in auto
+mode, every other terminal goes on recording, and a new one records itself, passwords included. A
+later `zsh`, `exec zsh` or `source ~/.zshrc` in the same terminal records it again as a new
+terminal does, checks included. `exit` in a recording that `exec zsh` or `source ~/.zshrc`
+started closes the terminal.
 
 The recorded shell is interactive but never a login shell, since `script` starts it as `zsh -i`.
 On an SSH or console login, this means:
@@ -530,7 +530,7 @@ appear once. `install` writes a `mode=` and a `logdir=` line into a new config: 
 | `stamp` | `hidden` to keep a stamp in the recording, not on the screen, as each recorded command starts; `on` to print it on the screen as well; `off` for none | `hidden` |
 | `stamp_vpn` | `on`, or `off` to keep the VPN list out of the stamps, the segment, the journal and `tlogger status` | `on` |
 | `vpn_ifaces` | The patterns of the VPN interface names, separated by spaces or commas, each of letters, digits, `_`, `.`, `-` and the wildcard `*` | `tun* wg* tap*` |
-| `history_timestamps` | `yes` to turn on zsh's `extended_history`, which keeps the start time of each command in the history file | `no` |
+| `history_timestamps` | `yes` to turn on zsh's `extended_history` | `no` |
 
 An exported `TLOGGER_<KEY>` variable, such as `TLOGGER_LOGDIR=/home/kali/evidence` or
 `TLOGGER_PROMPT=off`, wins over the file in the shell that has it and in the shells that shell
@@ -565,14 +565,15 @@ that is not `key=value`, a repeated key and a config as in the second case are a
 They exit 1 and name the error until you fix it. For the one exception, see
 [Engagements](#engagements).
 
-The config also takes `recorder`, which exists for the tests; see [Checks][contributing-checks].
+The config also takes `recorder`, the path of the `script` binary, which exists for the tests; see
+[Checks][contributing-checks].
 
 The exported variables give a terminal profile a policy of its own: set them in the environment
 that the profile, or the launcher that opens it, gives the shell. `TLOGGER_MODE=manual` makes the
 terminals of that profile record only on request, `TLOGGER_RECORD_SSH=no` and
 `TLOGGER_RECORD_TMUX=no` act as the keys do, and `TLOGGER_DISABLE=1` keeps them from recording at
 all. In a terminal where `TLOGGER_MODE` is set, `tlogger mode` notes that it wins over the config
-there; `tlogger engagement` does the same for `TLOGGER_ENGAGEMENT`.
+there.
 
 ### Kill switches and refusals
 
@@ -754,7 +755,8 @@ tlogger: session 20261104T101500Z-a1B2c3 is in more than one folder of ~/.local/
 
 `render` and `show` need `python3` and `python3-pyte` (`sudo apt install python3-pyte`), and
 `replay` needs `python3` and `scriptreplay`, which Kali installs by default. tlogger runs
-`/usr/bin/python3 -I`. `archive` and `prune` need `python3`, not `python3-pyte`.
+`/usr/bin/python3 -I`, so that neither the environment, your user site nor the working folder
+changes what runs. `archive` and `prune` need `python3`, not `python3-pyte`.
 
 ### The transcript
 
@@ -966,8 +968,7 @@ The exit status of `verify`:
 
 `seal --all` and `verify --all` sort the sessions of every folder by id, so by start time. An
 engagement folder that you made by hand counts as any other, as
-[Viewing a session](#viewing-a-session) defines one: `seal --all` seals its ended sessions too,
-makes their logs read-only and adds their lines to its `MANIFEST`.
+[Viewing a session](#viewing-a-session) defines one: `seal --all` seals its ended sessions too.
 
 `verify` says `ok` for the sessions of 0.2.0 and older that are sealed and unchanged.
 
@@ -1235,8 +1236,7 @@ name holds one, and an engagement name holds none.
   [Restoring a session](#restoring-a-session) describes.
 - A session that `discard` removed. No archive holds it, so nothing brings it back.
 - `PRUNED` and `MANIFEST` lines. Both only grow, and tlogger never removes either.
-- An archive, once it exists: it is a cleartext copy of every password typed in its sessions,
-  and tlogger cannot follow where it goes.
+- An archive, once it exists, as [Archiving](#archiving) warns.
 
 ### Removing is not destroying
 
@@ -1245,7 +1245,7 @@ prune and discard remove files from a file system. That is not secure erasure:
 - An SSD or NVMe drive remaps writes, and old blocks stay until it reuses them.
 - Copy-on-write file systems, snapshots (btrfs, LVM, VM snapshots, Timeshift) and journals keep
   older copies.
-- `shred` does not help in these cases, and tlogger never claims to delete securely.
+- `shred` does not help in these cases.
 - On a LUKS volume, removed data stays as ciphertext in free space, which anyone with the key or
   the unlocked volume can read.
 
@@ -1263,11 +1263,10 @@ on the same volume or in your home folder's trash.
 
 ## Discarding a session that is not sealed
 
-`archive` and `prune` take only sealed sessions. A session that verifies `unsealed` stays until
-you seal it or remove it, and one that verifies `unknown` until you remove it: it cannot be
-sealed. An `unsealed` one, such as one whose window was closed, can be sealed with
-`tlogger seal`, and then archived: keep it that way when it may be evidence. `tlogger discard`
-removes either for good:
+`archive` and `prune` take only sealed sessions. A session that verifies `unsealed`, such as one
+whose window was closed, stays until you seal it with `tlogger seal` or remove it; once sealed it
+can be archived, so keep it that way when it may be evidence. One that verifies `unknown` cannot
+be sealed and stays until you remove it. `tlogger discard` removes either for good:
 
 ```bash
 tlogger discard 20261112T100000Z-a1B2c3
@@ -1402,28 +1401,12 @@ What a session holds can live on outside its session folder. Destroying it means
 
 ## Development
 
-Turn on the git hooks once after cloning:
-
-```text
-git config core.hooksPath .githooks
-```
-
-They refuse commits on `main` or `master` and pushes to them. They also refuse private data in
-what a commit or push brings in: denylist terms and the patterns of the rule packs in
-`.githooks/rules/`. [CONTRIBUTING.md][contributing], Guard rails, describes them and the
-workflow.
-
-Run the tests from the repository root with [bats-core](https://github.com/bats-core/bats-core)
-1.13.0 or newer, which the standard's test library needs:
+[CONTRIBUTING.md][contributing] has the workflow, the git hooks, which you turn on once after
+cloning, and the checks. The tests run from the repository root:
 
 ```bash
 bats tests/
 ```
-
-Tests that need what a machine lacks skip there, and the tests tagged `root` skip unless run as
-root. CI runs the whole suite on Kali Linux in a container, with ShellCheck 0.11.0, and fails when
-any test is skipped. [CONTRIBUTING.md][contributing] tells what the tests need and how to run the
-suite as CI does.
 
 ## Licence
 

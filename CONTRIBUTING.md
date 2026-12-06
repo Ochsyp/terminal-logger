@@ -96,10 +96,8 @@ Contributions from outside are welcome, through a fork and a pull request:
 1. Open an issue first, with the bug form, so that the change fits the plan before you write it.
    Report a vulnerability privately instead, as `SECURITY.md` says.
 2. Fork the repository, and follow steps 1 to 4 of [Workflow](#workflow) on a non-`phase/` branch.
-3. Run the checks below; on a Linux machine with docker, `bash ci/test` runs them as CI does.
-4. Use synthetic data only, as [Privacy](#privacy) says: never a real log, rc, host name, address
-   or account, not in the code, the tests, the commits or the pull request.
-5. Your contribution comes under the MIT licence in `LICENSE`, as the rest of the project.
+3. Use synthetic data only, as [Privacy](#privacy) says.
+4. Your contribution comes under the MIT licence in `LICENSE`, as the rest of the project.
 
 The maintainer merges the pull request or says why not.
 
@@ -204,8 +202,9 @@ bats tests/
 - Tests tagged `root` (`# bats test_tags=root`) run only as root and skip otherwise. The other
   tests expect a non-root user: tlogger refuses root with a HOME that is not root's, so a run as
   root fails them by design.
-- To run the suite as CI does, on Linux with the packages that `ci/kali-suite` installs (below),
-  run the untagged tests as yourself, then the root tests as root:
+- To run the suite as CI does, on Linux with zsh, util-linux, mawk, gawk, `less`, `python3`,
+  `python3-pyte`, tmux and GNU screen installed, run the untagged tests as yourself, then the root
+  tests as root:
 
   ```bash
   TLOGGER_CI=1 bats --filter-tags '!root' tests/
