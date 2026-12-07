@@ -27,12 +27,29 @@ In scope:
 - `archive` copying, or `prune` removing, anything other than what its checks allow;
 - a leak of log content to another user, another file or the network.
 
-Out of scope:
+Out of scope, since tlogger does not protect against it:
 
-- an attacker who is root, or your own user, on the machine that records;
-- a host that others use, where tlogger is not meant to run;
-- what the README lists under
-  [What tlogger does not protect against](README.md#what-tlogger-does-not-protect-against).
+- **Root, or your own user, on the machine that records.** Anyone who can write the log folder as
+  you, or as root, can edit or delete the logs and seal them again with new sums. The sums show a
+  change only against a copy kept apart from the logs.
+- **A host that others use.** tlogger is not meant to run there.
+- **The clock.** Every time in the logs, the seals and `PRUNED` comes from the local clock. There
+  is no trusted timestamp.
+- **An operator who does not want to be recorded.** Recording is not enforced: `tlogger stop`,
+  `TLOGGER_DISABLE=1`, the `disable` file and manual mode all exist on purpose. tlogger records
+  your own work as evidence; it is no tool for watching someone else.
+- **Other shells and users.** Only the zsh terminals of the user who installed tlogger are
+  recorded: not bash, not a graphical program and not another user, and not a terminal whose
+  recording was paused or refused, as [Auto mode](README.md#auto-mode) describes.
+- **Its own environment.** tlogger trusts the environment it runs in: `PATH`, the config, and
+  the variables that exist for the tests, such as `TLOGGER_PYTHON`, `TLOGGER_PROC`, `TLOGGER_NOW`,
+  `TLOGGER_LOCK_WAIT` and `TLOGGER_TEST_TTIN_AFTER_WAKE`. Whoever can set them in your shell can
+  change what tlogger runs and reads.
+- **Forged stamps.** A stamp line in a transcript comes from the recorded output, which any
+  program in the terminal could imitate; `commands.tsv` is the record of when each command
+  started.
+- **Target output.** What a target printed is hostile. `show` and `replay` filter it; a `cat` of
+  `output.raw` to a terminal does not.
 
 ## Data that stays private
 
