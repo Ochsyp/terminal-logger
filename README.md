@@ -1401,8 +1401,8 @@ What a session holds can live on outside its session folder. Destroying it means
 
 ## Development
 
-[CONTRIBUTING.md][contributing] has the workflow, the git hooks, which you turn on once after
-cloning, and the checks. The tests run from the repository root:
+[CONTRIBUTING.md][contributing] has the workflow, the git hooks and when to turn them on, and the
+checks. The tests run from the repository root:
 
 ```bash
 bats tests/
