@@ -23,7 +23,9 @@ curl --fail --silent --show-error --location --output "/tmp/$archive" \
 echo "${SHELLCHECK_SHA256}  /tmp/$archive" | sha256sum --check --strict
 tar -xJf "/tmp/$archive" -C /tmp
 install -m 0755 "/tmp/shellcheck-v${SHELLCHECK_VERSION}/shellcheck" /usr/local/bin/shellcheck
-shellcheck --version | grep -qx "version: ${SHELLCHECK_VERSION}"
+# No pipe: grep -q may stop reading early, and pipefail would then fail on the writer's SIGPIPE.
+installed=$(shellcheck --version)
+grep -qx "version: ${SHELLCHECK_VERSION}" <<< "$installed"
 
 # The tool versions, for the log. sed reads all of its input, so nothing dies of SIGPIPE.
 sed -n 's/^PRETTY_NAME=//p' /etc/os-release

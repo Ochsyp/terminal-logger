@@ -590,7 +590,7 @@ cleanup() {
         remove_release_dir "$DOOMED_RELEASE" 2> /dev/null || true
     fi
     if [[ -n $WORK && -d $WORK ]]; then
-        rm -f -- "$WORK"/* 2> /dev/null || true
+        rm -f -- "${WORK:?}"/* 2> /dev/null || true
         rmdir -- "$WORK" 2> /dev/null || true
     fi
 }
@@ -2466,7 +2466,7 @@ smoke_test() {
 # SMOKE_DIR. Ignores every failure, so that cleanup can call it at any time.
 remove_smoke_dir() {
     if [[ -n $SMOKE_DIR && -d $SMOKE_DIR && ! -L $SMOKE_DIR ]]; then
-        rm -f -- "$SMOKE_DIR"/* 2> /dev/null || true
+        rm -f -- "${SMOKE_DIR:?}"/* 2> /dev/null || true
         rmdir -- "$SMOKE_DIR" 2> /dev/null || true
     fi
     SMOKE_DIR=
