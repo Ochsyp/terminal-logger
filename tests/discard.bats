@@ -1389,7 +1389,7 @@ STAND_IN
     [ "$status" -eq 1 ]
     [ "$output" = "$A  changed  $SHOWN" ]
     [[ $stderr != *'a prune was cut short'* ]]
-    rm -f -- "$LOGS/$A"/*
+    rm -f -- "${LOGS:?}/$A"/*
     rmdir -- "$LOGS/$A"
     run_tlogger verify --all
     [ "$status" -eq 1 ]
