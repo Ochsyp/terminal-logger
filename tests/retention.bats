@@ -2435,7 +2435,7 @@ m._ignore_signals = late' "$A"
     [[ $stderr == *'.sha256 is missing'* && $stderr != *'internal error'* ]]
     # A log folder of such a name.
     chmod 700 "$dir"
-    rm -f -- "$dir"/*
+    rm -f -- "${dir:?}"/*
     LOGS=$dir make_session "$B"
     write_config "logdir=$dir"$'\n'
     run_tlogger seal --all
