@@ -23,8 +23,7 @@ Each version is the GitHub release `vX.Y.Z`.
   the user pages say most things in one place. The README says which commands need
   `timeout`, and CONTRIBUTING has a Test data section, as the pull request template expects.
 - The documents say less twice: about 60 repeated passages now link to the one place that holds
-  them. docs/settings.md says what tlogger does with a config it cannot trust, and the guide gives
-  the 64-character limit of an engagement name.
+  them. docs/settings.md says what tlogger does with a config it cannot trust.
 - `VERSION` is `1.0.2-dev` after the release of 1.0.1, so an install from a checkout of `main`
   names a development version again.
 

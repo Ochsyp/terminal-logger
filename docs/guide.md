@@ -23,15 +23,13 @@ Decide this before the first terminal records.
 
 ### Install
 
-Install as the user whose terminals you record, not as root, as [Install](../README.md#install)
-says. [Install from a release](../README.md#install-from-a-release) gives the commands that
-download a release, check it and install it in manual mode.
+[Install](../README.md#install) in the README says how and as whom to install, and
+[Install from a release](../README.md#install-from-a-release) gives the commands.
 [What install does](install.md#what-install-does) says more.
 
-Keep manual mode on a first install. Installed in auto mode, the first terminals record into the
-default folder, perhaps unencrypted. And once `logdir=` changes, `tlogger list`, `tlogger seal` and
-`tlogger archive` no longer see those sessions. [Check the log folder](#check-the-log-folder)
-switches to auto mode afterwards.
+They install in manual mode, since in auto mode the first terminals would record into the default
+folder, perhaps unencrypted. And once `logdir=` changes, `tlogger list`, `tlogger seal` and
+`tlogger archive` no longer see those sessions.
 
 ### Guard the volume
 
@@ -55,9 +53,9 @@ switches to auto mode afterwards.
 
 3. For a volume of its own, change the `logdir=` line that `install` wrote in
    `~/.config/tlogger/config`; do not add a second. Put the `logdir_mount=` line below it, with the
-   volume's mount point, replacing any there. A key twice with different values, or a space before
-   the key or the `=`, stops every recording. With a symlink in the path, write both as the real
-   path that `readlink -f` prints:
+   volume's mount point, replacing any there. A second `logdir=` or `logdir_mount=` line with
+   another value, or a space before the key or the `=` of either, stops every recording. With a
+   symlink in the path, write both as the real path that `readlink -f` prints:
 
    ```text
    logdir=/srv/work/tlogger
@@ -246,8 +244,9 @@ that sum with the engagement's records, apart from the logs.
 > contract says.
 
 When a session of acme stays `unknown`, `changed` or `unsealed`, see
-[What to do about a verdict](sealing.md#what-to-do-about-a-verdict). archive's message names an
-`--older-than DAYS` that leaves it out, or says that none fits, as
+[What to do about a verdict](sealing.md#what-to-do-about-a-verdict). For an `unsealed` one,
+archive says that `tlogger seal --all` seals it. For an `unknown` or a `changed` one, its message
+names an `--older-than DAYS` that leaves it out, or says that none fits, as
 [Picking DAYS](discard.md#picking-days) explains. When none fits, keep the engagement folder as it
 is, without an archive, and note it in the engagement's records.
 

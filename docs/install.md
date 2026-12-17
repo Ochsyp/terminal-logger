@@ -36,9 +36,8 @@ its commands with the current one.
 ## Install from a checkout
 
 A checkout of this repository installs as
-[Install from a checkout](../README.md#install-from-a-checkout) shows. Like a release, it changes
-your `.zshrc` and asks first, as [What install does](#what-install-does) shows. It installs under
-the version in `VERSION`:
+[Install from a checkout](../README.md#install-from-a-checkout) shows, under the version in
+`VERSION`:
 
 - On `main` it ends in `-dev`. Right after a release is merged, it names that release, until the
   next pull request raises it. So a checkout rarely names a released version.
@@ -162,8 +161,7 @@ When that line is an older logger's block, see the next section.
 
 ## Moving from an older logger
 
-`install` refuses while an older logger's block in the rc runs `script`. One `install` command,
-with `--remove-block` as below:
+One `install` command, with `--remove-block` as below:
 
 - takes the older logger's block out;
 - adds the tlogger block in the same write;

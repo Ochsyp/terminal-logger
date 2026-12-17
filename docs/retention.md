@@ -82,8 +82,8 @@ does it print its SHA-256.
 
 archive refuses, and writes nothing, when a session is not `ok`, and says what to do. For
 `unsealed`, as a closed window leaves a session: `tlogger seal --all`. For `unknown` and
-`changed`: the `--older-than DAYS` that leaves it out with every later session, or, for the
-oldest, that none fits. No session: exit 3.
+`changed`: an `--older-than DAYS`, or that none fits, as [Picking DAYS](discard.md#picking-days)
+says. No session: exit 3.
 
 It also refuses:
 
@@ -234,8 +234,7 @@ prune removes a session only when all of these hold:
 - You may write in its folder and search it. prune never runs `chmod`, so a session folder of
   mode 0500 is kept when the plan is made.
 
-When one session is kept, prune refuses the whole run and exits 1. Its last line names an
-`--older-than DAYS`, as
+When one session is kept, prune's last line names an `--older-than DAYS`, as
 [Picking DAYS](discard.md#picking-days) describes. Or make a new archive.
 
 ### Which FILE prune takes

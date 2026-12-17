@@ -47,7 +47,8 @@ a folder of it, discard runs every check below that it runs for an id.
 ## A session without a recorder file
 
 `tlogger verify --all` and `tlogger list` show `unknown` for a session without a recorder file. It
-can never be sealed, and `tlogger archive` refuses its folder while the session is in it.
+can never be sealed, and `tlogger archive` refuses its folder while the session is in it, unless
+`--older-than` leaves the session out.
 
 It may hold a whole recording, so look at it first.
 
@@ -80,10 +81,10 @@ folder or an engagement folder, it would count as one more session.
 
 ## Sessions that prune keeps
 
-A session that prune keeps, or that archive refuses, such as an `unknown` or a `changed` one,
-stops the whole run, as
-[When prune removes a session](retention.md#when-prune-removes-a-session) says. The two sections
-below show how to leave it out, or remove it by hand.
+A session that prune keeps, such as an `unknown` or a `changed` one, stops the whole run, as step 2
+of [Pruning](retention.md#pruning) says. One that archive refuses stops archive, as
+[When archive refuses](retention.md#when-archive-refuses) says. The two sections below show how to
+leave it out, or remove it by hand.
 
 ### Picking DAYS
 

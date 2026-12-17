@@ -156,7 +156,7 @@ You need Linux with these installed:
 
 - zsh, util-linux, mawk, gawk, `less`;
 - `python3`, `python3-pyte`;
-- tmux and GNU screen.
+- tmux and GNU screen, for `tests/stamp-terminals.bats` alone.
 
 Run the untagged tests as a non-root user, as [Requirements and skips](#requirements-and-skips)
 says, then the root tests as root. Run the second command even when the first fails, as CI runs
@@ -170,11 +170,8 @@ sudo env TLOGGER_CI=1 bats --filter-tags root tests/
 CI's `test` stage runs `ci/test`. So can any x86_64 Linux machine with docker: `bash ci/test`;
 the ShellCheck it installs is built for x86_64 only. It tests HEAD, so commit first.
 
-`ci/test` starts the pinned `kalilinux/kali-rolling` container. There `ci/kali-suite` installs:
-
-- zsh, util-linux, mawk, gawk, `less`, `python3`, `python3-pyte`;
-- bats and ShellCheck 0.12.0;
-- tmux and GNU screen, for `tests/stamp-terminals.bats` alone.
+`ci/test` starts the pinned `kalilinux/kali-rolling` container. There `ci/kali-suite` installs the
+packages above, plus bats and ShellCheck 0.12.0.
 
 The suite, the zsh-based tests included, runs there in the two runs above, the first as a non-root
 user. The stage fails when:
