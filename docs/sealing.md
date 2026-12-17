@@ -235,8 +235,8 @@ For a `changed` session, act on what `tlogger verify <id>` prints on stderr:
 `tlogger archive` refuses an engagement while one of its sessions is `changed`. Then do one of
 these:
 
-- archive the other sessions with `--older-than`. That works only when the changed session
-  started after the cutoff. Every later session is then left out as well;
+- archive the other sessions with the `--older-than DAYS` that archive's message names. Every
+  later session is then left out as well. When the changed session is the oldest, no DAYS fits;
 - keep the engagement folder as it is, and note the changed session in the engagement's records.
 
 ## Moving a session
