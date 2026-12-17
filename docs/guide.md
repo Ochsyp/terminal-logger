@@ -132,7 +132,8 @@ A terminal opened just for it records into the log folder itself; end it with `e
 [Engagements](recording.md#engagements) says more.
 
 - Its sessions then go into a folder of their own in the log folder, with their own `MANIFEST`.
-- A name has letters, digits, `.`, `_` and `-`, and starts with a letter or a digit.
+- A name has letters, digits, `.`, `_` and `-`, at most 64 characters, and starts with a letter
+  or a digit.
 - A terminal that records already keeps its session where it started, so open a new one.
 - Run `tlogger doctor` again: it checks the engagement folder too.
 

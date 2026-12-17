@@ -345,7 +345,7 @@ followed by SIGSTOP.
 The kernel's stop needs SIGTTOU at its default and unblocked in the whole job:
 
 - With SIGTTOU ignored or blocked when the filter starts, it takes no Ctrl+Z at all. The same holds
-  with SIGTSTP ignored.
+  with SIGTSTP ignored or blocked: an ignored one stays ignored, and a blocked one never arrives.
 - When the call fails while the filter does not own the terminal, as when its shell has gone, it
   ends. It writes neither the rest of the replay nor the restore sequence.
 
