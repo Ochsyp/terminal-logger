@@ -24,3 +24,6 @@
 /CONTRIBUTING.md export-ignore
 /docs/writing.md export-ignore
 # standard:end gitattributes
+
+# This repository's own development notes stay out of the release archive too.
+/docs/development.md export-ignore

@@ -1,0 +1,207 @@
+# Discarding a session that is not sealed
+
+`tlogger discard` removes one session that is not sealed, for good. This page covers which
+sessions it takes, when it refuses, and how it removes a session.
+
+- [Which sessions discard takes](#which-sessions-discard-takes): unsealed and unknown sessions,
+  and how to name one.
+- [When discard refuses](#when-discard-refuses): every check that stops it.
+- [How discard removes a session](#how-discard-removes-a-session): the confirm step, the lock,
+  the `PRUNED` line and the removal.
+
+## Which sessions discard takes
+
+`archive` and `prune` take only sealed sessions. Two kinds of session are left over:
+
+| Verdict | Example | Stays until |
+|---|---|---|
+| `unsealed` | a session whose window was closed | you seal it with `tlogger seal`, or remove it |
+| `unknown` | a session that cannot be sealed | you remove it |
+
+A sealed session can be archived. So when an `unsealed` session may be evidence, seal it and keep
+it.
+
+`tlogger discard` removes either kind for good:
+
+```bash
+tlogger discard 20261112T100000Z-a1B2c3
+```
+
+- SESSION is required: a session id or a path to a session folder, as for `seal` and `verify`.
+- discard takes one session at a time.
+
+### A session named by its path
+
+A path to a session in the log folder, or in a folder of it, gets every check below that a
+session named by its id gets.
+
+- The folders are compared by device and inode. So a path through a symlink, a second mount or a
+  bind mount of the log folder counts too.
+- For that, discard by path must know where the log folder lies. It reads the config, and needs
+  zsh and `HOME`, as other commands do.
+
+## When discard refuses
+
+discard refuses, exits 1 and changes nothing when any of these holds.
+
+**The session is or may be sealed:**
+
+- its folder holds `SEAL`, `SHA256SUMS` or a temp file of either;
+- the `MANIFEST` beside it has a line for it;
+- for a session in the log folder or a folder of it: the `MANIFEST` of the log folder or of any
+  engagement folder has a line for it;
+- one of its logs has mode 400, as seal leaves them, so it may be a sealed session whose seal is
+  gone.
+
+**The session may still be recorded:**
+
+- Its recorder still runs: it verifies `recording`, or a process writes it, recorder file or not.
+- Any process, whatever its name, that holds the session's `output.raw`, `timing` or `input.raw`
+  open for writing counts.
+- A `tlogger replay` or a `less` of the session only reads, and does not count.
+- A process named `script` whose command line names the session's `output.raw` counts as well.
+- It has no recorder file, and its folder or a file in it changed in the last 10 minutes. A
+  terminal that writes no recorder file may still record into it.
+- A change counts by the file's change time too, which `touch` cannot set back.
+
+**The folder holds something unexpected:**
+
+- its folder, named by a path, has a space or a control character in its name, which a `PRUNED`
+  line cannot hold;
+- its folder holds anything but the files that
+  [What is recorded](recording.md#what-is-recorded) lists and `transcript.txt.part`. Dot files
+  count;
+- a file in it is a symlink, not a regular file, another user's, or has a second hard link.
+
+**The folders are not safe or not yours to change:**
+
+- Its folder fails the stricter check of
+  [Which folders are checked](viewing.md#which-folders-are-checked), or you may not read, write
+  and search it.
+- discard never runs `chmod`. When you follow its own advice, `chmod go-w` on the folder, that
+  counts as a change. So for a session without a recorder file, the next run waits 10 minutes.
+- The folder that holds the session fails that check, or you may not write in it.
+- For a session in the log folder or a folder of it: the volume that `logdir_mount` names is not
+  mounted.
+
+**The records beside it cannot be trusted:**
+
+- `PRUNED` beside it is a symlink, not a regular file, another user's, or has a second hard link;
+- the `MANIFEST` beside it cannot be read;
+- for a session in the log folder or a folder of it: the `MANIFEST` of the log folder or of any
+  engagement folder cannot be read.
+
+## How discard removes a session
+
+The steps, in order:
+
+1. Check the session, as [When discard refuses](#when-discard-refuses) lists.
+2. Show the session, and ask you to confirm.
+3. Hold off signals, go into the folder and take the lock.
+4. Check the session again.
+5. Append a line to `PRUNED`.
+6. Remove the files, then the empty folder.
+
+Each step stops discard with exit 1 when it fails. Outside a terminal, a missing `--confirm ID`
+stops it with exit 2 before step 1. Nothing is removed before step 6.
+
+### Showing and confirming
+
+discard shows the session, as `tlogger list` shows it: its start in UTC from its id, its
+recorded time and its number of commands.
+
+```text
+session   20261112T100000Z-a1B2c3
+folder    ~/.local/state/tlogger/sessions
+state     unsealed
+start     2026-11-12T10:00:00Z
+length    00:01:00
+commands  2
+```
+
+> **Warning:** discard cannot be undone. Removing is not wiping: the data is gone from the
+> folder, but not from the disk. See
+> [Removing is not destroying](retention.md#removing-is-not-destroying).
+
+How you confirm:
+
+| Where | How |
+|---|---|
+| on a terminal | it says `this cannot be undone` and asks you to type the session's id |
+| any run | `--confirm ID` gives that answer without the question |
+| outside a terminal | `--confirm ID` is needed, or discard exits 2 |
+
+Any other id exits 1 with `tlogger: nothing changed`.
+
+### The lock
+
+Then discard holds off HUP, INT, PIPE, QUIT and TERM, goes into the session's folder and takes a
+lock on it. `seal` takes the same lock for its whole run on a session. So the two never work on
+one session at once:
+
+- A seal that runs first makes discard find the session sealed. One that comes later waits until
+  discard is done.
+- When another command holds the lock for 10 seconds, discard exits 1 and removes nothing.
+- Seal in that case refuses that session with
+  `another tlogger command works on session <id>; try again`.
+- A lock that cannot be taken at all, as on some network file systems, is not waited for. seal and
+  discard go on without it, as they do without `flock`.
+
+### The check again and the PRUNED line
+
+discard checks the session again. When its folder is no longer the one it showed, as when it was
+moved or replaced, it exits 1 with `its folder changed while discard checked it` and removes
+nothing.
+
+Otherwise it appends a line to `PRUNED` in the folder that holds the session:
+
+- it creates the file with mode 0600 when there is none;
+- it flushes the line to the disk;
+- it prints the line.
+
+```text
+2026-11-28T10:00:00Z  20261112T100000Z-a1B2c3  -  -  -  discarded unsealed by tlogger X.Y.Z
+```
+
+The three dashes stand where prune writes:
+
+- the sum of `SHA256SUMS`;
+- the archive's file name;
+- the archive's sum.
+
+So `verify --all` never counts this line as the prune of a sealed session of that id. When the
+line cannot be written or flushed, discard exits 1 and removes nothing.
+
+### The removal
+
+Only then does discard remove each file by its own name with `unlink`, and the empty folder with
+`rmdir`. It removes the files in this order:
+
+1. the files a session may lack;
+2. `timing` and `output.raw`;
+3. the `recorder` file, last.
+
+Its last line names the session and `PRUNED`. It says that the session's data is gone from this
+folder but not wiped from the disk.
+
+### When a removal fails
+
+When a removal fails, as on an immutable file, discard exits 1 and names the file. Then:
+
+- **While `timing` and `output.raw` are still there:** fix the cause and run discard again. It
+  works as the first run did, and writes another line to `PRUNED`.
+- **For a session without a recorder file:** the files the first run removed count as a change to
+  its folder. So the next run waits until 10 minutes have passed.
+- **Once either of `timing` and `output.raw` is gone:** the folder no longer counts as a session
+  folder. discard says so, and you remove what is left by hand.
+
+### What discard leaves alone
+
+discard never touches:
+
+- the `MANIFEST`;
+- other sessions;
+- the folder that holds the session, except for `PRUNED`;
+- `.archive` or an archive.
+
+`verify --all` names a discarded session no more.

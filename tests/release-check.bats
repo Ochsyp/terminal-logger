@@ -60,6 +60,27 @@ run_check() {
     [ -z "$output" ]
 }
 
+@test "release-check ships every docs page that export-ignore does not keep out, and no other" {
+    local page listed
+    local -a pages=() kept=()
+    # The documents of ci/release-check that lie in docs/, one per line.
+    listed=$(bash -c 'eval "$(sed -n "/^documents=(/,/)$/p" "$1")" &&
+        printf "%s\n" "${documents[@]}"' _ "$CHECK" | grep '^docs/' | LC_ALL=C sort)
+    # Every page in the work tree, committed or not, so that a new page fails before its commit.
+    mapfile -t pages < <(git -C "$REPO_ROOT" ls-files --cached --others --exclude-standard \
+        -- 'docs/*.md')
+    for page in "${pages[@]}"; do
+        [[ $(git -C "$REPO_ROOT" check-attr export-ignore -- "$page") == *': set' ]] ||
+            kept+=("$page")
+    done
+    (( ${#kept[@]} > 0 ))
+    if [[ $listed != "$(printf '%s\n' "${kept[@]}" | LC_ALL=C sort)" ]]; then
+        printf 'ci/release-check lists:\n%s\nthe archive keeps:\n%s\n' "$listed" \
+            "$(printf '%s\n' "${kept[@]}")" >&2
+        return 1
+    fi
+}
+
 @test "release-check refuses an archive that lacks a file install needs, and names it" {
     build_archive "$VERSION_TEXT"
     unpack

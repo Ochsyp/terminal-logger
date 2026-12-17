@@ -189,13 +189,18 @@ recursive_removals() {
 @test "the README and docs/guide.md install a release without a gh login" {
     local file block url=https://github.com/Ochsyp/terminal-logger/releases/download/vX.Y.Z
     for file in README.md docs/guide.md; do
-        # The first fenced block that unpacks a release, up to its tar line: the download and the
-        # checks that come before anything is unpacked.
-        block=$(awk '/^```/ { fence = !fence; buf = ""; next }
-            fence { buf = buf $0 "\n" }
-            fence && /^tar -xzf terminal-logger-/ { printf "%s", buf; exit }' "$REPO_ROOT/$file")
+        # The fenced block that checks SHA256SUMS, and every block after it up to the one that
+        # unpacks the release: the download and the checks that come before anything is unpacked.
+        # A block that holds only an optional gh line is left out of them, so nothing needs gh.
+        block=$(awk '/^```/ { if (fence && keep && !(n == 1 && only_gh)) buf = buf cur
+                fence = !fence; cur = ""; n = 0; next }
+            fence { cur = cur $0 "\n"; only_gh = (++n == 1 && /^gh /) }
+            fence && /^sha256sum -c SHA256SUMS/ { keep = 1 }
+            fence && keep && /^tar -xzf terminal-logger-/ { printf "%s%s", buf, cur; exit }' \
+            "$REPO_ROOT/$file")
         if [[ -z $block ]]; then
-            printf '%s has no block that unpacks a release\n' "$file" >&2
+            printf '%s has no block that checks SHA256SUMS and then unpacks a release\n' \
+                "$file" >&2
             return 1
         fi
         if [[ $block != *"curl -fLO $url/terminal-logger-X.Y.Z.tar.gz"* ||

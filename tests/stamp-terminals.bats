@@ -2,7 +2,7 @@
 # The hidden stamp in real terminal multiplexers: tmux and GNU screen read the bytes that
 # stamp=hidden writes, an OSC 7711 string, and must show none of it, neither on the screen nor in
 # the pane or window title nor in tmux's status line. QTerminal, xterm and VTE terminals need a
-# display; CONTRIBUTING.md says how to check them by hand.
+# display; docs/development.md says how to check them by hand.
 
 bats_require_minimum_version 1.5.0
 
