@@ -167,8 +167,9 @@ Run the suite from the repository root, with [bats-core](https://github.com/bats
 bats tests/
 ```
 
-A machine without zsh, util-linux `script` or `python3-pyte` skips the tests that need them. CI
-runs the whole suite in a pinned Kali container, where no test may skip.
+A machine without zsh, util-linux `script`, `python3-pyte` and more skips the tests that need
+them; with `TLOGGER_CI=1` set they fail instead. CI runs the whole suite in a pinned Kali
+container, where no test may skip.
 
 [docs/development.md](docs/development.md) has the rest:
 

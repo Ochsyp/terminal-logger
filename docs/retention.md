@@ -44,8 +44,9 @@ not hold the log folder. So no copy lands on the disk beneath.
 ## Archiving
 
 End every terminal that records into the folder first, with `exit` or Ctrl+D, or run
-`tlogger stop` there. archive refuses a session left unsealed by a closed window, and a session
-still recorded, which is `recording`. So run `tlogger archive` in a terminal that does not record into the folder.
+`tlogger stop` there. archive refuses a session that is still recorded (`recording`), and one
+that a closed window left unsealed. So run `tlogger archive` in a terminal that does not record
+into the folder.
 
 ```bash
 tlogger archive acme
@@ -85,7 +86,8 @@ does it print its SHA-256. Keep that sum apart from the logs, as you keep the se
 ### When archive refuses
 
 archive refuses, and writes nothing, when a session is not `ok`. It names each one with what to
-do: `tlogger seal --all` for `unsealed`, or `--older-than` to leave a session out.
+do: `tlogger seal --all` for `unsealed`, or `--older-than` to leave a session out. With no
+session to take, it exits 3.
 
 It also refuses:
 
@@ -95,12 +97,9 @@ It also refuses:
   [Which folders are checked](viewing.md#which-folders-are-checked);
 - an `.archive` that is a symlink, not a folder, another user's, or not 0700.
 
-With no session to take, it exits 3.
-
 ## Checking an archive
 
-`tlogger archive --verify FILE` reads the archive as a stream. It unpacks nothing and writes
-nothing.
+`tlogger archive --verify FILE` reads the archive as a stream, and unpacks and writes nothing.
 
 - It prints `<session>  ok` or `<session>  changed` for each session.
 - It exits 0 when every one is `ok`, and 1 otherwise. It names each fault on stderr.
@@ -174,24 +173,29 @@ flowchart TD
   E -->|yes| F[Next session, oldest first: check it again]
   F -->|session changed, or FILE changed| X5[Exit 1; this and later sessions stay]
   F -->|unchanged| G[Append its PRUNED line and flush it]
+  G -->|cannot flush| X9[Exit 1; this and later sessions stay whole]
   G --> H{Unlink its files, SEAL last: each one goes?}
   H -->|an unlink fails| X8[Exit 1: a prune cut short]
   H -->|yes| I[rmdir its folder]
   I -->|more sessions| F
   I -->|no more sessions| Z[Done]
   click X8 "#a-prune-cut-short" "A prune cut short"
+  click X9 "#a-prune-cut-short" "A prune cut short"
 ```
 
-1. prune checks FILE and every selected session, and prints its plan.
+1. When no session is selected, prune exits 3 before it checks FILE, and nothing changes.
+   Otherwise it checks FILE and every selected session, and prints its plan.
 2. When one session is kept, it refuses the whole run and exits 1.
-3. Without `--delete`, the dry run ends there. It exits 0, or 3 when there is no session to take.
-4. With `--delete`, you confirm the folder's name. Outside a terminal, `--delete` needs
-   `--confirm NAME`, or prune exits 2. A wrong name exits 1, and nothing changes.
+3. Without `--delete`, the dry run ends there. It exits 0.
+4. With `--delete`, you confirm the folder's name. A wrong name exits 1, and nothing changes.
+   Outside a terminal, `--delete` needs `--confirm NAME`, or prune exits 2 before step 1.
 5. prune checks FILE again and flushes it. When FILE changed or is gone, or cannot be flushed,
    prune removes nothing.
 6. For each session, oldest first, prune checks the session and FILE again. When either changed,
    it exits 1, and this and later sessions stay. Otherwise it appends the `PRUNED` line and
-   flushes it, unlinks the files with `SEAL` last, and removes the folder with `rmdir`.
+   flushes it, unlinks the files with `SEAL` last, and removes the folder with `rmdir`. When the
+   line cannot be flushed, prune exits 1, and this session and the later ones stay whole (see
+   [A prune cut short](#a-prune-cut-short)).
 
 ### The dry run
 
@@ -236,13 +240,12 @@ prune removes a session only when all of these hold:
   mode 0500 is kept when the plan is made.
 
 It is all or nothing: when one session is kept, prune refuses the whole run and exits 1. Narrow
-the selection with `--older-than`, or make a new archive. For a kept `transcript.txt.part`,
-remove it and run the dry run again.
+the selection with `--older-than`, or make a new archive. Remove a kept `transcript.txt.part`
+and run the dry run again.
 
 A dry run exits:
 
-- 0 when `--delete` would go ahead. The real run may still stop if FILE cannot be flushed to the
-  disk.
+- 0 when `--delete` would go ahead. The real run may still stop if FILE cannot be flushed.
 - 3 when there is no session to take.
 
 ### Which FILE prune takes

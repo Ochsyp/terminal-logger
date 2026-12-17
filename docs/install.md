@@ -39,7 +39,7 @@ For development, install from a checkout of this repository in the same way. Thi
 `.zshrc`, as [What install does](#what-install-does) shows; it asks first.
 
 ```bash
-bin/tlogger install --mode auto
+bin/tlogger install --mode manual
 ```
 
 A checkout installs under the version in `VERSION`:
@@ -116,12 +116,17 @@ defaults they are:
 
 The state folder holds:
 
-- `sessions/`, the log folder, for the logs. Each engagement has a folder of its own.
-- One `MANIFEST` and at most one `PRUNED`, in the log folder and in each engagement folder.
-- `.archive/` in the log folder, for the archives. It moves with `logdir`.
 - `rc-backups/`, for a copy of the rc before each change. Install keeps the five newest.
 - `quarantine/`, for what a [move from an older logger](#moving-from-an-older-logger) takes out.
   It is never pruned.
+- `sessions/`, the default log folder.
+
+The log folder holds the logs. By default it is `sessions/` in the state folder, and all of the
+following move with `logdir`:
+
+- A folder for each engagement.
+- One `MANIFEST` and at most one `PRUNED`, in the log folder and in each engagement folder.
+- `.archive/`, for the archives.
 
 > **Warning:** The logs and archives hold everything typed and shown in a recorded terminal,
 > passwords included, in cleartext. [Where the logs go](settings.md#where-the-logs-go) says how to
@@ -178,13 +183,15 @@ When that line is an older logger's block, see the next section.
 1. Look first with a dry run, which writes nothing:
 
    ```bash
-   bin/tlogger install --mode auto --dry-run \
+   bin/tlogger install --mode manual --dry-run \
        --remove-block '# BEGIN example-recorder' '# END example-recorder' \
        --quarantine ~/.zshrc.example-backup
    ```
 
 2. Then run the same command without `--dry-run`. For a run with `--yes`, add the fingerprint that
    the dry run printed, with `--block-sha256`.
+
+3. Then check the log folder and switch to auto mode, as [Use it](../README.md#use-it) says.
 
 | Option | What it does |
 |---|---|

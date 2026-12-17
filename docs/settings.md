@@ -6,8 +6,7 @@ status of every command.
 
 - [Modes](#modes): auto or manual, and `tlogger mode`.
 - [The config file](#the-config-file): the keys, the `TLOGGER_<KEY>` overrides and invalid values.
-- [Kill switches and refusals](#kill-switches-and-refusals): what a recording checks before it
-  starts.
+- [Kill switches and refusals](#kill-switches-and-refusals): what a recording checks first.
 - [Where the logs go](#where-the-logs-go): secrets in cleartext, LUKS and `logdir_mount`.
 - [Checking the log folder](#checking-the-log-folder): `tlogger doctor`.
 - [Exit status](#exit-status): what each exit status means.
@@ -42,7 +41,7 @@ never runs it.
 | Key | Values | Default |
 |---|---|---|
 | `mode` | `auto` or `manual` | `manual` |
-| `logdir` | An absolute path | `~/.local/state/tlogger/sessions` |
+| `logdir` | An absolute path; the logs there hold passwords in cleartext, see [Where the logs go](#where-the-logs-go) | `~/.local/state/tlogger/sessions` |
 | `logdir_mount` | The absolute path where the volume that holds the log folder is mounted; empty for no such check (see below) | empty |
 | `engagement` | The name of the engagement, as [Engagements](recording.md#engagements) describes; empty for none | empty |
 | `record_input` | `yes`, or `no` to write no `input.raw` | `yes` |
@@ -67,8 +66,8 @@ Details of three keys:
 ### Overrides from the environment
 
 An exported `TLOGGER_<KEY>` variable, such as `TLOGGER_LOGDIR=/srv/evidence` or
-`TLOGGER_PROMPT=off`, wins over the file. It holds in the shell that has it, and in the shells
-that shell starts. It counts only for what the plugin does there:
+`TLOGGER_PROMPT=off`, wins over the file. It applies in that shell and in every shell it starts,
+but only to these:
 
 - the recording;
 - the prompt;
@@ -101,8 +100,8 @@ The red notice names the fault. For the last three it also names the file, and t
 is one. The warning of a line that refuses a recording says so.
 
 When the config is a symlink, not a regular file, another user's or unreadable, or lies in a
-folder you cannot search, tlogger ignores all its settings. So in auto mode a new terminal then
-records nothing, with a warning.
+folder you cannot search, tlogger ignores all its settings. It uses the defaults, so the mode is
+manual: in auto mode a new terminal then records nothing, with a warning.
 
 ### Stricter commands
 
@@ -131,7 +130,8 @@ The config also takes `recorder`, the path of the `script` binary. It exists for
 ### Terminal profiles
 
 The exported variables give a terminal profile a policy of its own. Set them in the environment
-that the profile, or the launcher that opens it, gives the shell.
+that the profile, or the launcher that opens it, gives the shell. For example, start it with
+`env TLOGGER_MODE=manual qterminal`, or write that after `Exec=` in a desktop entry.
 
 | Variable | Effect on the terminals of that profile |
 |---|---|
@@ -141,6 +141,12 @@ that the profile, or the launcher that opens it, gives the shell.
 | `TLOGGER_DISABLE=1` | They do not record at all |
 
 In a terminal where `TLOGGER_MODE` is set, `tlogger mode` notes that it wins over the config there.
+To check a new terminal, run `tlogger status` in it: it shows `mode:` as `manual` and `state:` as
+`NOREC, this terminal is NOT recorded`.
+
+A terminal program that hands new windows to a copy of it that already runs may not pass the
+variable on. Then use `tlogger mode manual`, as
+[Pause for anything private](guide.md#pause-for-anything-private) says.
 
 ## Kill switches and refusals
 
@@ -174,10 +180,9 @@ With `logdir_mount` set, the volume checks are:
 
 A missing log folder:
 
-- is created, with mode 0700, only when it is the default one, or when it lies on the volume of
-  `logdir_mount`, which was just found mounted;
-- is refused in any other case;
-- is refused when it is the default one while `logdir_mount` is set and not mounted.
+- is created, with mode 0700, when it is the default one and `logdir_mount` is not set;
+- is created too when it lies on the volume of `logdir_mount`, just found mounted;
+- is refused in any other case, such as the default one while that volume is not mounted.
 
 It also refuses when the new session folder or its files do not keep their private modes. This
 happens on a file system without POSIX modes, such as vfat.
@@ -292,8 +297,7 @@ Without `logdir_mount`, it checks:
 A warning then prints the line to add to the config, `logdir_mount=<mount point>`. Under your home
 folder that line shows `~`, which you write out as the full path.
 
-A log folder that exists on the disk beneath an unmounted volume is named, with its number of
-entries.
+A log folder on the disk beneath an unmounted volume is named, with its number of entries.
 
 ### The folder check
 
@@ -342,8 +346,7 @@ by hand:
 
 ### The config check
 
-It shows only when the config has an error. Doctor names the error, and checks the default log
-folder.
+Doctor names the error, and checks the default log folder.
 
 ### How doctor looks
 
@@ -388,7 +391,7 @@ Status 1 also means:
 
 - for `status`: installed only in part;
 - for `seal`: a session that was sealed, but without its `MANIFEST` line;
-- for `verify`: the findings that [Verdicts](sealing.md#verdicts) give exit 1;
+- for `verify`: the findings that [The exit status of verify](sealing.md#the-exit-status-of-verify) gives exit 1;
 - for `doctor`: the findings that [Checking the log folder](#checking-the-log-folder) gives exit 1;
 - for `archive --verify`: the findings that
   [Checking an archive](retention.md#checking-an-archive) gives exit 1.

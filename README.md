@@ -46,8 +46,7 @@ host that others use.
 
 > **Warning:** install changes your zsh startup file, `${ZDOTDIR-$HOME}/.zshrc` (usually
 > `~/.zshrc`). It adds a block of four lines at the top, or updates an existing block where it
-> stands. The block makes every new terminal load tlogger. Install shows the change as a diff and
-> asks before it writes. `--dry-run` shows the same and writes nothing.
+> stands. The block makes every new terminal load tlogger.
 
 ### Install from a release
 
@@ -55,10 +54,6 @@ Each [release](https://github.com/Ochsyp/terminal-logger/releases) has two asset
 `terminal-logger-X.Y.Z.tar.gz` and `SHA256SUMS`. No account, login or key is needed. Install only
 a release that the releases page does not mark as a pre-release: that mark is how the maintainer
 holds back a bad one.
-
-If the logs are to go to a volume of their own, such as a LUKS volume, follow
-[Before the engagement](docs/guide.md#before-the-engagement) instead and install with
-`--mode manual`. Otherwise the first terminals record into the default folder.
 
 In an empty folder, run this block with the version in place of `X.Y.Z`. It downloads the release
 and checks it, and unpacks nothing:
@@ -71,8 +66,9 @@ tar -xzOf terminal-logger-X.Y.Z.tar.gz terminal-logger-X.Y.Z/terminal-logger-rel
 ```
 
 - `sha256sum -c` must print `terminal-logger-X.Y.Z.tar.gz: OK`; if it does not, unpack nothing.
-- The last line prints the commit that the archive was built from. Compare it with the commit that
-  the releases page shows next to the tag `vX.Y.Z`.
+- The last line prints the commit that the archive was built from. The releases page shows the
+  first 7 characters of a commit next to the tag `vX.Y.Z`. They must equal the first 7 of the
+  printed one. Clicking them shows the whole commit.
 - Go on only if the two match. If they differ, do not install, and report it as
   [SECURITY.md](SECURITY.md#reporting-a-vulnerability) says.
 
@@ -88,13 +84,14 @@ When the checks pass, unpack and install from the same folder:
 ```bash
 tar -xzf terminal-logger-X.Y.Z.tar.gz &&
 cd terminal-logger-X.Y.Z &&
-./bin/tlogger install --mode auto
+./bin/tlogger install --mode manual
 ```
 
-- `--mode auto` records every new terminal as its shell starts. `--mode manual` records only after
-  `tlogger start`.
-- In auto mode, install first runs a [smoke test](docs/install.md#the-smoke-test) of `script`.
-  When it fails, with exit 1, fix `script` or install with `--mode manual`.
+Install shows the change to `.zshrc` as a diff and asks before it writes; `--dry-run` writes nothing.
+
+- `--mode manual` records only after `tlogger start`. `--mode auto` records every new terminal as
+  its shell starts. Install in manual mode, so that nothing records before the log folder is
+  checked; [Use it](#use-it) switches to auto.
 - On an upgrade, terminals already open keep the release they loaded until you close them. Close
   them, as [Where a release goes](docs/install.md#where-a-release-goes) says.
 
@@ -119,7 +116,7 @@ logger.
 For development, install from a checkout of this repository in the same way:
 
 ```bash
-bin/tlogger install --mode auto
+bin/tlogger install --mode manual
 ```
 
 A checkout installs under the version in `VERSION`, which on `main` ends in `-dev`, as
@@ -127,7 +124,23 @@ A checkout installs under the version in `VERSION`, which on `main` ends in `-de
 
 ## Use it
 
-Open a new terminal after the install. In auto mode it records itself and says so:
+Check the log folder before anything records:
+
+1. Open a new terminal after the install. In manual mode it does not record yet.
+2. Run `tlogger doctor`. It checks that the log folder lies on mounted, encrypted, private
+   storage, and changes nothing. It ends with `No warnings. Nothing was changed.` when every check
+   is `ok`.
+3. If the encryption check says `warn` or `unknown`, do not switch yet. tlogger does not create an
+   encrypted volume. Put the logs on one of their own first, such as a LUKS volume, as
+   [Before the engagement](docs/guide.md#before-the-engagement) says, and run `tlogger doctor`
+   again. If doctor only cannot see your encryption, such as that of a virtual machine's host, a
+   self-encrypting drive or fscrypt, check it by hand as
+   [The encryption check](docs/settings.md#the-encryption-check) says.
+4. When every check is `ok`, or you checked the encryption by hand, run `tlogger mode auto`. It
+   first runs a [smoke test](docs/install.md#the-smoke-test) of `script`. When the test fails, with
+   exit 1, the mode stays manual: fix `script`, or keep manual mode.
+
+From then on every new terminal records itself and says so:
 
 ```text
 tlogger: recording session 20261104T101500Z-a1B2c3; everything typed and shown is saved, passwords included; tlogger stop pauses
@@ -138,8 +151,6 @@ Check that it works:
 
 1. The prompt shows `[REC]` in green.
 2. `tlogger status` names the state, the session, the mode, the log folder and the engagement.
-3. `tlogger doctor` checks that the log folder lies on mounted, encrypted, private storage. It
-   ends with `No warnings. Nothing was changed.` when every check is `ok`.
 
 A session goes through these stages:
 
@@ -211,9 +222,9 @@ The commands:
 | [docs/sealing.md](docs/sealing.md) | seal, verify and list |
 | [docs/retention.md](docs/retention.md) | archive, prune, what cannot be undone, and where copies exist |
 | [docs/discard.md](docs/discard.md) | removing a session that is not sealed |
-| [SECURITY.md](SECURITY.md) | how to report a vulnerability, and what tlogger does not protect against |
+| [SECURITY.md](SECURITY.md) | how to report a vulnerability, what counts as one, and what tlogger does not protect against |
 | [CHANGELOG.md](CHANGELOG.md) | what each release changed |
-| [CONTRIBUTING.md][contributing] | the workflow, the git hooks and the checks; it is in the repository, not in a release |
+| [CONTRIBUTING.md][contributing] | the workflow, the git hooks, the checks and how to run the tests; it is in the repository, not in a release |
 
 The security-relevant behaviour is in [Where the logs go](docs/settings.md#where-the-logs-go),
 [Kill switches and refusals](docs/settings.md#kill-switches-and-refusals),

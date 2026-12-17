@@ -8,6 +8,7 @@ do when a session moves.
   `MANIFEST`.
 - [Seal, verify and list](#seal-verify-and-list): the commands, and when `seal` refuses.
 - [Verdicts](#verdicts): what `verify` says, its output and its exit status.
+- [What to do about a verdict](#what-to-do-about-a-verdict): the next step for each verdict.
 - [Moving a session](#moving-a-session): a sealed session moved by hand.
 - [Keep a copy of the sums](#keep-a-copy-of-the-sums): why the sums need a copy kept apart.
 
@@ -94,6 +95,8 @@ is. `seal --all` seals its ended sessions too.
 For the session whose `SEAL` is gone, `seal` changes no file of it. When its logs match the
 `MANIFEST` line, the session gets its `SEAL` again.
 
+[What to do about a verdict](#what-to-do-about-a-verdict) gives the fix for each refusal.
+
 ### One machine seals
 
 `seal` tells from the `recorder` file whether the recorder still runs. The file names:
@@ -127,12 +130,17 @@ A session is `changed` when it is sealed and:
 - the sums of `SHA256SUMS`, `SEAL` and the `MANIFEST` line disagree;
 - or no `MANIFEST` line names the session.
 
-A `MANIFEST` line beside it shows that a session without `SEAL` was sealed.
+A session can lose its `SEAL` file and still count as sealed. That is the case when the
+`MANIFEST` beside its folder has a line for it.
 
 To remove an `unknown` session, use `tlogger discard`, as [Discarding a session](discard.md)
 describes. Discard removes it for good, and no archive holds it, yet it may hold a whole
-recording. So look at it with `tlogger show` first, as
-[After the engagement](guide.md#after-the-engagement) advises.
+recording. So read its transcript first, as
+[A session without a recorder file](guide.md#a-session-without-a-recorder-file) shows:
+
+```bash
+tlogger render --stdout <id> | less
+```
 
 The last three verdicts come only with `--all`. They are for a session that a `MANIFEST` names
 but whose folder is gone. A symlink or a file in its place counts as gone.
@@ -172,6 +180,52 @@ path may hold them. So split each line at its first two two-space gaps and keep 
 - a `MANIFEST` line that names a session.
 
 So a log folder that prune emptied still verifies, with exit 0.
+
+## What to do about a verdict
+
+After `tlogger seal --all` and `tlogger verify --all`, each verdict other than `ok` and `pruned`
+needs a step:
+
+| Verdict | Next step |
+|---|---|
+| `recording` | A terminal still records into that folder; its prompt shows `REC`. End it with `exit`, Ctrl+D or `tlogger stop`, then run `tlogger seal --all` again |
+| `unsealed` | `seal` refused it and named the reason on stderr; the first table below gives the fix |
+| `changed` | `tlogger verify <id>` names on stderr what changed; the second table below gives the step |
+| `missing` | The session folder is gone. Restore it from a backup into the folder that `verify --all` names, or record the loss |
+| `moved` | See [Moving a session](#moving-a-session) |
+| `unknown` | See [A session without a recorder file](guide.md#a-session-without-a-recorder-file) |
+
+For a `missing` session, add a `PRUNED` line by hand only for a session you removed on purpose.
+[Verifying after a prune](retention.md#verifying-after-a-prune) shows the line.
+
+For an `unsealed` session, fix the reason that `seal` named, then run `tlogger seal <id>` again:
+
+| Reason | Fix |
+|---|---|
+| the folder holds an entry that no session holds | move that entry out of the session folder |
+| the folder is yours but cannot be read | `chmod 700` on the session folder |
+| a log is a symlink or another user's file | none: the folder is not as it was recorded. Keep it as it is and note it in the engagement's records |
+| a `SHA256SUMS` or a log of mode 0400 beside a `MANIFEST` that cannot be read | make that `MANIFEST` readable again; `verify --all` names it on stderr |
+
+`tlogger discard` is a last resort, and only for a session that is not evidence. It removes the
+session for good; see [Discarding a session](discard.md).
+
+For a `changed` session, act on what `tlogger verify <id>` prints on stderr:
+
+| stderr says | Next step |
+|---|---|
+| `<name> is not covered by the seal` | Move that entry out of the session folder, then run `tlogger verify <id>` again |
+| `<name> has mode <mode>, not 400` | Run `chmod 400` on that file, then `tlogger verify <id>` again. The file is as sealed only if `verify` then says `ok` |
+| `cannot read its folder` | Run `chmod 700` on the session folder, then `tlogger verify <id>` again |
+| `SEAL is missing, but the MANIFEST names this session`, or `no line in the MANIFEST names this session`, and no log changed | `tlogger seal <id>` writes it again, as long as the sums still match |
+| `<name> changed`, `<name> is missing`, or a sum that does not match | The logs changed after the seal. Record it in the engagement's records, with the output of `verify` |
+
+`tlogger archive` refuses an engagement while one of its sessions is `changed`. Then do one of
+these:
+
+- archive the other sessions with `--older-than`. It leaves the changed session out only when that
+  session started after the cutoff, and so does every later one;
+- keep the engagement folder as it is, and note the changed session in the engagement's records.
 
 ## Moving a session
 

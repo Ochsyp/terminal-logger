@@ -16,7 +16,7 @@ sessions it takes, when it refuses, and how it removes a session.
 | Verdict | Example | Stays until |
 |---|---|---|
 | `unsealed` | a session whose window was closed | you seal it with `tlogger seal`, or remove it |
-| `unknown` | a session that cannot be sealed | you remove it |
+| `unknown` | a session with no readable recorder file, which [seal refuses](sealing.md#verdicts) | you remove it |
 
 A sealed session can be archived. So when an `unsealed` session may be evidence, seal it and keep
 it.
@@ -56,13 +56,13 @@ discard refuses, exits 1 and changes nothing when any of these holds.
 **The session may still be recorded:**
 
 - Its recorder still runs: it verifies `recording`, or a process writes it, recorder file or not.
-- Any process, whatever its name, that holds the session's `output.raw`, `timing` or `input.raw`
-  open for writing counts.
-- A `tlogger replay` or a `less` of the session only reads, and does not count.
-- A process named `script` whose command line names the session's `output.raw` counts as well.
+  - Any process, whatever its name, that holds the session's `output.raw`, `timing` or
+    `input.raw` open for writing counts.
+  - A process named `script` whose command line names the session's `output.raw` counts as well.
+  - A `tlogger replay` or a `less` of the session only reads, and does not count.
 - It has no recorder file, and its folder or a file in it changed in the last 10 minutes. A
   terminal that writes no recorder file may still record into it.
-- A change counts by the file's change time too, which `touch` cannot set back.
+  - A change counts by the file's change time too, which `touch` cannot set back.
 
 **The folder holds something unexpected:**
 
@@ -78,8 +78,8 @@ discard refuses, exits 1 and changes nothing when any of these holds.
 - Its folder fails the stricter check of
   [Which folders are checked](viewing.md#which-folders-are-checked), or you may not read, write
   and search it.
-- discard never runs `chmod`. When you follow its own advice, `chmod go-w` on the folder, that
-  counts as a change. So for a session without a recorder file, the next run waits 10 minutes.
+  - discard never runs `chmod`. When you follow its own advice, `chmod go-w` on the folder, that
+    counts as a change. So for a session without a recorder file, the next run waits 10 minutes.
 - The folder that holds the session fails that check, or you may not write in it.
 - For a session in the log folder or a folder of it: the volume that `logdir_mount` names is not
   mounted.
@@ -190,8 +190,8 @@ When a removal fails, as on an immutable file, discard exits 1 and names the fil
 
 - **While `timing` and `output.raw` are still there:** fix the cause and run discard again. It
   works as the first run did, and writes another line to `PRUNED`.
-- **For a session without a recorder file:** the files the first run removed count as a change to
-  its folder. So the next run waits until 10 minutes have passed.
+  - For a session without a recorder file, the files the first run removed count as a change to
+    its folder. So that rerun refuses until 10 minutes have passed since the first run.
 - **Once either of `timing` and `output.raw` is gone:** the folder no longer counts as a session
   folder. discard says so, and you remove what is left by hand.
 
