@@ -6,8 +6,16 @@ set -euo pipefail
 # kalilinux/kali-rolling:latest, pinned by its multi-platform index digest. docs/development.md,
 # "Moving the Kali image", tells how to move the pin.
 image=kalilinux/kali-rolling@sha256:7997e0581c4f5c185cfe6773d5cae8fcc7c6b79798726ccaabf843af4bcd2013
-tapdir=${RUNNER_TEMP:-${TMPDIR:-/tmp}}/kali-suite
-mkdir -p "$tapdir"
+# On CI the runner's own temp folder; elsewhere a new private folder, never a fixed name in a
+# shared temp folder, which another user could make first. The container writes the TAP files as
+# root, so this folder is left for the reader; its path is printed.
+if [[ -n ${RUNNER_TEMP-} ]]; then
+    tapdir=$RUNNER_TEMP/kali-suite
+    mkdir -p "$tapdir"
+else
+    tapdir=$(mktemp -d)
+    echo "ci/test: the TAP files go to $tapdir"
+fi
 rm -f "$tapdir/user.tap" "$tapdir/root.tap"
 status=0
 docker run --rm -v "$PWD:/src:ro" -v "$tapdir:/tap" -w /src "$image" bash /src/ci/kali-suite ||

@@ -167,8 +167,8 @@ TLOGGER_CI=1 bats --filter-tags '!root' tests/;
 sudo env TLOGGER_CI=1 bats --filter-tags root tests/
 ```
 
-CI's `test` stage runs `ci/test`. So can any Linux machine with docker: `bash ci/test`. It tests
-HEAD, so commit first.
+CI's `test` stage runs `ci/test`. So can any x86_64 Linux machine with docker: `bash ci/test`;
+the ShellCheck it installs is built for x86_64 only. It tests HEAD, so commit first.
 
 `ci/test` starts the pinned `kalilinux/kali-rolling` container. There `ci/kali-suite` installs:
 

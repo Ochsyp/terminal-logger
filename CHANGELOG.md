@@ -29,6 +29,8 @@ Each version is the GitHub release `vX.Y.Z`.
   advising "a narrower --older-than".
 - `tlogger show` writes no transcript into an `unknown` session's folder. It pages the transcript
   from memory, so discard does not see a change there.
+- `ci/test`, run outside CI, writes its TAP files into a new private folder, not into a fixed
+  `kali-suite` folder in a shared temp folder. docs/development.md says it needs x86_64.
 
 ## [1.0.1] - 2026-11-30
 
