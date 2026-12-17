@@ -72,9 +72,9 @@ cd terminal-logger-X.Y.Z &&
 ./bin/tlogger install --mode manual
 ```
 
-On an upgrade, delete `--mode manual` from the last line: install then keeps the mode the config
-has, and with it would switch auto recording off. [What install does](install.md#what-install-does)
-says more.
+On an upgrade, delete `--mode manual` from the last line. Without `--mode`, install keeps the mode
+in the config. With `--mode manual`, it would switch auto recording off.
+[What install does](install.md#what-install-does) says more.
 
 ### Guard the volume
 
@@ -232,7 +232,8 @@ command takes the newest session, often this terminal's own.
 | `tlogger replay <id>` | plays the session back at its recorded pace |
 
 In a replay, Space pauses, Up and Down change the speed, Ctrl+C stops, and Ctrl+Z suspends it
-until `fg`. `--speed N` and `--maxdelay S` change the pace.
+until `fg`. `--speed 2` plays it twice as fast, and `--maxdelay 1` shortens every pause to at most
+a second.
 
 For a session that `tlogger list` shows as `unknown`, use `tlogger render --stdout <id> | less`
 instead; see [A session without a recorder file](#a-session-without-a-recorder-file).
@@ -257,25 +258,25 @@ instead; see [A session without a recorder file](#a-session-without-a-recorder-f
 
 ### Check the seals
 
-- A session that ended with `exit`, Ctrl+D or `tlogger stop` was sealed then, and the terminal
-  printed its sum.
+- A session ended with `exit`, Ctrl+D or `tlogger stop` is sealed; its terminal printed the sum.
 - One whose window was closed, or that ended unexpectedly in another way, is not sealed yet.
 - `tlogger list` shows every session and its state.
 
 1. In the new terminal, run `tlogger seal --all`. It seals the ended sessions not sealed yet.
-2. Run `tlogger verify --all`. It prints a verdict for every session, between the session id and
-   its folder. The new terminal records in auto mode, so its own session says `recording`.
-   `tlogger status` shows this terminal's session id.
+2. Run `tlogger verify --all`. It prints each session's verdict between its id and its folder. In
+   auto mode, this terminal's own session says `recording`; `tlogger status` shows its id.
 
 If a line of acme says anything but `ok`, see [What to do about a
-verdict](sealing.md#what-to-do-about-a-verdict). Lines of other folders need the same step, except
+verdict](sealing.md#what-to-do-about-a-verdict). Do the same for the lines of other folders. Skip
 lines that say `ok` or `pruned`, and this terminal's own line, which says `recording`.
 
-Go on only when every acme line says `ok`. For a session that cannot become `ok` (`unknown`,
-`changed`, or `unsealed` with no fix), note it in the engagement's records first. Then copy the
-engagement folder's `MANIFEST` to the engagement's records, away from the logs. Only that copy can
-show that the logs were changed afterwards. The log folder's `MANIFEST` holds the sessions without
-an engagement. [Seal, verify and list](sealing.md#seal-verify-and-list) and
+Go on when every acme line says `ok`. If a line cannot become `ok` (`unknown`, `changed`, or
+`unsealed` with no fix), note it in the engagement's records and go on. [Archive the
+engagement](#archive-the-engagement) says what to do about it.
+
+Then copy the engagement folder's `MANIFEST` to the engagement's records, away from the logs. Only
+that copy can show that the logs were changed afterwards. The log folder's `MANIFEST` holds the
+sessions without an engagement. [Seal, verify and list](sealing.md#seal-verify-and-list) and
 [Keep a copy of the sums](sealing.md#keep-a-copy-of-the-sums) say more.
 
 ### A session without a recorder file
@@ -333,53 +334,52 @@ say more.
 
 The contract says how long you keep the logs; tlogger removes none by itself. When the time comes:
 
-1. Run `tlogger prune acme --archive FILE`, with the archive you made. It removes nothing yet: it
-   prints one line per session, `remove`, `finish` for a prune cut short, or `keep:` with the
-   reason, then what stays.
+1. Run `tlogger prune acme --archive FILE`, with the archive you made. It removes nothing yet. It
+   prints one line per session: `remove`; `finish`, for a session an earlier prune cut short; or
+   `keep:` and the reason. Then it prints what stays.
 2. Read the plan. prune removes either all the selected sessions or none. It removes them only if
-   the archive holds each one unchanged. If even one line says `keep:`, it removes nothing. It
-   keeps, and `--older-than` can leave out only the newest sessions:
+   the archive holds each one unchanged. If even one line says `keep:`, it removes nothing. prune
+   keeps the sessions below. `--older-than` can leave out only the newest sessions:
    - an `unknown` session: discard it first if the rules allow it. If not, `--older-than` can
      leave it out only when it is the newest session; otherwise use the by-hand path below;
    - a session that verifies `changed`, or stays `unsealed`: leave it out;
    - a session that holds `transcript.txt.part`, which a render that did not finish left. It is not
      part of the evidence: remove it and run the dry run again;
-   - a session folder of mode 0500 (if you made it read-only yourself): run `chmod 700` on it and
-     run the dry run again;
+   - a session folder of mode 0500 (you made it read-only): run `chmod 700` on it and the dry run
+     again;
    - a session the archive does not hold, or holds in another state: make a new archive with
-     `tlogger archive acme` and run the dry run again with it.
+     `tlogger archive acme` and run the dry run again with it. The old archive stays in
+     `.archive/`; step 4 covers it too.
 
-   **By hand:** if prune still keeps a session you cannot leave out, or there is no archive, skip
-   step 3. Follow [Removing sessions by hand](discard.md#removing-sessions-by-hand), then go on
-   with step 4.
+   **By hand:** if prune still keeps a session you cannot leave out, or there is no archive, do
+   [Removing sessions by hand](discard.md#removing-sessions-by-hand) instead of step 3, then step 4.
 3. Run the same command with `--delete` added, and type `acme` when it asks. Before it removes each
    session, it writes a line into `PRUNED` in the engagement folder. It prints the same lines:
    copy them into the record of what you destroyed.
 4. Destroy every other copy the contract says to destroy, or hand it over as it says.
    [Where copies exist](retention.md#where-copies-exist) lists them:
-   - the archive in `.archive/`, and its copies elsewhere;
+   - every archive of acme in `.archive/`, and its copies elsewhere;
    - the transcripts you exported;
-   - the copies of sessions you made by hand, such as the `cp -a` copy of a session without a
-     recorder file;
+   - the copies of sessions you made by hand, such as the `cp -a` copy of an `unknown` session;
    - the zsh history and the scrollback of your terminals;
    - `rc-backups/` and `quarantine/` in the state folder: `~/.local/state/tlogger`, or `tlogger`
      under `XDG_STATE_HOME` when that is set. They hold copies of your `.zshrc`, and what a move
-     from an older logger took out.
-   - Run `tlogger stop` first, so that no session copies the search. Then search the backups
-     for this engagement's hosts, for example with
-     `grep -l <host> <state folder>/rc-backups/*`. Delete a backup file that holds passwords or
-     hosts of this engagement. Keep the others: they are how you get an earlier `.zshrc` back.
-   - Search `quarantine/` the same way, and delete the files that hold this engagement's hosts or
-     passwords.
+     from an older logger took out;
    - backups and snapshots.
+
+   To clean up `rc-backups/` and `quarantine/`:
+   1. Run `tlogger stop`, so that no session copies the search.
+   2. Search both for this engagement's hosts, for example with
+      `grep -l <host> <state folder>/rc-backups/* <state folder>/quarantine/*`.
+   3. Delete the files that hold this engagement's hosts or passwords. Keep the other rc backups:
+      they are how you get an earlier `.zshrc` back.
 
    > **Warning:** Removing a file does not erase its data from the disk. Only destroying the
    > volume's key or the drive's contents does. Do that only to a volume that holds this engagement
    > alone, never to one that also holds other engagements' logs.
    > [Removing is not destroying](retention.md#removing-is-not-destroying) says more.
 
-The `MANIFEST` keeps the lines of the removed sessions, so `tlogger verify --all` then says
-`pruned` for each, such as:
+The `MANIFEST` keeps the removed sessions' lines, so `tlogger verify --all` says `pruned` for each:
 
 ```text
 20261112T100000Z-a1B2c3  pruned  ~/.local/state/tlogger/sessions/acme
@@ -388,13 +388,13 @@ The `MANIFEST` keeps the lines of the removed sessions, so `tlogger verify --all
 
 ### Remove the recorder
 
-Uninstall removes the `tlogger` command too. Uninstall only after the retention steps. If you
-uninstall earlier, install tlogger again when the retention period ends, so that you can verify,
-prune and discard.
+Uninstall only after the retention steps: it removes the `tlogger` command too. If you uninstall
+earlier, install tlogger again when the retention period ends, to verify, prune and discard.
 
 1. When you are done, run `tlogger stop` in this terminal, and end the other recorded terminals.
    Once the code is gone, a terminal that still records cannot seal its session.
-2. In this terminal, no longer recorded, run `tlogger uninstall`. It takes the block out of your
-   `.zshrc` and removes the plugin.
+2. In this terminal, no longer recorded, run `tlogger uninstall`. It adds one more rc backup, takes
+   the block out of your `.zshrc` and removes the plugin.
 
-Your logs and the backups of your `.zshrc` stay. [Uninstall](install.md#uninstall) says more.
+Uninstall deletes nothing in the log folder or the state folder: the logs, archives, `MANIFEST`,
+`PRUNED` and `rc-backups/` stay. [Uninstall](install.md#uninstall) says more.

@@ -26,8 +26,8 @@ an older logger and uninstalling.
 `tlogger version` names the installed version.
 
 After an upgrade, a terminal that was open keeps using the old release for its recording and its
-commands until you close it; the upgrade tells you this. Close those terminals so that all of them
-use the new release.
+commands until it ends; the upgrade tells you this. End those terminals with `exit`, Ctrl+D or
+`tlogger stop`, not by closing the window, so that each session is sealed; then open new ones.
 
 When a terminal's release is gone, as after two upgrades, the terminal seals its session and runs
 its commands with the current one.
@@ -81,9 +81,17 @@ Then install with `--mode manual`, or fix `script`. `--dry-run` runs the smoke t
 
 ### The rc block
 
-> **Warning:** `install` changes your zsh startup file. It adds these 4 lines at the top of
+> **Warning:** `install` changes your zsh startup file. It adds the 4 lines below at the top of
 > `${ZDOTDIR-$HOME}/.zshrc`, or updates an existing block where it stands. Check the diff before
 > you answer yes.
+
+The rc keeps:
+
+- its mode;
+- its hard links;
+- every byte outside the block, CRLF line ends and a missing final newline included.
+
+A missing rc is created from `/etc/skel/.zshrc`, or empty without that file.
 
 ```zsh
 # >>> tlogger >>>
@@ -133,14 +141,6 @@ following move with `logdir`:
 > keep them safe.
 
 `install` takes the write permission of group and others from the folders and files of the code.
-
-The rc keeps:
-
-- its mode;
-- its hard links;
-- every byte outside the block, CRLF line ends and a missing final newline included.
-
-A missing rc is created from `/etc/skel/.zshrc`, or empty without that file.
 
 
 ## When install does not edit the rc

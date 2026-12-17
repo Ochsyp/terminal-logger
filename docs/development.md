@@ -159,7 +159,8 @@ You need Linux with these installed:
 - tmux and GNU screen.
 
 Run the untagged tests as yourself, then the root tests as root. Run the second command even when
-the first fails, as CI runs both:
+the first fails, as CI runs both. Run the first command as a non-root user: a run as root fails
+the untagged tests by design.
 
 ```bash
 TLOGGER_CI=1 bats --filter-tags '!root' tests/

@@ -88,8 +88,8 @@ is among the newest.
 
 To pick DAYS, read each start time from the session id: `20261112T100000Z` is 12 Nov 2026, 10:00
 UTC. `--older-than DAYS` takes a session only if it started earlier than DAYS×24 hours before now.
-So pick DAYS so that the sessions to leave out started at most DAYS×24 hours ago, and the others
-earlier. Check the selection with the dry run of `prune`, which removes nothing.
+Pick DAYS so that the sessions you want to leave out started within the last DAYS×24 hours, and
+all the others started before that. Check the selection with the dry run of `prune`, which removes nothing.
 
 ### Removing sessions by hand
 
@@ -99,11 +99,23 @@ retention steps of [the guide](guide.md#when-the-retention-period-ends) then ski
 1. Check the archive, if there is one, with `tlogger archive --verify FILE`.
 2. Remove each session folder you may destroy with `rm -rf -- <folder>`. Never remove one you
    decided to keep.
+   - Run `tlogger list` first, and remove no session that shows `recording`.
+   - Before you remove a sealed session, make sure that `tlogger archive --verify FILE` listed it
+     as `<id>  ok`. If it did not, make a new archive first, or note in the engagement's records
+     that no archive holds it.
 3. Run `tlogger verify --all`. On stderr it prints, for each removed session, a line that ends
    with `append this line to <folder>/PRUNED: <line>`.
-4. Append only `<line>`, from the UTC time on, to the engagement folder's `PRUNED`. It looks like
-   `2026-11-28T10:00:00Z  <id>  <sum>  -  -  by hand`. The append creates the file if it is
-   missing; give it mode 0600, as tlogger does.
+4. Copy the end of the message, from the UTC time to the end of the line. Append it to the
+   `PRUNED` file that the message names, with its double spaces kept:
+
+   ```bash
+   printf '%s\n' '<line>' >> <folder>/PRUNED && chmod 600 <folder>/PRUNED
+   ```
+
+   The line looks like `2026-11-28T10:00:00Z  <id>  <sum>  -  -  by hand`. verify splits its
+   fields at two spaces, so keep `<line>` in single quotes: unquoted, the shell splits it, and
+   `printf` writes each field on a line of its own. The append creates the file if it is missing; mode 0600 is the one tlogger
+   gives it.
 5. No `MANIFEST` names an `unsealed` or `unknown` session, so verify prints no line for it. Write
    that line yourself, with `-` for the sum: `<UTC time>  <id>  -  -  -  by hand`.
 

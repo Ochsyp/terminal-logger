@@ -52,9 +52,9 @@ host that others use.
 ### Install from a release
 
 Each [release](https://github.com/Ochsyp/terminal-logger/releases) has two assets: the archive
-`terminal-logger-X.Y.Z.tar.gz` and `SHA256SUMS`. No account, login or key is needed. Install only
-a release that the releases page does not mark as a pre-release: that mark is how the maintainer
-holds back a bad one.
+`terminal-logger-X.Y.Z.tar.gz` and `SHA256SUMS`. The repository is public, so no account, login or
+key is needed. Install only a release that the releases page does not mark as a pre-release: that
+mark is how the maintainer holds back a bad one.
 
 In an empty folder, run this block with the version in place of `X.Y.Z`. It downloads the release
 and checks it, and unpacks nothing:
@@ -98,8 +98,9 @@ Outside a terminal, pass both `--mode` and `--yes`.
 - `--mode manual` records only after `tlogger start`. `--mode auto` records every new terminal as
   its shell starts. Install in manual mode, so that nothing records before the log folder is
   checked; [Use it](#use-it) switches to auto.
-- On an upgrade, terminals already open keep the release they loaded until you close them. Close
-  them, as [Where a release goes](docs/install.md#where-a-release-goes) says.
+- On an upgrade, terminals already open keep the release they loaded until they end. End them
+  with `exit`, Ctrl+D or `tlogger stop`, not by closing the window, so that each session is sealed;
+  then open new ones. [Where a release goes](docs/install.md#where-a-release-goes) says more.
 
 You can trust a release without a key:
 
@@ -137,10 +138,10 @@ Check the log folder before anything records:
    and changes nothing. Its first line names the log folder, by default
    `~/.local/state/tlogger/sessions`. It ends with `No warnings. Nothing was changed.` when every
    check is `ok`.
-3. If a check says `warn` or `unknown`, stay in manual mode and follow
-   [Before the engagement](docs/guide.md#before-the-engagement). It says how to put the logs on an
-   encrypted volume of their own, and what to write into the config, `~/.config/tlogger/config`.
-   It also says what to do when doctor cannot see your encryption.
+3. If a check says `warn` or `unknown`, stay in manual mode and follow the guide. You have
+   installed already; start at [Guard the volume](docs/guide.md#guard-the-volume). It says how to
+   put the logs on an encrypted volume of their own, and what to write into the config,
+   `~/.config/tlogger/config`. It also says what to do when doctor cannot see your encryption.
 
    > **Warning:** Do not run `tlogger mode auto` while a check says `warn` or `unknown`, and do not
    > run `tlogger start` either: it records into the same folder. Every new terminal would then
@@ -175,6 +176,7 @@ flowchart LR
   C -->|tlogger archive| E[Archived]
   E -->|tlogger prune --delete| F[Removed, recorded in PRUNED]
   D -->|tlogger discard| G[Removed, recorded in PRUNED]
+  U[No recorder file: unknown] -->|tlogger discard| G
 ```
 
 1. A new terminal records itself in auto mode, or after `tlogger start` in manual mode.
@@ -186,8 +188,8 @@ flowchart LR
    [A session without a recorder file](docs/guide.md#a-session-without-a-recorder-file).
 4. `tlogger archive` packs the sealed sessions of a folder into one checked archive.
 5. `tlogger prune` removes the sessions that such an archive holds, once you confirm.
-6. `tlogger discard` removes one session that is not sealed, once you confirm. Nothing brings it
-   back.
+6. `tlogger discard` removes one session that is not sealed, or one shown as `unknown`, once you
+   confirm. Nothing brings it back.
 
 The commands:
 

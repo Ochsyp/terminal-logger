@@ -296,8 +296,9 @@ Whatever the setting, `commands.tsv` keeps the start of every command, and it is
 that start. A stamp line comes from the recorded output, which any program in the terminal could
 imitate.
 
-A config that sets `stamp=off` to hide the visible line of 0.1.0 keeps it. Change it to
-`stamp=hidden`, or remove the line, to keep the stamps in the recording.
+If your config has `stamp=off` from 0.1.0, which hid the visible line there, it still writes no
+stamp now: neither the line nor the hidden string. Change it to `stamp=hidden`, or remove the
+line, to keep the stamps in the recording.
 
 ### Terminals and the hidden stamp
 

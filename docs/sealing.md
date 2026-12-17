@@ -70,6 +70,7 @@ file is not sealed.
 
 Each line of `tlogger list` shows:
 
+- the session id;
 - the state: `recording`, `ended`, `sealed`, `changed`, or `unknown` without a recorder file;
 - the start in UTC;
 - the recorded time;
