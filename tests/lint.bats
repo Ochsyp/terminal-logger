@@ -228,7 +228,8 @@ recursive_removals() {
             /^ *```(bash|sh)$/ { fence = 1; n = 0; next }
             fence && /^ *```$/ {
                 for (i = 1; i < n; i++)
-                    if (line[i] !~ /(&&|\\|\||\(|\{|then|do|;)$/) printf "%s:%d: %s\n", f, at[i], line[i]
+                    if (line[i] !~ /(&&|\\|\||\(|\{|;|(^|[[:space:]])(then|do))$/)
+                        printf "%s:%d: %s\n", f, at[i], line[i]
                 fence = 0; next
             }
             fence {
