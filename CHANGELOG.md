@@ -11,6 +11,8 @@ Each version is the GitHub release `vX.Y.Z`.
 
 - The documents are easier to read. The README holds what a user needs, and the details are in
   `docs/`, in pages that ship in the release. Install blocks stop at their first failure.
+- The install steps check a release's commit before anything from it runs. They install in manual
+  mode and switch to auto only after `tlogger doctor` has checked the log folder.
 - Repository standard 2.2.1: the copies and blocks of this release.
 - The scripts and tests pass ShellCheck 0.12.0 as well as 0.11.0. Nothing changes for a user.
 - Repository standard 1.5.0: the copies and blocks of this release. Its Dependabot block no longer
