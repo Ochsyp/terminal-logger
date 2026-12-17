@@ -241,9 +241,9 @@ What auto mode does then, [Auto mode](recording.md#auto-mode) describes.
 > `logdir=/srv/work/tlogger`. A recording, in auto mode too, then refuses while that volume is not
 > mounted.
 >
-> tlogger compares `logdir_mount` with the log folder as written, and with the mount points that
-> the kernel lists, which are real paths. When the path to the log folder runs through a symlink,
-> write both settings with the real path, as `readlink -f` prints it.
+> tlogger compares as text. `logdir_mount` must match a mount point the kernel lists, a real path,
+> and the log folder must start with `logdir_mount` as written. When the path to the log folder
+> runs through a symlink, write both settings with the real path, as `readlink -f` prints it.
 
 ## Checking the log folder
 

@@ -77,9 +77,9 @@ The README's [Install](../README.md#install) section and
 
 ### Guard the volume
 
-With the default log folder, skip this section unless `tlogger doctor` warns on its `volume` line;
-then add the `logdir_mount=` line it prints (step 3). When the logs live on a volume of their own,
-such as a LUKS volume mounted at `/srv/work`:
+With the default log folder, skip this section for now. Come back to step 3 if `tlogger doctor`, in
+the next section, warns on its `volume` line. When the logs live on a volume of their own, such as
+a LUKS volume mounted at `/srv/work`:
 
 1. Mount the volume. tlogger does not create it: create and mount a LUKS volume yourself, as
    cryptsetup(8) describes. That needs root; your distribution's documentation on disk encryption
@@ -90,10 +90,9 @@ such as a LUKS volume mounted at `/srv/work`:
    sudo install -d -o "$USER" -m 700 /srv/work/tlogger
    ```
 
-3. In `~/.config/tlogger/config`, change the `logdir=` line that `install` wrote. Add the
-   `logdir_mount=` line below it, with the volume's mount point. Write each key once. If one of
-   these keys appears twice with different values, or has a space before the `=`, no terminal
-   records:
+3. In `~/.config/tlogger/config`, change the `logdir=` line that `install` wrote. Put the
+   `logdir_mount=` line below it, with the volume's mount point, replacing any there. If either key
+   appears twice with different values, or has a space before the `=`, no terminal records:
 
    ```text
    logdir=/srv/work/tlogger
@@ -106,13 +105,13 @@ such as a LUKS volume mounted at `/srv/work`:
    While that volume is not mounted, a recording then refuses, in red, and the terminal stays
    usable. Mount the volume, then run `tlogger start` or open a new terminal.
 4. Run `tlogger doctor` in a new terminal. Its `volume` line says `ok` when `logdir_mount=` names
-   the mounted volume. Without that line, it warns and prints the `logdir_mount=` line to add.
+   the mounted volume. Otherwise it warns and prints the `logdir_mount=` line to use in step 3.
    - Under your home folder that line shows `~`: write out the full path instead.
    - If the path runs through a symlink, write the real path.
 
 The log folder must exist and be yours before a terminal records:
 
-- Without `logdir_mount=`, a recording refuses a log folder that does not exist.
+- Without `logdir_mount=`, a recording creates the default log folder; it refuses any other missing one.
 - With it, a recording creates the folder on the mounted volume, but only where you may write.
 - A recording refuses a log folder of another user, or one that its group or others may write.
 
@@ -126,9 +125,10 @@ nothing. It checks whether:
 - its volume is mounted.
 
 Each line says `ok`, `warn` with what to do, or `unknown` with what to check by hand. When every
-check is `ok`, it ends with `No warnings. Nothing was changed.` If `volume` says `warn`, add the
-`logdir_mount=` line it prints, as [Guard the volume](#guard-the-volume) says.
-[Checking the log folder](settings.md#checking-the-log-folder) says more.
+check is `ok`, it ends with `No warnings. Nothing was changed.` If `volume` says `warn`, put the
+line it prints in the config, replacing any `logdir_mount=` line. A second one with another value
+stops every recording. See [Guard the volume](#guard-the-volume) and [Checking the log
+folder](settings.md#checking-the-log-folder).
 
 If `encryption` says `warn` and you have no encrypted volume, set one up, as cryptsetup(8) and
 [Guard the volume](#guard-the-volume) say. Then run `tlogger doctor` again. Do not switch to auto
@@ -260,10 +260,12 @@ a second.
 2. Run `tlogger verify --all`. It prints a verdict for every session, between the session id and
    its folder. The new terminal records in auto mode, so its own session says `recording`.
 
-If a line of acme says anything but `ok`, or a line of another folder says anything but `ok` or
-`pruned`, see [What to do about a verdict](sealing.md#what-to-do-about-a-verdict).
+If a line of acme says anything but `ok`, see
+[What to do about a verdict](sealing.md#what-to-do-about-a-verdict). So does a line of another
+folder that says anything but `ok`, `pruned`, or `recording` for this terminal's own session.
 
-Once every line of the acme folder says `ok` in `tlogger verify --all`, copy the engagement
+Wait until every line of acme says `ok`, or `unknown` for a session you keep (see
+[A session without a recorder file](#a-session-without-a-recorder-file)). Then copy the engagement
 folder's `MANIFEST` to the engagement's records, away from the logs. Only that copy can show that
 the logs were changed afterwards. Sessions recorded without an engagement have their lines in the
 `MANIFEST` of the log folder.
@@ -272,11 +274,8 @@ the logs were changed afterwards. Sessions recorded without an engagement have t
 
 ### A session without a recorder file
 
-`tlogger verify --all` and `tlogger list` show `unknown` for a session without a recorder file.
-
-- It can never be sealed.
-- `tlogger archive` refuses the folder while it holds that session, unless `--older-than` can
-  leave it out.
+`tlogger verify --all` and `tlogger list` show `unknown` for a session without a recorder file. It
+can never be sealed, and `tlogger archive` refuses its folder while the session is in it.
 
 It may hold a whole recording, so look at it first. This pages its transcript and changes nothing:
 
@@ -284,21 +283,21 @@ It may hold a whole recording, so look at it first. This pages its transcript an
 tlogger render --stdout <id> | less
 ```
 
-`tlogger show <id>` writes `transcript.txt` into its folder. That counts as a change, and
-`tlogger discard` refuses an unknown session for 10 minutes after a change.
+Do not use `tlogger show <id>` for this: it writes `transcript.txt` into the folder. That counts as
+a change, and `tlogger discard` refuses an unknown session for 10 minutes after a change.
 
-`--older-than DAYS` takes only the sessions that started more than DAYS days ago. So it leaves the
-unknown session out only if it started less than DAYS days ago, and every session you archive
-started before that. Otherwise, decide by the engagement's rules; discarding before the retention
-period ends needs them to allow it:
+Then decide by the engagement's rules:
 
-1. If they say to keep it, copy its folder by hand, with `cp -a`, only to the engagement's
-   encrypted storage, never to an unencrypted folder: it holds every password typed. Note that
-   the copy has no seal.
-2. If the rules allow you to destroy it, run `tlogger discard <id>`; it is gone for good. No archive
-   holds it, and the engagement folder can then be archived. Otherwise keep it. Copy it as in step 1
-   and then discard it, or keep the engagement folder as it is, without an archive, and note the
-   session in the engagement's records.
+- If they allow you to destroy it, run `tlogger discard <id>`. It is gone for good, and no archive
+  holds it. The engagement folder can then be archived.
+- If they say to keep it, or you are not sure, do not discard it. Keep the engagement folder as it
+  is and note the session in the engagement's records.
+  `tlogger archive acme --older-than DAYS` still archives the other sessions, but only when this one
+  is newer than all of them: `--older-than DAYS` leaves out the sessions of the last DAYS days.
+
+For a second copy, copy its folder with `cp -a` to encrypted storage outside the log folder. Never
+copy it to an unencrypted folder: it holds every password typed. The copy has no seal. In the log
+folder or an engagement folder, it would count as one more session.
 
 [Discarding a session](discard.md) says more.
 
@@ -346,20 +345,21 @@ The contract says how long you keep the logs; tlogger removes none by itself. Wh
 1. Run `tlogger prune acme --archive FILE`, with the archive you made. It removes nothing yet: it
    prints one line per session, `remove` or `keep:` with the reason, and what stays.
 2. Read the plan. `prune` removes every selected session or none, and only if the archive holds each
-   one unchanged. If it keeps one, narrow the selection with `--older-than`, or make a new archive.
+   one unchanged. One session it keeps makes it refuse the whole run:
+   - an `unknown` session: discard it first if the rules allow it, or leave it out;
+   - a session that verifies `changed`, or stays `unsealed`: leave it out;
+   - a session that holds `transcript.txt.part`, which a render that did not finish left. It is not
+     part of the evidence: remove it and run the dry run again.
 
-   `prune` never removes an unknown session; it keeps it. Only `tlogger discard` removes one. A
-   session that holds `transcript.txt.part` is kept too. A render that did not finish left that
-   file; it is not part of the evidence. Remove it and run the dry run again.
+   `--older-than` leaves out only the newest sessions. When a kept session is not among them, or
+   the folder has no archive, remove the sessions by hand as the contract says. Then record each:
+   append the `PRUNED` line that `tlogger verify --all` prints on stderr. For an `unsealed` session,
+   which no `MANIFEST` names, write that line yourself with `-` for the sum.
+   [Verifying after a prune](retention.md#verifying-after-a-prune) shows the line.
 3. Run the same command with `--delete` added, and type `acme` when it asks. Before it removes each
    session, it writes a line into `PRUNED` in the engagement folder. It prints the same lines:
    copy them into the record of what you destroyed.
-4. prune never removes a session that verifies `changed`, or stays `unsealed` because `seal`
-   cannot fix it. Leave such sessions out with `--older-than` where they are the newest. Remove
-   them, and the sessions `--older-than` left out, by hand as the contract says. For each one the
-   `MANIFEST` names, append the `PRUNED` line that `verify --all` prints on stderr; it then says
-   `pruned`, as [Verifying after a prune](retention.md#verifying-after-a-prune) shows.
-5. Destroy every other copy the contract says to destroy, or hand it over as it says.
+4. Destroy every other copy the contract says to destroy, or hand it over as it says.
    [Where copies exist](retention.md#where-copies-exist) lists them:
    - the archive in `.archive/`, and its copies elsewhere;
    - the transcripts you exported;

@@ -74,6 +74,7 @@ stateDiagram-v2
   REC --> NOREC: tlogger stop pauses
   REC --> NOREC: the seal fails, or the recording ends unexpectedly
   NOREC --> REC: tlogger start resumes in a new session
+  NOREC --> NOREC: tlogger start refuses or fails to start
   NOREC --> Checks: zsh, exec zsh or source ~/.zshrc
 ```
 
@@ -87,8 +88,8 @@ stateDiagram-v2
 5. `exit` or Ctrl+D in a recording that `tlogger start` started ends it and returns to the `NOREC`
    shell that ran `tlogger start`: `tlogger start` never closes a terminal.
 6. `tlogger stop` pauses: the shell is `NOREC`. A failed seal or an unexpected end does the same.
-7. `tlogger start` resumes in a new session. A later `zsh`, `exec zsh` or `source ~/.zshrc` runs
-   the checks again.
+7. `tlogger start` resumes in a new session. Like the rc, it can refuse or fail to start; the
+   shell then stays `NOREC`. A later `zsh`, `exec zsh` or `source ~/.zshrc` runs the checks again.
 
 A shell whose terminal is recorded already, such as a `zsh` started in a recording, is a skip
 case too. It does not start a second recording and shows `REC` or `EXT` instead of `NOREC`.
@@ -136,8 +137,8 @@ The recorded shell is interactive but never a login shell, since `script` starts
 On an SSH or console login, this means:
 
 - `.zprofile` runs only in the shell that starts the recording, which passes on what it exports;
-- `.zlogin` runs only in the shell that starts the recording, and only when that shell carries on
-  after a pause or a failed recording;
+- `.zlogin` runs only in the shell that starts the recording, and only after that recording
+  pauses, is refused or fails;
 - `logout` does not work in the recorded shell; `exit` does.
 
 ### When a shell does not record itself

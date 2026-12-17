@@ -30,8 +30,9 @@ The [releases](https://github.com/Ochsyp/terminal-logger/releases) name the curr
 | Kali Linux, with zsh as your shell | tlogger records zsh terminals only |
 | Your own machine, not a host that others use | the logs are yours, and so is the machine they lie on |
 | util-linux `script` 2.35 or newer, at `/usr/bin/script` | it records; Kali installs it |
-| `python3` and `scriptreplay` | for `tlogger replay`, `archive` and `prune`; Kali installs them |
-| `python3-pyte` (`sudo apt install python3-pyte`) | for `tlogger render` and `tlogger show` |
+| `python3` | for `tlogger render`, `show`, `replay`, `archive` and `prune`; Kali installs it |
+| `scriptreplay` | for `tlogger replay` only; Kali installs it |
+| `python3-pyte` (`sudo apt install python3-pyte`) | for `tlogger render` and `tlogger show` only |
 | `timeout`, from coreutils | for `tlogger doctor` |
 | Encrypted storage for the logs, such as a LUKS volume | the logs hold every password typed |
 
@@ -79,7 +80,8 @@ its end, after the `sha256sum -c SHA256SUMS` line of the block above:
 gh attestation verify terminal-logger-X.Y.Z.tar.gz --repo Ochsyp/terminal-logger
 ```
 
-When the checks pass, unpack and install from the same folder:
+When the checks pass, unpack and install from the same folder. On an upgrade, leave out `--mode`:
+install then keeps the config's mode, and `--mode manual` would turn auto recording off.
 
 ```bash
 tar -xzf terminal-logger-X.Y.Z.tar.gz &&
@@ -92,8 +94,6 @@ Install shows the change to `.zshrc` as a diff and asks before it writes; `--dry
 - `--mode manual` records only after `tlogger start`. `--mode auto` records every new terminal as
   its shell starts. Install in manual mode, so that nothing records before the log folder is
   checked; [Use it](#use-it) switches to auto.
-- On an upgrade, leave out `--mode`: install then keeps the mode in the config. `--mode manual`
-  would turn auto recording off.
 - On an upgrade, terminals already open keep the release they loaded until you close them. Close
   them, as [Where a release goes](docs/install.md#where-a-release-goes) says.
 
@@ -136,12 +136,25 @@ Check the log folder before anything records:
    encrypted volume of their own first, such as a LUKS volume. Creating one needs root, and
    tlogger does not do it: your distribution's documentation shows the steps. Stay in manual mode
    until then.
-4. Move the log folder onto the volume, as
-   [Before the engagement](docs/guide.md#before-the-engagement) says. Then set
-   `logdir_mount=<mount point>` in the config, so that a recording refuses while the volume is not
-   mounted. [Where the logs go](docs/settings.md#where-the-logs-go) explains it.
+4. The default log folder is `~/.local/state/tlogger/sessions`; the first line of `tlogger doctor`
+   prints the one in use. Create the log folder on the volume and point `logdir=` at it, as
+   [Guard the volume](docs/guide.md#guard-the-volume) says. Then set `logdir_mount=` to the
+   volume's mount point, so that a recording refuses while the volume is not mounted:
+
+   ```text
+   logdir=/srv/work/tlogger
+   logdir_mount=/srv/work
+   ```
+
+   When the path runs through a symlink, write both with the real path, as `readlink -f` prints
+   it. [Where the logs go](docs/settings.md#where-the-logs-go) explains it.
+
+   > **Warning:** keep the volume mounted until the recordings have ended. The check runs only as
+   > a recording starts, not during one.
 5. Run `tlogger doctor` again. If its `volume` line warns and prints a `logdir_mount=` line, put
-   that line in the config.
+   that line in the config. If a `logdir_mount=` line is there already, replace it, since a second
+   one with another value stops every recording. Under your home folder the printed line shows
+   `~`; write the full path instead.
 6. Doctor cannot see some encryption, such as a virtual machine's host disk encryption, a
    self-encrypting drive or fscrypt. If yours is one of them, check it by hand as
    [The encryption check](docs/settings.md#the-encryption-check) says.
@@ -235,7 +248,7 @@ The commands:
 | [docs/discard.md](docs/discard.md) | removing a session that is not sealed |
 | [SECURITY.md](SECURITY.md) | how to report a vulnerability, what counts as one, and what tlogger does not protect against |
 | [CHANGELOG.md](CHANGELOG.md) | what each release changed |
-| [CONTRIBUTING.md][contributing] | the workflow, the git hooks, the checks and how to run the tests; it is in the repository, not in a release |
+| [CONTRIBUTING.md][contributing] | the workflow, the git hooks and when to turn them on, and the checks; run the tests with `bats tests/` from the repository root. Not in a release |
 
 The security-relevant behaviour is in [Where the logs go](docs/settings.md#where-the-logs-go),
 [Kill switches and refusals](docs/settings.md#kill-switches-and-refusals),

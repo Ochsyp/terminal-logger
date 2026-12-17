@@ -159,8 +159,8 @@ Each line of `verify --all` holds three fields, split by two spaces:
 3. the folder, with `~` for your home folder.
 
 The folder is the log folder or the engagement folder that holds the session. For `pruned`,
-`moved` and `missing`, it is the folder of the `MANIFEST` that names the session; for `moved`,
-that is the old one.
+`moved` and `missing`, the folder is the one whose `MANIFEST` names the session. For `moved`, that
+is the folder the session was moved out of.
 
 The folder comes last and is the only field that may hold spaces, since only the log folder's own
 path may hold them. So split each line at its first two two-space gaps and keep the rest whole.

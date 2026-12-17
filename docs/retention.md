@@ -92,8 +92,7 @@ session to take, it exits 3.
 
 It also refuses:
 
-- a file to copy that is a symlink, not a regular file, another user's, or has a second hard
-  link;
+- a file to copy that is a symlink, not a regular file, another user's, or has a second hard link;
 - a folder that fails the stricter check in
   [Which folders are checked](viewing.md#which-folders-are-checked);
 - an `.archive` that is a symlink, not a folder, another user's, or not 0700.
@@ -115,8 +114,8 @@ It also refuses:
   holds. That folder is the engagement folder of that name, or the log folder itself for an
   archive made with `--none`.
 
-It compares the two only when that folder's `MANIFEST` names a session in the archive, or its
-`PRUNED` records one. Such a folder is linked.
+A folder is linked when its `MANIFEST` or its `PRUNED` names a session of the archive. The check
+compares the two `MANIFEST`s only for a linked folder.
 
 - In a linked folder, an emptied or missing `MANIFEST` fails the check.
 - A `MANIFEST` that cannot be read fails it, linked or not.
@@ -246,6 +245,7 @@ and run the dry run again.
 A dry run exits:
 
 - 0 when `--delete` would go ahead. The real run may still stop if FILE cannot be flushed.
+- 1 when a session is kept or FILE fails its check.
 - 3 when there is no session to take.
 
 ### Which FILE prune takes
