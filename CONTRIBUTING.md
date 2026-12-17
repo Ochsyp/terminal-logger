@@ -1,7 +1,7 @@
 # Contributing
 
-terminal-logger records zsh terminals as evidence of a penetration test. One maintainer looks after
-the project.
+terminal-logger records zsh terminals as evidence of a penetration test. Who looks after it, and
+how fast, is in [Supported versions](SECURITY.md#supported-versions).
 
 <!-- standard:begin workflow -->
 ## Workflow
@@ -132,7 +132,7 @@ When a private repository goes public, it does so in this order:
    says public, and both CI on `main` and the maintainer's audit fail.
 <!-- standard:end standard -->
 
-## Privacy
+## Test data
 
 Test data is synthetic only. None of these goes into the code, the tests, a commit or a pull
 request:
@@ -152,7 +152,7 @@ Contributions from outside are welcome, through a fork and a pull request:
 1. Open an issue first, with the bug form, so that the change fits the plan before you write it.
    Report a vulnerability privately instead, as `SECURITY.md` says.
 2. Fork the repository, and follow steps 1 to 4 of [Workflow](#workflow) on a non-`phase/` branch.
-3. Use synthetic data only, as [Privacy](#privacy) says.
+3. Use synthetic data only, as [Test data](#test-data) says.
 4. Your contribution comes under the MIT licence in `LICENSE`, as the rest of the project.
 
 The maintainer merges the pull request or says why not.
@@ -256,70 +256,24 @@ the tooling, `docs/writing.md` and `docs/development.md`. A new page in `docs/` 
 goes into the list of documents in `ci/release-check`. `tests/release-check.bats` fails until it
 is there, or until `.gitattributes` keeps the page out.
 
-The checks run at two times:
+`tests/release-check.bats` checks the archive of HEAD in every test run. A pull request that
+only changes `docs/` starts no dry run of the `release` workflow; step 1 of
+[Releasing](#releasing) lists what does. So this test is what checks a new page there.
 
-- `tests/release-check.bats` checks the archive of HEAD in every test run.
-- The `release` workflow builds the archive twice, as a dry run, on each pull request that changes
-  one of these:
-  - `VERSION`, `.gitattributes` or `.github/standard.conf`;
-  - the `release` or `image` workflow;
-  - `.github/standard/bin/release-*`, or `lib.bash` or `conf` in that folder;
-  - `ci/release-*`.
+Releases are not sealed (`SEAL=no`), and the seal tag of v0.2.0 stays as it is.
+[Install from a release](README.md#install-from-a-release) says how a user checks and trusts a
+release. It also says not to install a release marked as a pre-release. A bad release is handled
+as step 5 of [Releasing](#releasing) says.
 
-  A pull request that only adds a page to `docs/` starts no dry run, so the test above is what
-  checks it.
+[Where a release goes](docs/install.md#where-a-release-goes) says what `tlogger install` does with
+a release, and what it refuses. `tests/lint.bats` keeps the install steps free of `gh`, so a user
+downloads and checks a release without a login.
 
-Releases are not sealed (`SEAL=no`). They rely on GitHub's immutable releases, `SHA256SUMS` and
-the build attestation. v0.2.0 alone carries a seal, the tag `seal/v0.2.0`, which stays as it is.
-
-A bad release is handled as step 5 of [Releasing](#releasing) says. Users install only a release
-that the releases page does not mark as a pre-release.
-
-A user installs a release on their own machine, never a host for others:
-
-1. They download the two assets with `curl` from the release's download URLs, which needs no login
-   and no key.
-2. They check the archive with `sha256sum -c SHA256SUMS` before they unpack it. The install block
-   stops at that check when it fails.
-3. Those signed in to the GitHub CLI can also run `gh attestation verify` on the archive. It
-   proves that this repository's `release.yml` built it from `main`. The README and the guide show
-   it as an optional extra, after the steps without a login, and `tests/lint.bats` keeps it so.
-4. They unpack it anywhere and run `./bin/tlogger install` in the folder. That copies the release
-   files to `~/.local/share/tlogger/releases/X.Y.Z`, points `~/.local/share/tlogger/current` at it,
-   and keeps the release before it.
-5. Install refuses an unpacked release whose manifest names another version than its `VERSION`. It
-   also refuses to replace a newer release.
-
-After each release, the first pull request sets `VERSION` to `X.Y.(Z+1)-dev`. So a checkout of
-`main` after that pull request never installs as a released version, as
-[Install from a checkout](docs/install.md#install-from-a-checkout) explains. A checkout of the
-release commit itself, or of `main` until then, does.
+After each release, the first pull request sets `VERSION` to `X.Y.(Z+1)-dev`.
+[Install from a checkout](docs/install.md#install-from-a-checkout) says what that means for an
+install from `main`.
 
 ## Release audit
 
-The maintainer runs this list before each release, and records the dated result of each run in
-private notes, never in this repository. An item that fails holds the release until it is fixed
-or recorded with its reason.
-
-1. Automated checks, recorded as passed:
-   - CI is green on `main`;
-   - a run of `secret-scan` over the whole history, started by hand, passed, with its positive
-     controls;
-   - the hooks are on in the maintainer's clone.
-2. The settings that `SECURITY.md` and the Guard rails promise, on GitHub:
-   - private vulnerability reporting;
-   - secret scanning and push protection;
-   - the ruleset on `main`, with the checks `all-passed` and `scan`;
-   - Dependabot security updates;
-   - immutable releases;
-   - the owner as the only collaborator;
-   - no deploy keys, webhooks, Actions secrets or self-hosted runners.
-3. Alerts: code scanning, Dependabot and secret scanning show none open, or each one is dismissed
-   with its reason.
-4. Content: the README, the pages in `docs/`, `SECURITY.md`, `CHANGELOG.md`, the release notes, the pull
-   request titles and bodies, and the issues name no machine, account, path, host or real data.
-   Examples use only synthetic users and the documentation address ranges.
-5. Private checks: the maintainer's private list ran, and its result is in the private notes.
-6. Licence: `LICENSE` is MIT, with its copyright line.
-7. Not checkable, and stated as such in each run: copies of the repository outside GitHub, and
-   clone traffic older than 14 days.
+Before each release, the maintainer checks on GitHub the settings that `SECURITY.md` promises. The
+release waits until they are all on.

@@ -13,12 +13,12 @@ Each version is the GitHub release `vX.Y.Z`.
   `docs/`, in pages that ship in the release. Install blocks stop at their first failure.
 - The install steps check a release's commit before anything from it runs. They install in manual
   mode and switch to auto only after `tlogger doctor` has checked the log folder.
-- Repository standard 2.2.1: the copies and blocks of this release.
+- Repository standard 2.2.1: the copies and blocks of that release. Since 1.5.0 its Dependabot
+  block asks for no cooldown; this repository's one entry had none.
 - The scripts and tests pass ShellCheck 0.12.0 as well as 0.11.0. Nothing changes for a user.
-- Repository standard 1.5.0: the copies and blocks of this release. Its Dependabot block no longer
-  asks for a cooldown; this repository's one entry had none.
-- README, CONTRIBUTING and SECURITY say each thing once: the others point to it. What tlogger does
-  not protect against is now in SECURITY.md.
+- README, CONTRIBUTING and SECURITY repeat each other less. CONTRIBUTING points to the README and
+  `docs/` for how a user installs and trusts a release. What tlogger does not protect against is
+  now in SECURITY.md.
 - `VERSION` is `1.0.2-dev` after the release of 1.0.1, so an install from a checkout of `main`
   names a development version again.
 

@@ -3,21 +3,21 @@
 This page covers how you keep and remove the logs of an engagement. You pack them into an
 archive, check and restore it, prune the archived sessions, and learn what removal leaves behind.
 
-- [The four commands](#the-four-commands): archive, prune and discard at a glance.
+- [The commands](#the-commands): archive, prune and discard at a glance.
 - [Archiving](#archiving) and [Checking an archive](#checking-an-archive).
 - [Restoring a session](#restoring-a-session) and [Pruning](#pruning), with [The record: PRUNED](#the-record-pruned),
   [Verifying after a prune](#verifying-after-a-prune) and [A prune cut short](#a-prune-cut-short).
 - [What cannot be undone](#what-cannot-be-undone), [Removing is not destroying](#removing-is-not-destroying)
   and [Where copies exist](#where-copies-exist).
 
-## The four commands
+## The commands
 
 tlogger never removes a log that holds data by itself. There is no retention period, no timer
 and nothing that runs as a shell starts.
 
 The plugin removes only the folder of a recording that failed to start, while its logs are still
 empty. The contract of the engagement says how long you keep the logs, and when and how you
-destroy them. Four commands help:
+destroy them. These commands help:
 
 | Command | What it does |
 |---|---|
@@ -33,8 +33,8 @@ destroy them. Four commands help:
 
 `archive` and `prune` take one folder: `ENGAGEMENT`, an engagement folder of the log folder, or
 `--none` for the sessions directly in the log folder. They have no default folder, and never use
-the engagement in the config. Both need `python3`, not `python3-pyte` (see
-[What they need](viewing.md#what-they-need)).
+the engagement in the config. [What you need](../README.md#what-you-need) in the README says what
+they need.
 
 `--older-than DAYS` takes only the sessions that started more than DAYS times 24 hours ago. It
 goes by the UTC time in the session id, never by file times.
@@ -235,7 +235,7 @@ prune removes a session only when all of these hold:
   mode 0500 is kept when the plan is made.
 
 It is all or nothing: when one session is kept, prune refuses the whole run and exits 1. Its last
-line names the `--older-than DAYS` that leaves out the kept sessions, or says none fits. Or make a
+line names an `--older-than DAYS`, as [Picking DAYS](discard.md#picking-days) describes. Or make a
 new archive. Remove a kept `transcript.txt.part` and run the dry run again.
 
 A dry run exits:

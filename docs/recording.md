@@ -90,29 +90,24 @@ stateDiagram-v2
 5. `exit` or Ctrl+D in a recording that `tlogger start` started ends it and returns to the `NOREC`
    shell that ran `tlogger start`: `tlogger start` never closes a terminal.
 6. `tlogger stop` pauses: the shell is `NOREC`. A failed seal or an unexpected end does the same.
+   After a failed seal, the shell says why and what seals the session.
 7. `tlogger start` resumes in a new session. Like the rc, it can refuse or fail to start; the
-   shell then stays `NOREC`. A later `zsh`, `exec zsh` or `source ~/.zshrc` runs the checks again.
+   shell then stays `NOREC`. A later `zsh`, `exec zsh` or `source ~/.zshrc` in the same terminal
+   runs the checks again and records it as a new terminal does.
 
 A shell whose terminal is recorded already, such as a `zsh` started in a recording, is a skip
 case too. It does not start a second recording and shows `REC` or `EXT` instead of `NOREC`.
 
+If the rc started the recording, or tried to, and the terminal stays open, the rest of the rc
+then loads in the `NOREC` shell, which is not recorded. [Kill switches and refusals](settings.md#kill-switches-and-refusals) describes what
+refuses a recording, makes it fail to start or ends it unexpectedly.
+
 ### Ending a recording
 
-In a recording that the rc started, `exit` or Ctrl+D ends the recording, prints the seal line and
-closes the terminal. The shell that started the recording prints only that line. It exits with the
-exit status of the recorded shell. The window may close before you can read that line: `MANIFEST`
-holds the sum, and `tlogger list` shows the state.
-
-In a recording that `tlogger start` started, `exit` or Ctrl+D ends the recording and returns to the
-`NOREC` shell that ran `tlogger start`. The terminal stays open.
-
-In these cases the terminal stays open instead. The rest of the rc loads in a shell that is not
-recorded, with `NOREC` in its prompt:
-
-- the seal after `exit` or Ctrl+D fails: the shell says why and what seals the session;
-- `tlogger stop` pauses;
-- a check refuses the recording, or it fails to start or ends unexpectedly, as
-  [Kill switches and refusals](settings.md#kill-switches-and-refusals) describes.
+In a recording that the rc started, `exit` or Ctrl+D prints the seal line before the terminal
+closes. The shell that started the recording prints only that line. It exits with the exit status
+of the recorded shell. The window may close before you can read that line: `MANIFEST` holds the
+sum, and `tlogger list` shows the state.
 
 ### After a pause
 
@@ -127,11 +122,6 @@ terminal is part of:
 
 > **Warning:** after a pause, in auto mode, every other terminal goes on recording, and a new one
 > records itself, passwords included.
-
-A later `zsh`, `exec zsh` or `source ~/.zshrc` in the same terminal records it again as a new
-terminal does, checks included. `exit` in a recording that `exec zsh` or `source ~/.zshrc`
-started closes the terminal. `exit` in a recording that a plain `zsh` started ends that `zsh` and
-returns to the `NOREC` shell that ran it.
 
 ### Login shells
 
@@ -170,8 +160,7 @@ since a recording there would nest one recorder in another.
 new session.
 
 `tlogger stop` in the recorded shell ends the recording. It returns to the shell where
-`tlogger start` ran, which is not recorded, with the paused notice. `exit` ends the recording as
-well, and returns there too: `tlogger start` never closes a terminal.
+`tlogger start` ran, which is not recorded, with the paused notice.
 
 `tlogger stop` works only in the shell that the recording started, also after `exec zsh` there. It
 does not work while that shell has running or suspended jobs. In a nested shell or a subshell it
@@ -292,9 +281,8 @@ With `stamp=hidden`, the stamp is an OSC string, a control string that terminals
 
 `stamp=on` prints that line on the screen instead of the hidden string.
 
-Whatever the setting, `commands.tsv` keeps the start of every command, and it is the record of
-that start. A stamp line comes from the recorded output, which any program in the terminal could
-imitate.
+Whatever the setting, `commands.tsv` keeps the start of every command. A stamp line can be
+forged, as [Forged stamps in SECURITY.md](../SECURITY.md#scope) says.
 
 If your config has `stamp=off` from 0.1.0, which hid the visible line there, it still writes no
 stamp now: neither the line nor the hidden string. Change it to `stamp=hidden`, or remove the
