@@ -247,7 +247,8 @@ sessions without an engagement. [Seal, verify and list](sealing.md#seal-verify-a
 ### A session without a recorder file
 
 `unknown` in `tlogger list` or `tlogger verify --all` means a session without a recorder file: it
-can never be sealed. Look at it only in a terminal that is not recorded.
+can never be sealed. Look at it only in a terminal that is not recorded, and never use
+`tlogger render` on it without `--stdout`.
 [A session without a recorder file](discard.md#a-session-without-a-recorder-file) says how to look
 at it without changing it, and how to decide by the engagement's rules whether to discard or keep
 it.

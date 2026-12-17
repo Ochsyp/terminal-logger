@@ -102,7 +102,8 @@ Ctrl+Z, are in [Replay and its filter](#replay-and-its-filter).
 ### What they need
 
 [What you need](../README.md#what-you-need) in the README lists what `render`, `show`, `replay`,
-`archive` and `prune` need. tlogger runs `/usr/bin/python3 -I`, so that none of these changes what runs:
+`archive` and `prune` need. tlogger runs `/usr/bin/python3 -I`, so that none of these changes
+what runs:
 
 - the environment;
 - your user site;
@@ -121,8 +122,8 @@ Ctrl+Z, are in [Replay and its filter](#replay-and-its-filter).
 A session folder must be a real folder of yours, not a symlink. Its `output.raw` and `timing` must
 be regular files of yours.
 
-[Exit status](settings.md#exit-status) gives the exit status when there is no session, or no
-`SESSION` that the commands can use.
+[Exit status](settings.md#exit-status) gives the exit status when there is no log folder, no
+session, or no `SESSION` that the commands can use.
 
 ### The session being recorded
 

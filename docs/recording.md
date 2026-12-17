@@ -99,8 +99,9 @@ A shell whose terminal is recorded already, such as a `zsh` started in a recordi
 case too. It does not start a second recording and shows `REC` or `EXT` instead of `NOREC`.
 
 If the rc started the recording, or tried to, and the terminal stays open, the rest of the rc
-then loads in the `NOREC` shell, which is not recorded. [Kill switches and refusals](settings.md#kill-switches-and-refusals) describes what
-refuses a recording, makes it fail to start or ends it unexpectedly.
+then loads in the `NOREC` shell, which is not recorded.
+[Kill switches and refusals](settings.md#kill-switches-and-refusals) describes what refuses a
+recording, makes it fail to start or ends it unexpectedly.
 
 ### Ending a recording
 
