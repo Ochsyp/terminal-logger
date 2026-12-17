@@ -81,8 +81,9 @@ folder or an engagement folder, it would count as one more session.
 ## Sessions that prune keeps
 
 A session that prune keeps, or that archive refuses, such as an `unknown` or a `changed` one,
-stops the whole run, as [When prune removes a session](retention.md#when-prune-removes-a-session) says. The two
-sections below show how to leave it out, or remove it by hand.
+stops the whole run, as
+[When prune removes a session](retention.md#when-prune-removes-a-session) says. The two sections
+below show how to leave it out, or remove it by hand.
 
 ### Picking DAYS
 

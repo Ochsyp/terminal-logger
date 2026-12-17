@@ -189,8 +189,9 @@ flowchart TD
    prints it. When the line cannot be flushed, prune exits 1, and this session and the later ones
    stay whole. For a `finish` session, it prints the line that `PRUNED` already holds.
 8. It removes the files that `SHA256SUMS` lists, `transcript.txt`, `SHA256SUMS` and `SEAL` last,
-   each by its own name with `unlink`; for `finish`, it passes over those already gone. Then it removes the empty folder with `rmdir`. When a file
-   cannot be removed, prune exits 1: [a prune cut short](#a-prune-cut-short).
+   each by its own name with `unlink`; for `finish`, it passes over those already gone. Then it
+   removes the empty folder with `rmdir`. When a file cannot be removed, prune exits 1:
+   [a prune cut short](#a-prune-cut-short).
 
 ### The dry run
 
