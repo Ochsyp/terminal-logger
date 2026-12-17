@@ -166,9 +166,9 @@ flowchart TD
   D -->|yes| E{FILE same and flushed to the disk?}
   E -->|changed, gone or cannot flush| X4[Exit 1, remove nothing]
   E -->|yes| F[Next session, oldest first: check it again]
-  F -->|session changed, or FILE changed| X5[Exit 1; this and later sessions stay]
+  F -->|session changed, or FILE changed| X5[Exit 1, this and later sessions stay]
   F -->|unchanged| G[Append its PRUNED line and flush it]
-  G -->|cannot flush| X9[Exit 1; this and later sessions stay whole]
+  G -->|cannot flush| X9[Exit 1, this and later sessions stay whole]
   G --> H{Unlink its files, SEAL last: each one goes?}
   H -->|an unlink fails| X8[Exit 1: a prune cut short]
   H -->|yes| I[rmdir its folder]

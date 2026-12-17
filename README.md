@@ -80,9 +80,11 @@ its end, after the `sha256sum -c SHA256SUMS` line of the block above:
 gh attestation verify terminal-logger-X.Y.Z.tar.gz --repo Ochsyp/terminal-logger
 ```
 
-When the checks pass, unpack and install from the same folder:
+When the checks pass, unpack and install from the same folder. The first line checks the archive
+again, so the block stops if it does not match:
 
 ```bash
+sha256sum -c --quiet SHA256SUMS &&
 tar -xzf terminal-logger-X.Y.Z.tar.gz &&
 cd terminal-logger-X.Y.Z &&
 ./bin/tlogger install --mode manual
@@ -204,7 +206,7 @@ The commands:
 | `tlogger seal`, `tlogger verify` | seal ended sessions, and check sealed ones | [Sealing and verifying](docs/sealing.md) |
 | `tlogger archive`, `tlogger prune` | pack an engagement, and remove what an archive holds | [Keeping and removing logs](docs/retention.md) |
 | `tlogger discard` | remove one session that is not sealed | [Discarding](docs/discard.md) |
-| `tlogger version`, `tlogger uninstall` | name the installed version, or remove tlogger | [Uninstall](docs/install.md#uninstall) |
+| `tlogger version`, `tlogger uninstall` | name the installed version, or remove tlogger | [Where a release goes](docs/install.md#where-a-release-goes), [Uninstall](docs/install.md#uninstall) |
 
 [docs/guide.md](docs/guide.md) walks through one engagement from start to end.
 

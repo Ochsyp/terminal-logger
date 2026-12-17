@@ -89,7 +89,12 @@ is among the newest.
 To pick DAYS, read each start time from the session id: `20261112T100000Z` is 12 Nov 2026, 10:00
 UTC. `--older-than DAYS` takes a session only if it started earlier than DAYS×24 hours before now.
 Pick DAYS so that the sessions you want to leave out started within the last DAYS×24 hours, and
-all the others started before that. Check the selection with the dry run of `prune`, which removes nothing.
+all the others started before that. Check the selection with the dry run of `prune`, which
+removes nothing.
+
+DAYS is a whole number, so the cut-off moves back from now in steps of 24 hours. When the last
+session to take and the first to leave out started less than 24 hours apart, maybe no DAYS fits
+today. The cut-off moves with the clock, so one fits within the next 24 hours.
 
 ### Removing sessions by hand
 
@@ -109,13 +114,17 @@ retention steps of [the guide](guide.md#when-the-retention-period-ends) then ski
    `PRUNED` file that the message names, with its double spaces kept:
 
    ```bash
-   printf '%s\n' '<line>' >> <folder>/PRUNED && chmod 600 <folder>/PRUNED
+   printf '%s\n' '<line>' >> "<folder>/PRUNED" && chmod 600 "<folder>/PRUNED"
    ```
 
    The line looks like `2026-11-28T10:00:00Z  <id>  <sum>  -  -  by hand`. verify splits its
    fields at two spaces, so keep `<line>` in single quotes: unquoted, the shell splits it, and
-   `printf` writes each field on a line of its own. The append creates the file if it is missing; mode 0600 is the one tlogger
-   gives it.
+   `printf` writes each field on a line of its own.
+
+   Keep `<folder>` in double quotes too, for a folder name with a space. The message shows a
+   folder in your home as `~/...`; inside the quotes write it as `$HOME/...`, since the shell does
+   not expand `~` there. The append creates the file if it is missing; mode 0600 is the one
+   tlogger gives it.
 5. No `MANIFEST` names an `unsealed` or `unknown` session, so verify prints no line for it. Write
    that line yourself, with `-` for the sum: `<UTC time>  <id>  -  -  -  by hand`.
 

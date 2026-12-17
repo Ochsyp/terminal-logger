@@ -69,9 +69,9 @@ stateDiagram-v2
   Checks --> REC: tlogger records the terminal already: no second recording
   Checks --> NOREC: manual mode, another skip case, a refusal or a failed start
   Checks --> EXT: another script process records the terminal
-  REC --> [*]: exit or Ctrl+D, and the seal succeeds, in a recording that the rc of a new terminal, exec zsh or source ~/.zshrc started; the terminal closes
-  REC --> NOREC: exit or Ctrl+D, and the seal succeeds, in a recording that a plain zsh started; back to the NOREC shell that ran zsh
-  REC --> NOREC: exit or Ctrl+D in a recording that tlogger start started; the terminal stays open
+  REC --> [*]: exit or Ctrl+D, and the seal succeeds, in a recording that the rc of a new terminal, exec zsh or source ~/.zshrc started: the terminal closes
+  REC --> NOREC: exit or Ctrl+D, and the seal succeeds, in a recording that a plain zsh started: back to the NOREC shell that ran zsh
+  REC --> NOREC: exit or Ctrl+D in a recording that tlogger start started: the terminal stays open
   REC --> NOREC: tlogger stop pauses
   REC --> NOREC: the seal fails, or the recording ends unexpectedly
   NOREC --> REC: tlogger start resumes in a new session

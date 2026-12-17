@@ -163,7 +163,7 @@ the first fails, as CI runs both. Run the first command as a non-root user: a ru
 the untagged tests by design.
 
 ```bash
-TLOGGER_CI=1 bats --filter-tags '!root' tests/
+TLOGGER_CI=1 bats --filter-tags '!root' tests/;
 sudo env TLOGGER_CI=1 bats --filter-tags root tests/
 ```
 

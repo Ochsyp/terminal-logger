@@ -216,6 +216,33 @@ recursive_removals() {
     done
 }
 
+@test "every shell block of the documents stops at its first failure" {
+    local file out bad=0
+    # docs/writing.md is the standard's copy, whose examples show the rule broken on purpose.
+    for file in README.md CONTRIBUTING.md SECURITY.md "$REPO_ROOT"/docs/*.md; do
+        file=${file#"$REPO_ROOT"/}
+        [[ $file == docs/writing.md ]] && continue
+        # Each line of a bash or sh block, before the block's last command, that ends neither in
+        # && nor in a joining token: \, |, (, {, then, do, or a ; that goes on on purpose.
+        out=$(awk -v f="$file" '
+            /^ *```(bash|sh)$/ { fence = 1; n = 0; next }
+            fence && /^ *```$/ {
+                for (i = 1; i < n; i++)
+                    if (line[i] !~ /(&&|\\|\||\(|\{|then|do|;)$/) printf "%s:%d: %s\n", f, at[i], line[i]
+                fence = 0; next
+            }
+            fence {
+                l = $0; sub(/^ +/, "", l); sub(/ +$/, "", l)
+                if (l != "" && l !~ /^#/) { line[++n] = l; at[n] = NR }
+            }' "$REPO_ROOT/$file")
+        if [[ -n $out ]]; then
+            printf '%s\n' "$out" >&2
+            bad=1
+        fi
+    done
+    (( bad == 0 ))
+}
+
 @test "every e2e file runs its drivers through drive in tests/helpers.bash and defines none" {
     local file
     local -a files=("$REPO_ROOT"/tests/e2e-*.bats)

@@ -56,9 +56,8 @@ When the checks pass, unpack and install from the same folder, in manual mode on
 
 - `--mode manual` records only after `tlogger start`. So no terminal records before the log
   folder is set and checked.
-- `--mode auto` records every new terminal as its shell starts. That suits an engagement: no
-  terminal is forgotten. Switch to it with `tlogger mode auto` in
-  [Check the log folder](#check-the-log-folder).
+- `--mode auto` records every new terminal as its shell starts, so none is forgotten. Switch to
+  it with `tlogger mode auto` in [Check the log folder](#check-the-log-folder).
 - Installed in auto mode, the first terminals record into the default folder, perhaps
   unencrypted. And once `logdir=` changes, `tlogger list`, `tlogger seal` and `tlogger archive`
   no longer see those sessions.
@@ -67,6 +66,7 @@ When the checks pass, unpack and install from the same folder, in manual mode on
 > and the change to your `.zshrc` without writing anything.
 
 ```bash
+sha256sum -c --quiet SHA256SUMS &&
 tar -xzf terminal-logger-X.Y.Z.tar.gz &&
 cd terminal-logger-X.Y.Z &&
 ./bin/tlogger install --mode manual
@@ -88,9 +88,11 @@ in the config. With `--mode manual`, it would switch auto recording off.
    cryptsetup(8) describes. That needs root; your distribution's documentation on disk encryption
    shows the steps. Stay in manual mode until it is done.
 2. Create the log folder only while the volume is mounted: an unmounted mount point is a plain
-   folder on the unencrypted disk. If the volume's top folder belongs to root, create it once:
+   folder on the unencrypted disk. If root owns the volume's top folder, create it once; the
+   `mountpoint -q` line creates nothing while the volume is not mounted:
 
    ```bash
+   mountpoint -q /srv/work &&
    sudo install -d -o "$USER" -m 700 /srv/work/tlogger
    ```
 
@@ -244,14 +246,12 @@ instead; see [A session without a recorder file](#a-session-without-a-recorder-f
 
 1. Run `tlogger engagement --none`, so that the next sessions go into the log folder again. Or run
    `tlogger engagement` with the next job's name, for that job's folder.
-2. End every recorded terminal (the prompt shows `REC`) with `exit` or Ctrl+D, or run
-   `tlogger stop` in each.
+2. End every recorded terminal (the prompt shows `REC`); the seal then prints its sum. In auto mode
+   use `tlogger stop`, since `exit` closes the window before you can copy the sum. In manual mode
+   `exit` or Ctrl+D keeps the terminal open. Copy each sum to the engagement's records, away from
+   the logs, then `exit`.
 
    > **Warning:** Closing the window instead leaves its session unsealed.
-
-   In auto mode the window closes right after the seal, so you may not see the sum. In manual mode
-   the terminal stays open after `exit`: copy the sum it prints to the engagement's records, away
-   from the logs.
 
 3. Open a new terminal. In auto mode, run `tlogger stop` in it, so that the prompt shows `NOREC`.
    Do the rest of this part, and the retention steps, in a terminal that is not recorded. A
