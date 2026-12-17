@@ -44,8 +44,9 @@ tar -xzOf terminal-logger-X.Y.Z.tar.gz terminal-logger-X.Y.Z/terminal-logger-rel
   first 7 characters of a commit next to the tag `vX.Y.Z`.
 - Go on only if those 7 equal the first 7 of the printed commit.
 
-If you are signed in to the GitHub CLI (`gh`), you can add one more check. Put this line, with `&&` at its end, right
-after the `sha256sum -c SHA256SUMS` line of the block above. It proves where the archive was built:
+If you are signed in to the GitHub CLI (`gh`), you can add one more check. Put this line, with
+`&&` at its end, right after the `sha256sum -c SHA256SUMS` line of the block above. It proves where
+the archive was built:
 
 ```bash
 gh attestation verify terminal-logger-X.Y.Z.tar.gz --repo Ochsyp/terminal-logger
@@ -135,9 +136,8 @@ If `encryption` says `warn` or `unknown` only because doctor cannot see your enc
 by hand, as [The encryption check](settings.md#the-encryption-check) says. That is so for a virtual
 machine host's disk encryption, a self-encrypting drive or fscrypt. Then run `tlogger mode auto`.
 
-Run `tlogger mode auto` once every check is `ok`. It first
-runs the recorder's smoke test, and leaves the config as it is when the test fails. It applies to
-the terminals opened afterwards.
+Run `tlogger mode auto` once every check is `ok`. It first runs the recorder's smoke test, and
+leaves the config as it is when the test fails. It applies to the terminals opened afterwards.
 
 ### Check it
 
@@ -257,7 +257,6 @@ During a replay:
 1. In the new terminal, run `tlogger seal --all`. It seals the ended sessions not sealed yet.
 2. Run `tlogger verify --all`. It checks every sealed session, and prints its verdict between the
    session id and its folder.
-   - Every line of the acme folder must say `ok`.
    - The new terminal records in auto mode, so its own session says `recording`, as expected.
    - Lines of other folders may say `pruned`; they are fine.
 

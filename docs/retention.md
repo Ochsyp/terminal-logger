@@ -44,9 +44,9 @@ not hold the log folder. So no copy lands on the disk beneath.
 ## Archiving
 
 End every terminal that records into the folder first, with `exit` or Ctrl+D, or run
-`tlogger stop` there. archive refuses a session that is still recorded (`recording`), and one
-that a closed window left unsealed. So run `tlogger archive` in a terminal that does not record
-into the folder.
+`tlogger stop` there. archive refuses a session that a terminal still records into (`recording`).
+It also refuses one that a closed window left `unsealed`; `tlogger seal --all` seals it. So run
+`tlogger archive` in a terminal that does not record into the folder.
 
 ```bash
 tlogger archive acme

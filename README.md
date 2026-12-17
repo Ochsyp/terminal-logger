@@ -133,8 +133,8 @@ Check the log folder before anything records:
 3. If the encryption check says `warn` or `unknown`, do not switch yet. tlogger does not create an
    encrypted volume. Put the logs on one of their own first, such as a LUKS volume, as
    [Before the engagement](docs/guide.md#before-the-engagement) says, and run `tlogger doctor`
-   again. If doctor only cannot see your encryption, such as that of a virtual machine's host, a
-   self-encrypting drive or fscrypt, check it by hand as
+   again. Doctor cannot see some encryption, such as a virtual machine's host disk encryption, a
+   self-encrypting drive or fscrypt. If yours is one of them, check it by hand as
    [The encryption check](docs/settings.md#the-encryption-check) says.
 4. When every check is `ok`, or you checked the encryption by hand, run `tlogger mode auto`. It
    first runs a [smoke test](docs/install.md#the-smoke-test) of `script`. When the test fails, with

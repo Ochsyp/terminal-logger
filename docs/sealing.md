@@ -196,7 +196,8 @@ needs a step:
 | `unknown` | See [A session without a recorder file](guide.md#a-session-without-a-recorder-file) |
 
 For a `missing` session, add a `PRUNED` line by hand only for a session you removed on purpose.
-[Verifying after a prune](retention.md#verifying-after-a-prune) shows the line.
+`verify --all` prints that line on stderr;
+[Verifying after a prune](retention.md#verifying-after-a-prune) explains it.
 
 For an `unsealed` session, fix the reason that `seal` named, then run `tlogger seal <id>` again:
 
@@ -217,14 +218,15 @@ For a `changed` session, act on what `tlogger verify <id>` prints on stderr:
 | `<name> is not covered by the seal` | Move that entry out of the session folder, then run `tlogger verify <id>` again |
 | `<name> has mode <mode>, not 400` | Run `chmod 400` on that file, then `tlogger verify <id>` again. The file is as sealed only if `verify` then says `ok` |
 | `cannot read its folder` | Run `chmod 700` on the session folder, then `tlogger verify <id>` again |
+| `cannot read the MANIFEST` | Make that `MANIFEST` a readable file again, then run `tlogger verify <id>` again |
 | `SEAL is missing, but the MANIFEST names this session`, or `no line in the MANIFEST names this session`, and no log changed | `tlogger seal <id>` writes it again, as long as the sums still match |
 | `<name> changed`, `<name> is missing`, or a sum that does not match | The logs changed after the seal. Record it in the engagement's records, with the output of `verify` |
 
 `tlogger archive` refuses an engagement while one of its sessions is `changed`. Then do one of
 these:
 
-- archive the other sessions with `--older-than`. It leaves the changed session out only when that
-  session started after the cutoff, and so does every later one;
+- archive the other sessions with `--older-than`. That works only when the changed session
+  started after the cutoff. Every later session is then left out as well;
 - keep the engagement folder as it is, and note the changed session in the engagement's records.
 
 ## Moving a session
