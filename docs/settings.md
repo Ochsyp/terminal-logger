@@ -97,7 +97,7 @@ the wrong folder, would go unnoticed:
 - a second line of one of these three keys with another value.
 
 The red notice names the fault. For the last three it also names the file, and the line if there
-is one. The warning of a line that refuses a recording says so.
+is one. When a bad line stops recordings, its warning says so.
 
 If tlogger cannot trust the config (a symlink, not a regular file, another user's, unreadable, or
 in a folder you cannot search), it ignores the file and uses the defaults. The mode is then

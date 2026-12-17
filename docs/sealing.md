@@ -140,7 +140,8 @@ a line for it.
 To remove an `unknown` session, use `tlogger discard`, as [Discarding a session](discard.md)
 describes. Discard removes it for good, and no archive holds it, yet it may hold a whole
 recording. So read its transcript first, as
-[A session without a recorder file](guide.md#a-session-without-a-recorder-file) shows:
+[A session without a recorder file](discard.md#a-session-without-a-recorder-file) shows. Do it in a
+terminal that is not recorded: run `tlogger stop` first, so that no session copies what it shows.
 
 ```bash
 tlogger render --stdout <id> | less

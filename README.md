@@ -80,8 +80,7 @@ its end, after the `sha256sum -c SHA256SUMS` line of the block above:
 gh attestation verify terminal-logger-X.Y.Z.tar.gz --repo Ochsyp/terminal-logger
 ```
 
-When the checks pass, unpack and install from the same folder. On an upgrade, leave out `--mode`:
-install then keeps the config's mode, and `--mode manual` would turn auto recording off.
+When the checks pass, unpack and install from the same folder:
 
 ```bash
 tar -xzf terminal-logger-X.Y.Z.tar.gz &&
@@ -89,8 +88,8 @@ cd terminal-logger-X.Y.Z &&
 ./bin/tlogger install --mode manual
 ```
 
-On an upgrade, delete `--mode manual` from the last line:
-with it, install switches auto recording off.
+On an upgrade, delete `--mode manual` from the last line: install then keeps the config's mode,
+and with `--mode manual` it would switch auto recording off.
 
 Install shows the change to `.zshrc` as a diff and asks before it writes; `--dry-run` writes nothing.
 Outside a terminal, pass both `--mode` and `--yes`.
@@ -168,7 +167,7 @@ A session goes through these stages:
 
 ```mermaid
 flowchart LR
-  A[Terminal opens] --> B[Recording]
+  A[Terminal opens] -->|auto mode, or tlogger start in manual mode| B[Recording]
   B -->|exit, Ctrl+D or tlogger stop| C[Sealed]
   B -->|window closed or recorder killed| D[Ended, not sealed]
   D -->|tlogger seal| C

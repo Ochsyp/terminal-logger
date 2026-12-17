@@ -81,7 +81,8 @@ in the config. With `--mode manual`, it would switch auto recording off.
 - **Default folder:** skip the steps for now. If the `volume` line of `tlogger doctor`, in the next
   section, warns, add only the `logdir_mount=` line it prints, under the existing `logdir=` line.
   Do not change `logdir=`.
-- **A volume of its own,** such as one at `/srv/work`: do steps 1-4.
+- **A volume of its own,** such as one at `/srv/work`: do steps 1-4. Do them too when doctor's
+  `encryption` line says `warn` for the default folder: it is not encrypted.
 
 1. Mount the volume. tlogger does not create it: create and mount a LUKS volume yourself, as
    cryptsetup(8) describes. That needs root; your distribution's documentation on disk encryption
@@ -152,8 +153,8 @@ Open a new terminal. In manual mode, run `tlogger start` first.
 - The prompt shows `[REC]` in green.
 - `tlogger status` names the state, the session, the mode, the log folder and the engagement.
 
-No engagement is named yet, so this test terminal records into the log folder itself. Exit it
-once you have named the engagement: that seals its session there.
+No engagement is named yet, so this test terminal records into the log folder itself. Keep it
+open, name the engagement in the next step, then exit it: that seals the test session there.
 
 ### Name the engagement
 
@@ -252,9 +253,9 @@ instead; see [A session without a recorder file](#a-session-without-a-recorder-f
    the terminal stays open after `exit`: copy the sum it prints to the engagement's records, away
    from the logs.
 
-3. Open a new terminal. It records into the log folder or the next job's folder, not into acme.
-   In manual mode the new terminal does not record until `tlogger start`, and verify shows no
-   recording line for it.
+3. Open a new terminal. In auto mode, run `tlogger stop` in it, so that the prompt shows `NOREC`.
+   Do the rest of this part, and the retention steps, in a terminal that is not recorded. A
+   recorded one would copy acme's ids, sums, hosts and screens into another session.
 
 ### Check the seals
 
@@ -263,12 +264,10 @@ instead; see [A session without a recorder file](#a-session-without-a-recorder-f
 - `tlogger list` shows every session and its state.
 
 1. In the new terminal, run `tlogger seal --all`. It seals the ended sessions not sealed yet.
-2. Run `tlogger verify --all`. It prints each session's verdict between its id and its folder. In
-   auto mode, this terminal's own session says `recording`; `tlogger status` shows its id.
+2. Run `tlogger verify --all`. It prints each session's verdict between its id and its folder.
 
-If a line of acme says anything but `ok`, see [What to do about a
-verdict](sealing.md#what-to-do-about-a-verdict). Do the same for the lines of other folders. Skip
-lines that say `ok` or `pruned`, and this terminal's own line, which says `recording`.
+For every line, in any folder, that says something other than `ok` or `pruned`, see
+[What to do about a verdict](sealing.md#what-to-do-about-a-verdict).
 
 Go on when every acme line says `ok`. If a line cannot become `ok` (`unknown`, `changed`, or
 `unsealed` with no fix), note it in the engagement's records and go on. [Archive the
@@ -282,7 +281,8 @@ sessions without an engagement. [Seal, verify and list](sealing.md#seal-verify-a
 ### A session without a recorder file
 
 `unknown` in `tlogger list` or `tlogger verify --all` means a session without a recorder file: it
-can never be sealed, and `tlogger archive` refuses its folder. Never use `tlogger show` on it.
+can never be sealed, and `tlogger archive` refuses its folder. Never use `tlogger show` on it, and
+look at it only in a terminal that is not recorded.
 Decide by the engagement's rules whether to discard or keep it, as
 [A session without a recorder file](discard.md#a-session-without-a-recorder-file) says.
 
@@ -320,7 +320,7 @@ tlogger archive acme
 > as the logs. Copy it to the engagement's encrypted storage, or hand it over encrypted, as the
 > contract says.
 
-When a session of acme stays `changed` or `unsealed`, see
+When a session of acme stays `unknown`, `changed` or `unsealed`, see
 [What to do about a verdict](sealing.md#what-to-do-about-a-verdict). If it is the newest session,
 leave it out with `--older-than DAYS`. Otherwise keep the engagement folder as it is, without an
 archive, and note it in the engagement's records.
@@ -338,8 +338,8 @@ The contract says how long you keep the logs; tlogger removes none by itself. Wh
    prints one line per session: `remove`; `finish`, for a session an earlier prune cut short; or
    `keep:` and the reason. Then it prints what stays.
 2. Read the plan. prune removes either all the selected sessions or none. It removes them only if
-   the archive holds each one unchanged. If even one line says `keep:`, it removes nothing. prune
-   keeps the sessions below. `--older-than` can leave out only the newest sessions:
+   the archive holds each one unchanged. If even one line says `keep:`, it removes nothing. Each
+   session below makes it say `keep:`. `--older-than` can leave out only the newest sessions:
    - an `unknown` session: discard it first if the rules allow it. If not, `--older-than` can
      leave it out only when it is the newest session; otherwise use the by-hand path below;
    - a session that verifies `changed`, or stays `unsealed`: leave it out;
