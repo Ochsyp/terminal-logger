@@ -191,10 +191,10 @@ recursive_removals() {
     for file in README.md docs/guide.md; do
         # The fenced block that checks SHA256SUMS, and every block after it up to the one that
         # unpacks the release: the download and the checks that come before anything is unpacked.
-        # A block that holds only an optional gh line is left out of them, so nothing needs gh.
+        # A block that holds only the optional gh attestation line is left out, so nothing needs gh.
         block=$(awk '/^```/ { if (fence && keep && !(n == 1 && only_gh)) buf = buf cur
                 fence = !fence; cur = ""; n = 0; next }
-            fence { cur = cur $0 "\n"; only_gh = (++n == 1 && /^gh /) }
+            fence { cur = cur $0 "\n"; only_gh = (++n == 1 && /^gh attestation verify /) }
             fence && /^sha256sum -c SHA256SUMS/ { keep = 1 }
             fence && keep && /^tar -xzf terminal-logger-/ { printf "%s%s", buf, cur; exit }' \
             "$REPO_ROOT/$file")
