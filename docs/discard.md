@@ -32,8 +32,8 @@ tlogger discard 20261112T100000Z-a1B2c3
 
 ### A session named by its path
 
-A path to a session in the log folder, or in a folder of it, gets every check below that a
-session named by its id gets.
+You can name a session by its path instead of its id. If that path lies in the log folder, or in
+a folder of it, discard runs every check below that it runs for an id.
 
 - The folders are compared by device and inode. So a path through a symlink, a second mount or a
   bind mount of the log folder counts too.
@@ -191,7 +191,8 @@ When a removal fails, as on an immutable file, discard exits 1 and names the fil
 - **While `timing` and `output.raw` are still there:** fix the cause and run discard again. It
   works as the first run did, and writes another line to `PRUNED`.
   - For a session without a recorder file, the files the first run removed count as a change to
-    its folder. So that rerun refuses until 10 minutes have passed since the first run.
+    its folder. So that rerun refuses until 10 minutes have passed since the newest change to the
+    folder or a file in it.
 - **Once either of `timing` and `output.raw` is gone:** the folder no longer counts as a session
   folder. discard says so, and you remove what is left by hand.
 

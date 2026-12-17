@@ -44,8 +44,9 @@ bin/tlogger install --mode manual
 
 A checkout installs under the version in `VERSION`:
 
-- On `main` it ends in `-dev`, except from the merge of a release until the next pull request
-  raises it. So a checkout rarely names a released version.
+- On `main` it ends in `-dev`. The only exception is the time between the merge of a release and
+  the next pull request, which raises the version again. So a checkout rarely names a released
+  version.
 - A checkout never holds a release's manifest.
 
 

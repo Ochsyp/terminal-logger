@@ -77,13 +77,14 @@ The README's [Install](../README.md#install) section and
 
 ### Guard the volume
 
-With the default log folder, skip this section. When the logs live on a volume of their own, such
-as a LUKS volume mounted at `/srv/work`:
+With the default log folder, skip this section unless `tlogger doctor` warns on its `volume` line;
+then add the `logdir_mount=` line it prints (step 3). When the logs live on a volume of their own,
+such as a LUKS volume mounted at `/srv/work`:
 
 1. Mount the volume. tlogger does not create it: create and mount a LUKS volume yourself, as
-   cryptsetup(8) describes.
-2. If the volume's top folder belongs to root, create the log folder once, with the volume
-   mounted:
+   cryptsetup(8) describes. That needs root; your distribution's documentation on disk encryption
+   shows the steps. Stay in manual mode until it is done.
+2. If the volume's top folder belongs to root, create the log folder once, with the volume mounted:
 
    ```bash
    sudo install -d -o "$USER" -m 700 /srv/work/tlogger
@@ -125,7 +126,8 @@ nothing. It checks whether:
 - its volume is mounted.
 
 Each line says `ok`, `warn` with what to do, or `unknown` with what to check by hand. When every
-check is `ok`, it ends with `No warnings. Nothing was changed.`
+check is `ok`, it ends with `No warnings. Nothing was changed.` If `volume` says `warn`, add the
+`logdir_mount=` line it prints, as [Guard the volume](#guard-the-volume) says.
 [Checking the log folder](settings.md#checking-the-log-folder) says more.
 
 If `encryption` says `warn` and you have no encrypted volume, set one up, as cryptsetup(8) and
@@ -147,13 +149,15 @@ Open a new terminal. In manual mode, run `tlogger start` first.
 - The prompt shows `[REC]` in green.
 - `tlogger status` names the state, the session, the mode, the log folder and the engagement.
 
-No engagement is named yet, so this test terminal records into the log folder itself. End it with
-`exit` before you name the engagement: that seals its session there.
+No engagement is named yet, so this test terminal records into the log folder itself. Exit it
+once you have named the engagement: that seals its session there.
 
 ### Name the engagement
 
 Before you open the first terminal of the job, run `tlogger engagement acme`, with the name of the
-job in place of `acme`. [Engagements](recording.md#engagements) says more.
+job in place of `acme`. Run it in any terminal, for example the test terminal before you exit it.
+A terminal opened just for it records into the log folder itself; end it with `exit` afterwards.
+[Engagements](recording.md#engagements) says more.
 
 - Its sessions then go into a folder of their own in the log folder, with their own `MANIFEST`.
 - A name has letters, digits, `.`, `_` and `-`, and starts with a letter or a digit.
@@ -165,11 +169,8 @@ job in place of `acme`. [Engagements](recording.md#engagements) says more.
 ### Work as usual
 
 Each new terminal is its own session: a folder named after the UTC time it started. Everything
-inside it is recorded:
-
-- `sudo` and `ssh`;
-- nested shells and reverse shells;
-- programs that take over the screen.
+inside it is recorded: `sudo` and `ssh`, nested shells and reverse shells, and programs that take
+over the screen.
 
 The journal `commands.tsv` notes each command with its start time in UTC, its folder and its exit
 status. The prompt shows the UTC time and the VPN address.
@@ -226,12 +227,9 @@ the id; `tlogger list` shows it.
 | `tlogger show <id>` | pages that transcript, and renders it first when needed |
 | `tlogger replay <id>` | plays the session back at its recorded pace |
 
-During a replay:
-
-- Space pauses, Up and Down change the speed;
-- Ctrl+C stops it, and Ctrl+Z suspends it until `fg`;
-- `--speed 2` plays it twice as fast;
-- `--maxdelay 1` shortens every pause to at most a second.
+During a replay, Space pauses, Up and Down change the speed, Ctrl+C stops it, and Ctrl+Z suspends
+it until `fg`. `--speed 2` plays it twice as fast; `--maxdelay 1` shortens every pause to at most
+a second.
 
 [Render and show](viewing.md#render-and-show) and
 [Replay and its filter](viewing.md#replay-and-its-filter) say more.
@@ -245,6 +243,10 @@ During a replay:
 
    > **Warning:** Closing the window instead leaves its session unsealed.
 
+   In auto mode the window closes right after the seal, so you may not see the sum. In manual mode
+   the terminal stays open after `exit`: copy the sum it prints to the engagement's records, away
+   from the logs.
+
 3. Open a new terminal. It records into the log folder or the next job's folder, not into acme.
 
 ### Check the seals
@@ -255,24 +257,16 @@ During a replay:
 - `tlogger list` shows every session and its state.
 
 1. In the new terminal, run `tlogger seal --all`. It seals the ended sessions not sealed yet.
-2. Run `tlogger verify --all`. It checks every sealed session, and prints its verdict between the
-   session id and its folder.
-   - The new terminal records in auto mode, so its own session says `recording`, as expected.
-   - Lines of other folders may say `pruned`; they are fine.
+2. Run `tlogger verify --all`. It prints a verdict for every session, between the session id and
+   its folder. The new terminal records in auto mode, so its own session says `recording`.
 
-Every line of the acme folder must say `ok`. For a line that says something else, and for a line
-of another folder that is neither `ok` nor `pruned`, see
-[What to do about a verdict](sealing.md#what-to-do-about-a-verdict).
+If a line of acme says anything but `ok`, or a line of another folder says anything but `ok` or
+`pruned`, see [What to do about a verdict](sealing.md#what-to-do-about-a-verdict).
 
 Once every line of the acme folder says `ok` in `tlogger verify --all`, copy the engagement
 folder's `MANIFEST` to the engagement's records, away from the logs. Only that copy can show that
-the logs were changed afterwards.
-
-In auto mode the window closes right after the seal, so you may not see the sum. In manual mode
-the window stays open, so you can also keep the sums it printed, with the engagement's records and
-away from the logs.
-
-Sessions recorded without an engagement have their lines in the `MANIFEST` of the log folder.
+the logs were changed afterwards. Sessions recorded without an engagement have their lines in the
+`MANIFEST` of the log folder.
 [Seal, verify and list](sealing.md#seal-verify-and-list) and
 [Keep a copy of the sums](sealing.md#keep-a-copy-of-the-sums) say more.
 
@@ -293,23 +287,26 @@ tlogger render --stdout <id> | less
 `tlogger show <id>` writes `transcript.txt` into its folder. That counts as a change, and
 `tlogger discard` refuses an unknown session for 10 minutes after a change.
 
-`--older-than DAYS` takes only the sessions that started more than DAYS days ago. So
-`--older-than` leaves the unknown session out only when it started after every session you archive,
-less than DAYS days ago. Otherwise, decide by the engagement's rules:
+`--older-than DAYS` takes only the sessions that started more than DAYS days ago. So it leaves the
+unknown session out only if it started less than DAYS days ago, and every session you archive
+started before that. Otherwise, decide by the engagement's rules; discarding before the retention
+period ends needs them to allow it:
 
 1. If they say to keep it, copy its folder by hand, with `cp -a`, only to the engagement's
    encrypted storage, never to an unencrypted folder: it holds every password typed. Note that
    the copy has no seal.
-2. Run `tlogger discard <id>`, so that the engagement folder can be archived. It removes the
-   session for good, and no archive holds it.
+2. If the rules allow you to destroy it, run `tlogger discard <id>`; it is gone for good. No archive
+   holds it, and the engagement folder can then be archived. Otherwise keep it. Copy it as in step 1
+   and then discard it, or keep the engagement folder as it is, without an archive, and note the
+   session in the engagement's records.
 
 [Discarding a session](discard.md) says more.
 
 ### Keep the evidence
 
-The evidence is `output.raw` with `timing`: what the terminal showed, and when. `input.raw` and
-`commands.tsv` must stay unchanged too, since the seal and the archive cover them. The transcript
-is derived from the evidence, and its first line says so.
+The evidence is `output.raw` with `timing` (what the terminal showed, and when). Keep `input.raw`
+and `commands.tsv` unchanged with it; the seal and the archive cover all four. The transcript is
+derived from the evidence, and its first line says so.
 
 - Do not edit the logs; once sealed, they are read-only.
 - Do not move a session into another folder. `verify` then says `changed` for it, since no
@@ -357,16 +354,23 @@ The contract says how long you keep the logs; tlogger removes none by itself. Wh
 3. Run the same command with `--delete` added, and type `acme` when it asks. Before it removes each
    session, it writes a line into `PRUNED` in the engagement folder. It prints the same lines:
    copy them into the record of what you destroyed.
-4. Destroy every other copy the contract says to destroy, or hand it over as it says.
+4. prune never removes a session that verifies `changed`, or stays `unsealed` because `seal`
+   cannot fix it. Leave such sessions out with `--older-than` where they are the newest. Remove
+   them, and the sessions `--older-than` left out, by hand as the contract says. For each one the
+   `MANIFEST` names, append the `PRUNED` line that `verify --all` prints on stderr; it then says
+   `pruned`, as [Verifying after a prune](retention.md#verifying-after-a-prune) shows.
+5. Destroy every other copy the contract says to destroy, or hand it over as it says.
    [Where copies exist](retention.md#where-copies-exist) lists them:
    - the archive in `.archive/`, and its copies elsewhere;
    - the transcripts you exported;
    - the zsh history and the scrollback of your terminals;
-   - `rc-backups/` and `quarantine/` in `~/.local/state/tlogger/`, or in `tlogger/` under
-     `XDG_STATE_HOME` when that is set. They hold copies of your `.zshrc`, and what a move from an
-     older logger took out. Search the backups for this engagement's hosts, for example with
-     `grep -l <host> ~/.local/state/tlogger/rc-backups/*`. Delete a backup file that holds passwords
+   - `rc-backups/` and `quarantine/` in the state folder: `~/.local/state/tlogger`, or `tlogger`
+     under `XDG_STATE_HOME` when that is set. They hold copies of your `.zshrc`, and what a move
+     from an older logger took out. Search the backups for this engagement's hosts, for example
+     with `grep -l <host> <state folder>/rc-backups/*`. Delete a backup file that holds passwords
      or hosts of this engagement. Keep the others: they are how you get an earlier `.zshrc` back.
+   - Search `quarantine/` the same way, and delete the files that hold this engagement's hosts or
+     passwords.
    - backups and snapshots.
 
    > **Warning:** Removing a file does not erase its data from the disk. Only destroying the
@@ -384,6 +388,9 @@ for each: the session id, `pruned`, and the engagement folder.
 [Pruning](retention.md#pruning) and [Where copies exist](retention.md#where-copies-exist) say more.
 
 ### Remove the recorder
+
+Uninstall removes the `tlogger` command too. Do it only after the retention steps, or install
+tlogger again when the retention period ends, to verify, prune and discard.
 
 1. When you are done, run `tlogger stop` in this terminal, and end the other recorded terminals.
    Once the code is gone, a terminal that still records cannot seal its session.

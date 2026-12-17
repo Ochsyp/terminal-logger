@@ -33,7 +33,8 @@ destroy them. Four commands help:
 
 `archive` and `prune` take one folder: `ENGAGEMENT`, an engagement folder of the log folder, or
 `--none` for the sessions directly in the log folder. They have no default folder, and never use
-the engagement in the config.
+the engagement in the config. Both need `python3`, not `python3-pyte` (see
+[What they need](viewing.md#what-they-need)).
 
 `--older-than DAYS` takes only the sessions that started more than DAYS times 24 hours ago. It
 goes by the UTC time in the session id, never by file times.
@@ -114,8 +115,8 @@ It also refuses:
   holds. That folder is the engagement folder of that name, or the log folder itself for an
   archive made with `--none`.
 
-It makes this comparison only when that folder is linked to the archive: its `MANIFEST` names a
-session in the archive, or its `PRUNED` records one.
+It compares the two only when that folder's `MANIFEST` names a session in the archive, or its
+`PRUNED` records one. Such a folder is linked.
 
 - In a linked folder, an emptied or missing `MANIFEST` fails the check.
 - A `MANIFEST` that cannot be read fails it, linked or not.
@@ -144,8 +145,7 @@ Then verify each session:
   tlogger verify restore/acme/20261112T100000Z-a1B2c3
 ```
 
-- As root, tar would give the files owner 0, as the archive stores them, and tlogger refuses
-  another user's files.
+- As root, tar would give the files owner 0, as stored, and tlogger refuses another user's files.
 - Without `umask 077`, the unpacked folders get the modes of your usual umask.
 - To put a session back, move only its session folder into its old folder, on the computer that
   made the archive. Its `MANIFEST` line is still there, so it verifies `ok` again. In another
@@ -192,10 +192,10 @@ flowchart TD
 5. prune checks FILE again and flushes it. When FILE changed or is gone, or cannot be flushed,
    prune removes nothing.
 6. For each session, oldest first, prune checks the session and FILE again. When either changed,
-   it exits 1, and this and later sessions stay. Otherwise it appends the `PRUNED` line and
-   flushes it, unlinks the files with `SEAL` last, and removes the folder with `rmdir`. When the
-   line cannot be flushed, prune exits 1, and this session and the later ones stay whole (see
-   [A prune cut short](#a-prune-cut-short)).
+   it exits 1, and this and later sessions stay. Otherwise it appends and flushes the `PRUNED`
+   line, unlinks the files with `SEAL` last, and removes the folder with `rmdir`. When the line
+   cannot be flushed, prune exits 1, and this session and the later ones stay whole. When a file
+   cannot be removed, prune exits 1: [a prune cut short](#a-prune-cut-short).
 
 ### The dry run
 

@@ -66,9 +66,10 @@ The rest of the rc then loads in the recorded shell.
 stateDiagram-v2
   [*] --> Checks: a new terminal reads the rc
   Checks --> REC: the checks pass and the recording starts
-  Checks --> NOREC: a skip case, a refusal or a failed start
+  Checks --> NOREC: manual mode or another skip case, a refusal or a failed start
   Checks --> EXT: another script process records the terminal
-  REC --> [*]: exit or Ctrl+D in a recording the rc started, and the seal succeeds; the terminal closes
+  REC --> [*]: exit or Ctrl+D, and the seal succeeds, in a recording that the rc of a new terminal, exec zsh or source ~/.zshrc started; the terminal closes
+  REC --> NOREC: exit or Ctrl+D, and the seal succeeds, in a recording that a plain zsh started; back to the NOREC shell that ran zsh
   REC --> NOREC: exit or Ctrl+D in a recording that tlogger start started; the terminal stays open
   REC --> NOREC: tlogger stop pauses
   REC --> NOREC: the seal fails, or the recording ends unexpectedly
@@ -80,8 +81,9 @@ stateDiagram-v2
 2. When they pass, the terminal records itself: `REC`.
 3. When a skip case holds, a check refuses, or the recording fails to start, the shell stays
    `NOREC`. When another `script` process records the terminal, it is `EXT`.
-4. `exit` or Ctrl+D in a recording that the rc started ends it. When the seal succeeds, the
-   terminal closes.
+4. `exit` or Ctrl+D in a recording that the rc of a new terminal, `exec zsh` or `source ~/.zshrc`
+   started ends it. When the seal succeeds, the terminal closes. In a recording that a plain `zsh`
+   started, it returns to the `NOREC` shell that ran `zsh` instead.
 5. `exit` or Ctrl+D in a recording that `tlogger start` started ends it and returns to the `NOREC`
    shell that ran `tlogger start`: `tlogger start` never closes a terminal.
 6. `tlogger stop` pauses: the shell is `NOREC`. A failed seal or an unexpected end does the same.
@@ -125,7 +127,8 @@ terminal is part of:
 
 A later `zsh`, `exec zsh` or `source ~/.zshrc` in the same terminal records it again as a new
 terminal does, checks included. `exit` in a recording that `exec zsh` or `source ~/.zshrc`
-started closes the terminal.
+started closes the terminal. `exit` in a recording that a plain `zsh` started ends that `zsh` and
+returns to the `NOREC` shell that ran it.
 
 ### Login shells
 
@@ -133,7 +136,8 @@ The recorded shell is interactive but never a login shell, since `script` starts
 On an SSH or console login, this means:
 
 - `.zprofile` runs only in the shell that starts the recording, which passes on what it exports;
-- `.zlogin` runs in that same shell, and only when it goes on after a pause or a failed recording;
+- `.zlogin` runs only in the shell that starts the recording, and only when that shell carries on
+  after a pause or a failed recording;
 - `logout` does not work in the recorded shell; `exit` does.
 
 ### When a shell does not record itself

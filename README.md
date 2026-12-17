@@ -92,6 +92,8 @@ Install shows the change to `.zshrc` as a diff and asks before it writes; `--dry
 - `--mode manual` records only after `tlogger start`. `--mode auto` records every new terminal as
   its shell starts. Install in manual mode, so that nothing records before the log folder is
   checked; [Use it](#use-it) switches to auto.
+- On an upgrade, leave out `--mode`: install then keeps the mode in the config. `--mode manual`
+  would turn auto recording off.
 - On an upgrade, terminals already open keep the release they loaded until you close them. Close
   them, as [Where a release goes](docs/install.md#where-a-release-goes) says.
 
@@ -130,15 +132,24 @@ Check the log folder before anything records:
 2. Run `tlogger doctor`. It checks that the log folder lies on mounted, encrypted, private
    storage, and changes nothing. It ends with `No warnings. Nothing was changed.` when every check
    is `ok`.
-3. If the encryption check says `warn` or `unknown`, do not switch yet. tlogger does not create an
-   encrypted volume. Put the logs on one of their own first, such as a LUKS volume, as
-   [Before the engagement](docs/guide.md#before-the-engagement) says, and run `tlogger doctor`
-   again. Doctor cannot see some encryption, such as a virtual machine's host disk encryption, a
+3. If the encryption check says `warn` or `unknown`, do not switch yet. Put the logs on an
+   encrypted volume of their own first, such as a LUKS volume. Creating one needs root, and
+   tlogger does not do it: your distribution's documentation shows the steps. Stay in manual mode
+   until then.
+4. Move the log folder onto the volume, as
+   [Before the engagement](docs/guide.md#before-the-engagement) says. Then set
+   `logdir_mount=<mount point>` in the config, so that a recording refuses while the volume is not
+   mounted. [Where the logs go](docs/settings.md#where-the-logs-go) explains it.
+5. Run `tlogger doctor` again. If its `volume` line warns and prints a `logdir_mount=` line, put
+   that line in the config.
+6. Doctor cannot see some encryption, such as a virtual machine's host disk encryption, a
    self-encrypting drive or fscrypt. If yours is one of them, check it by hand as
    [The encryption check](docs/settings.md#the-encryption-check) says.
-4. When every check is `ok`, or you checked the encryption by hand, run `tlogger mode auto`. It
+7. When every check is `ok`, or you checked the encryption by hand, run `tlogger mode auto`. It
    first runs a [smoke test](docs/install.md#the-smoke-test) of `script`. When the test fails, with
    exit 1, the mode stays manual: fix `script`, or keep manual mode.
+8. Set the engagement with `tlogger engagement NAME` before you open the job's first terminal, as
+   [Engagements](docs/recording.md#engagements) says.
 
 From then on every new terminal records itself and says so:
 

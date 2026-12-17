@@ -73,10 +73,10 @@ but only to these:
 - the prompt;
 - `tlogger status`.
 
-The other commands take the log folder and the engagement from the file. With `TLOGGER_LOGDIR`
-set, `list`, `seal --all`, `verify --all`, `archive`, `prune` and `doctor` therefore use the log
-folder of the file. They say so on stderr when it is another one. A session in the other folder is
-found only by its path.
+The other commands take the log folder and the engagement from the file. `list`, `seal --all`,
+`verify --all`, `archive`, `prune`, `doctor` and a command given a session id always use the
+config's log folder, even when `TLOGGER_LOGDIR` is set. When the two differ, they say so on stderr;
+`doctor` does whenever it is set. To reach a session in the `TLOGGER_LOGDIR` folder, give its path.
 
 ### Invalid values
 
@@ -182,7 +182,8 @@ A missing log folder:
 
 - is created, with mode 0700, when it is the default one and `logdir_mount` is not set;
 - is created too when it lies on the volume of `logdir_mount`, just found mounted;
-- is refused in any other case, such as the default one while that volume is not mounted.
+- is refused in every other case, for example the default folder when `logdir_mount` is set and
+  its volume is not mounted.
 
 It also refuses when the new session folder or its files do not keep their private modes. This
 happens on a file system without POSIX modes, such as vfat.
@@ -213,8 +214,7 @@ To fix it, mount the volume or fix the config. Then run `tlogger start` or open 
 A recording gets a red or yellow notice too when it:
 
 - fails to start;
-- ends without `exit`, Ctrl+D or `tlogger stop`, for example because the `script` process was
-  killed.
+- ends without `exit`, Ctrl+D or `tlogger stop`, for example when the `script` process was killed.
 
 What auto mode does then, [Auto mode](recording.md#auto-mode) describes.
 

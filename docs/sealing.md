@@ -117,7 +117,7 @@ another one, a live recorder counts as gone.
 | `unsealed` | The recording has ended, but the session is not sealed yet: no `SEAL` and no `MANIFEST` line; `tlogger seal --all` seals it |
 | `unknown` | The session has no readable `recorder` file, so tlogger cannot tell whether its recording ended, and `seal` refuses it |
 | `recording` | Its recorder still runs; it does not count for the exit status |
-| `pruned` | Its folder is gone, and the `PRUNED` file next to the `MANIFEST` that lists it records it with the same sum |
+| `pruned` | Its folder is gone, and the `PRUNED` file beside its `MANIFEST` records it with the same sum |
 | `moved` | Its folder is gone, but another engagement folder, or the log folder itself, holds a session folder of that id with the same sum; that one gets its own line |
 | `missing` | Neither of the two above holds |
 
@@ -205,8 +205,13 @@ For an `unsealed` session, fix the reason that `seal` named, then run `tlogger s
 |---|---|
 | the folder holds an entry that no session holds | move that entry out of the session folder |
 | the folder is yours but cannot be read | `chmod 700` on the session folder |
-| a log is a symlink or another user's file | none: the folder is not as it was recorded. Keep it as it is and note it in the engagement's records |
+| a log is a symlink or another user's file | none: the folder is not as it was recorded. Keep it as it is, note it in the engagement's records, and see below for its removal |
 | a `SHA256SUMS` or a log of mode 0400 beside a `MANIFEST` that cannot be read | make that `MANIFEST` readable again; `verify --all` names it on stderr |
+
+`tlogger prune` keeps a session with such a log, since it is not sealed. When the contract says to
+remove it, remove its folder by hand. No `MANIFEST` line names it, so `verify --all` then says
+nothing of it. So record the removal yourself in the `PRUNED` file beside its folder. Use the line
+form of [Verifying after a prune](retention.md#verifying-after-a-prune), with `-` for the sum.
 
 `tlogger discard` is a last resort, and only for a session that is not evidence. It removes the
 session for good; see [Discarding a session](discard.md).
