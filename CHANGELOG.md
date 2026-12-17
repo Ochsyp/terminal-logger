@@ -9,6 +9,7 @@ Each version is the GitHub release `vX.Y.Z`.
 
 ### Changed
 
+- Repository standard 2.2.1: the copies and blocks of this release.
 - The scripts and tests pass ShellCheck 0.12.0 as well as 0.11.0: a removal of the files in a
   folder names the folder as `${VAR:?}`, and the Kali suite reads the ShellCheck version without a
   pipe into `grep -q`. Nothing changes for a user.

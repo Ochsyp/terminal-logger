@@ -85,8 +85,9 @@ run_check() {
     local extra
     build_archive "$VERSION_TEXT"
     cp "$ARCHIVE" "$BUILD/whole.tar.gz"
-    for extra in tests/x.bats .github/x ci/x CONTRIBUTING.md notes.txt docs/notes.md bin/x lib/x \
-        libexec/x lib/x/y docs/guide.md/x .hidden lib/.hidden 'README.md CHANGELOG.md'; do
+    for extra in tests/x.bats .github/x ci/x CONTRIBUTING.md notes.txt docs/notes.md \
+        docs/writing.md bin/x lib/x libexec/x lib/x/y docs/guide.md/x .hidden lib/.hidden \
+        'README.md CHANGELOG.md'; do
         rm -rf "$BUILD/tree"
         # The whole archive again: the one of the last round holds its extra entry.
         cp "$BUILD/whole.tar.gz" "$ARCHIVE"
