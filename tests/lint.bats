@@ -189,13 +189,18 @@ recursive_removals() {
 @test "the README and docs/guide.md install a release without a gh login" {
     local file block url=https://github.com/Ochsyp/terminal-logger/releases/download/vX.Y.Z
     for file in README.md docs/guide.md; do
-        # The first fenced block that unpacks a release, up to its tar line: the download and the
-        # checks that come before anything is unpacked.
-        block=$(awk '/^```/ { fence = !fence; buf = ""; next }
-            fence { buf = buf $0 "\n" }
-            fence && /^tar -xzf terminal-logger-/ { printf "%s", buf; exit }' "$REPO_ROOT/$file")
+        # The fenced block that checks SHA256SUMS, and every block after it up to the one that
+        # unpacks the release: the download and the checks that come before anything is unpacked.
+        # A block that holds only the optional gh attestation line is left out, so nothing needs gh.
+        block=$(awk '/^```/ { if (fence && keep && !(n == 1 && only_gh)) buf = buf cur
+                fence = !fence; cur = ""; n = 0; next }
+            fence { cur = cur $0 "\n"; only_gh = (++n == 1 && /^gh attestation verify /) }
+            fence && /^sha256sum -c SHA256SUMS/ { keep = 1 }
+            fence && keep && /^tar -xzf terminal-logger-/ { printf "%s%s", buf, cur; exit }' \
+            "$REPO_ROOT/$file")
         if [[ -z $block ]]; then
-            printf '%s has no block that unpacks a release\n' "$file" >&2
+            printf '%s has no block that checks SHA256SUMS and then unpacks a release\n' \
+                "$file" >&2
             return 1
         fi
         if [[ $block != *"curl -fLO $url/terminal-logger-X.Y.Z.tar.gz"* ||
@@ -209,6 +214,34 @@ recursive_removals() {
             return 1
         fi
     done
+}
+
+@test "every shell block of the documents stops at its first failure" {
+    local file out bad=0
+    # docs/writing.md is the standard's copy, whose examples show the rule broken on purpose.
+    for file in README.md CONTRIBUTING.md SECURITY.md "$REPO_ROOT"/docs/*.md; do
+        file=${file#"$REPO_ROOT"/}
+        [[ $file == docs/writing.md ]] && continue
+        # Each line of a bash or sh block, before the block's last command, that ends neither in
+        # && nor in a joining token: \, |, (, {, then, do, or a ; that goes on on purpose.
+        out=$(awk -v f="$file" '
+            /^ *```(bash|sh)$/ { fence = 1; n = 0; next }
+            fence && /^ *```$/ {
+                for (i = 1; i < n; i++)
+                    if (line[i] !~ /(&&|\\|\||\(|\{|;|(^|[[:space:]])(then|do))$/)
+                        printf "%s:%d: %s\n", f, at[i], line[i]
+                fence = 0; next
+            }
+            fence {
+                l = $0; sub(/^ +/, "", l); sub(/ +$/, "", l)
+                if (l != "" && l !~ /^#/) { line[++n] = l; at[n] = NR }
+            }' "$REPO_ROOT/$file")
+        if [[ -n $out ]]; then
+            printf '%s\n' "$out" >&2
+            bad=1
+        fi
+    done
+    (( bad == 0 ))
 }
 
 @test "every e2e file runs its drivers through drive in tests/helpers.bash and defines none" {

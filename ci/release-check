@@ -12,7 +12,9 @@ set -euo pipefail
 name=terminal-logger
 manifest=$name-release.json
 # The documents and the manifest, beside the files of bin/tlogger's RELEASE_FILES.
-documents=(docs/guide.md README.md CHANGELOG.md SECURITY.md LICENSE "$manifest")
+documents=(docs/guide.md docs/install.md docs/recording.md docs/settings.md docs/viewing.md
+    docs/sealing.md docs/retention.md docs/discard.md README.md CHANGELOG.md SECURITY.md LICENSE
+    "$manifest")
 
 usage() {
     echo "usage: ci/release-check --archive FILE --version X.Y.Z" >&2

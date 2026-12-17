@@ -3,7 +3,7 @@
 # pinned Kali container, through ci/kali-suite, then no-skips over both TAP files. The suite runs
 # on a clone of HEAD, so commit first when you run it locally. Needs docker.
 set -euo pipefail
-# kalilinux/kali-rolling:latest, pinned by its multi-platform index digest. CONTRIBUTING.md,
+# kalilinux/kali-rolling:latest, pinned by its multi-platform index digest. docs/development.md,
 # "Moving the Kali image", tells how to move the pin.
 image=kalilinux/kali-rolling@sha256:7997e0581c4f5c185cfe6773d5cae8fcc7c6b79798726ccaabf843af4bcd2013
 tapdir=${RUNNER_TEMP:-${TMPDIR:-/tmp}}/kali-suite
