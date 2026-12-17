@@ -275,7 +275,29 @@ install from `main`.
 
 ## Release audit
 
-Before each release, the maintainer checks on GitHub the settings that `SECURITY.md` and
-[Guard rails](#guard-rails) promise. The owner is the only collaborator, and the repository has no
-deploy keys, webhooks, Actions secrets or self-hosted runners. The release waits until all of this
-holds.
+The maintainer runs this list before each release, and records the dated result of each run in
+private notes, never in this repository. An item that fails holds the release until it is fixed
+or recorded with its reason.
+
+1. Automated checks, recorded as passed:
+   - CI is green on `main`;
+   - a run of `secret-scan` over the whole history, started by hand, passed, with its positive
+     controls;
+   - the hooks are on in the maintainer's clone.
+2. The settings that `SECURITY.md` and the Guard rails promise, on GitHub:
+   - private vulnerability reporting;
+   - secret scanning and push protection;
+   - the ruleset on `main`, with the checks `all-passed` and `scan`;
+   - Dependabot security updates;
+   - immutable releases;
+   - the owner as the only collaborator;
+   - no deploy keys, webhooks, Actions secrets or self-hosted runners.
+3. Alerts: code scanning, Dependabot and secret scanning show none open, or each one is dismissed
+   with its reason.
+4. Content: the README, the pages in `docs/`, `SECURITY.md`, `CHANGELOG.md`, the release notes, the pull
+   request titles and bodies, and the issues name no machine, account, path, host or real data.
+   Examples use only synthetic users and the documentation address ranges.
+5. Private checks: the maintainer's private list ran, and its result is in the private notes.
+6. Licence: `LICENSE` is MIT, with its copyright line.
+7. Not checkable, and stated as such in each run: copies of the repository outside GitHub, and
+   clone traffic older than 14 days.

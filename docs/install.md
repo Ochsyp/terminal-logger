@@ -257,8 +257,8 @@ Nothing is removed at the old path, so a file that lands there meanwhile stays.
 
 Before you uninstall:
 
-- End the recorded terminals, as [Where a release goes](#where-a-release-goes) says. One that is
-  still recorded cannot seal its session once the code is gone, though its logs stay.
+- End the recorded terminals with `exit`, Ctrl+D or `tlogger stop`, not by closing the window.
+  One that is still recorded cannot seal its session once the code is gone, though its logs stay.
 - To remove sessions when the rules of the engagement allow it, run `tlogger prune`, or
   `tlogger discard` for a session that is not sealed. [Pruning](retention.md#pruning) and
   [Discard](discard.md) describe both.

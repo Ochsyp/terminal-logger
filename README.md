@@ -98,9 +98,9 @@ Outside a terminal, pass both `--mode` and `--yes`.
 
 - Install in manual mode, so that nothing records before the log folder is checked;
   [Use it](#use-it) switches to auto. [Modes](docs/settings.md#modes) says what each mode records.
-- On an upgrade, terminals already open keep the release they loaded until they end.
-  [Where a release goes](docs/install.md#where-a-release-goes) says how to end them so that each
-  session is sealed.
+- On an upgrade, terminals already open keep the release they loaded until they end. End them
+  with `exit`, Ctrl+D or `tlogger stop`, not by closing the window, so that each session is sealed;
+  then open new ones. [Where a release goes](docs/install.md#where-a-release-goes) says more.
 
 You can trust a release without a key:
 
