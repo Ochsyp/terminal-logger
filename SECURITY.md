@@ -30,8 +30,9 @@ In scope:
 Out of scope, since tlogger does not protect against it:
 
 - **Root, or your own user, on the machine that records.** Anyone who can write the log folder as
-  you, or as root, can edit or delete the logs and seal them again with new sums. The sums show a
-  change only against a copy kept apart from the logs.
+  you, or as root, can edit or delete the logs and seal them again with new sums.
+  [Keep a copy of the sums](docs/sealing.md#keep-a-copy-of-the-sums) says what still shows the
+  change.
 - **A host that others use.** tlogger is not meant to run there.
 - **The clock.** Every time in the logs, the seals and `PRUNED` comes from the local clock. There
   is no trusted timestamp.
@@ -53,7 +54,7 @@ Out of scope, since tlogger does not protect against it:
 
 ## Data that stays private
 
-Never attach a real session log to a report, an issue, a pull request or a commit. A log holds
+Never attach a real session log to a report or an issue. A log holds
 everything typed and shown in the recorded terminal, passwords included. Reproduce the problem
 with synthetic data instead.
 

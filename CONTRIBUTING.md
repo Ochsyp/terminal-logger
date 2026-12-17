@@ -1,7 +1,7 @@
 # Contributing
 
-terminal-logger records zsh terminals as evidence of a penetration test. Who looks after it, and
-how fast, is in [Supported versions](SECURITY.md#supported-versions).
+[README.md](README.md) says what terminal-logger does. Who looks after it, and how fast, is in
+[Supported versions](SECURITY.md#supported-versions).
 
 <!-- standard:begin workflow -->
 ## Workflow
@@ -167,12 +167,9 @@ Run the suite from the repository root, with [bats-core](https://github.com/bats
 bats tests/
 ```
 
-A machine without zsh, util-linux `script`, `python3-pyte` and more skips the tests that need
-them; with `TLOGGER_CI=1` set they fail instead. CI runs the whole suite in a pinned Kali
-container, where no test may skip.
-
 [docs/development.md](docs/development.md) has the rest:
 
+- which tests skip where a tool is missing, and when they fail instead;
 - what the test files share, and how to run the suite as CI does;
 - the rules for zsh code, for the prompt hooks and for the Python helper;
 - the replay filter's allow-list, which is a contract;
@@ -262,8 +259,7 @@ only changes `docs/` starts no dry run of the `release` workflow; step 1 of
 
 Releases are not sealed (`SEAL=no`), and the seal tag of v0.2.0 stays as it is.
 [Install from a release](README.md#install-from-a-release) says how a user checks and trusts a
-release. It also says not to install a release marked as a pre-release. A bad release is handled
-as step 5 of [Releasing](#releasing) says.
+release. A bad release is handled as step 5 of [Releasing](#releasing) says.
 
 [Where a release goes](docs/install.md#where-a-release-goes) says what `tlogger install` does with
 a release, and what it refuses. `tests/lint.bats` keeps the install steps free of `gh`, so a user

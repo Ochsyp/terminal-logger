@@ -26,8 +26,7 @@ The terminal then names its sum:
 tlogger: sealed session 20261104T101500Z-a1B2c3; SHA-256 of its SHA256SUMS: 9f86d0…
 ```
 
-Note that sum in the engagement's records, apart from the logs; see
-[Keep a copy of the sums](#keep-a-copy-of-the-sums).
+[Keep a copy of the sums](#keep-a-copy-of-the-sums) says where to note it.
 
 A recording that ended unexpectedly is not sealed by itself. Its notice says to run
 `tlogger seal`.
@@ -82,7 +81,7 @@ Each line of `tlogger list` shows:
 
 An engagement folder that you made by hand counts as any other. See
 [Which folders are checked](viewing.md#which-folders-are-checked) for what an engagement folder
-is. `seal --all` seals its ended sessions too.
+is.
 
 ### When seal refuses
 
@@ -96,8 +95,7 @@ is. `seal --all` seals its ended sessions too.
 - beside a `MANIFEST` that cannot be read, a session that holds a `SHA256SUMS` or a log of mode
   0400, which may have been sealed before.
 
-For the session whose `SEAL` is gone, `seal` changes no file of it. When its logs match the
-`MANIFEST` line, the session gets its `SEAL` again.
+For the session whose `SEAL` is gone, `seal` changes no file of it.
 
 [What to do about a verdict](#what-to-do-about-a-verdict) gives the fix for each refusal.
 
@@ -137,11 +135,8 @@ A session is `changed` when it is sealed and:
 A session whose `SEAL` file is gone still counts as sealed if the `MANIFEST` beside its folder has
 a line for it.
 
-To remove an `unknown` session, use `tlogger discard`, as [Discarding a session](discard.md)
-describes. Discard removes it for good, and no archive holds it, yet it may hold a whole
-recording. So read its transcript first, as
-[A session without a recorder file](discard.md#a-session-without-a-recorder-file) shows. Do it in a
-terminal that is not recorded: run `tlogger stop` first, so that no session copies what it shows.
+Before you remove an `unknown` session, look at it as
+[A session without a recorder file](discard.md#a-session-without-a-recorder-file) shows.
 
 The last three verdicts come only with `--all`. They are for a session that a `MANIFEST` names
 but whose folder is gone. A symlink or a file in its place counts as gone.
@@ -210,9 +205,8 @@ For an `unsealed` session, fix the reason that `seal` named, then run `tlogger s
 | a `SHA256SUMS` or a log of mode 0400 beside a `MANIFEST` that cannot be read | make that `MANIFEST` readable again; `verify --all` names it on stderr |
 
 `tlogger prune` keeps a session with such a log, since it is not sealed. When the contract says to
-remove it, remove its folder by hand. No `MANIFEST` line names it, so `verify --all` then says
-nothing of it. So record the removal yourself in the `PRUNED` file beside its folder. Use the line
-form of [Verifying after a prune](retention.md#verifying-after-a-prune), with `-` for the sum.
+remove it, follow [Removing sessions by hand](discard.md#removing-sessions-by-hand). Its step 5
+has you write the `PRUNED` line, since `verify --all` prints none for it.
 
 `tlogger discard` is a last resort, and only for a session that is not evidence. It removes the
 session for good; see [Discarding a session](discard.md).
@@ -251,8 +245,8 @@ folder.
 
 ## Keep a copy of the sums
 
-> **Note:** the sums show a later change only against a copy kept apart from the logs. Anyone who
-> can write the log folder can also rewrite `SHA256SUMS`, `SEAL` and `MANIFEST` together.
+> **Note:** the sums show a later change only against a copy kept apart from the logs.
+> [Scope](../SECURITY.md#scope) says who can rewrite them.
 
 So keep one of these in the engagement's records:
 

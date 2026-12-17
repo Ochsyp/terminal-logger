@@ -23,24 +23,13 @@ Decide this before the first terminal records.
 
 ### Install
 
-Install as the user whose terminals you record, not as root.
-[Install from a release](../README.md#install-from-a-release) gives the commands that download a
-release, check it and install it. They need no login.
-
-Install in manual mode on a first install, as those commands do, so that no terminal records
-before the log folder is set and checked. [Check the log folder](#check-the-log-folder) switches to
-auto mode afterwards. [Modes](settings.md#modes) says what each mode records.
-
-Installed in auto mode, the first terminals record into the default folder, perhaps unencrypted.
-And once `logdir=` changes, `tlogger list`, `tlogger seal` and `tlogger archive` no longer see
-those sessions.
-
-> **Warning:** `install` changes your zsh startup file, `.zshrc`. Add `--dry-run` to see the plan
-> and the change to your `.zshrc` without writing anything.
-
-On an upgrade, leave out `--mode manual`, as the README says, so that install keeps the mode in
-the config.
+[Install](../README.md#install) in the README says how and as whom to install, and
+[Install from a release](../README.md#install-from-a-release) gives the commands.
 [What install does](install.md#what-install-does) says more.
+
+They install in manual mode, since in auto mode the first terminals would record into the default
+folder, perhaps unencrypted. And once `logdir=` changes, `tlogger list`, `tlogger seal` and
+`tlogger archive` no longer see those sessions.
 
 ### Guard the volume
 
@@ -64,9 +53,9 @@ the config.
 
 3. For a volume of its own, change the `logdir=` line that `install` wrote in
    `~/.config/tlogger/config`; do not add a second. Put the `logdir_mount=` line below it, with the
-   volume's mount point, replacing any there. A key twice with different values, or a space before
-   the key or the `=`, stops every recording. With a symlink in the path, write both as the real
-   path that `readlink -f` prints:
+   volume's mount point, replacing any there. A second `logdir=` or `logdir_mount=` line with
+   another value, or a space before the key or the `=` of either, stops every recording. With a
+   symlink in the path, write both as the real path that `readlink -f` prints:
 
    ```text
    logdir=/srv/work/tlogger
@@ -83,32 +72,28 @@ the config.
    the mounted volume. Otherwise it warns and prints the `logdir_mount=` line to use in step 3.
    Under your home folder that line shows `~`: write out the full path instead.
 
-A recording refuses a log folder of another user, or one that its group or others may write. A
-recording creates a missing log folder in only two cases: the default folder with no
-`logdir_mount=` line, or a folder on the mounted `logdir_mount` volume where you may write.
-[Kill switches and refusals](settings.md#kill-switches-and-refusals) lists them.
+[Kill switches and refusals](settings.md#kill-switches-and-refusals) lists the log folders a
+recording refuses, and when it creates a missing one.
 
 ### Check the log folder
 
-Open a new terminal; in manual mode it does not record. Run `tlogger doctor` there. It changes
-nothing, and checks that the log folder is private, on encrypted storage that keeps Unix
-permissions, and on a mounted volume.
+Open a new terminal; in manual mode it does not record. Run `tlogger doctor` there.
+[Checking the log folder](settings.md#checking-the-log-folder) says what each check looks at.
 
-Each line says `ok`, `warn` with what to do, or `unknown` with what to check by hand. When every
-check is `ok`, it ends with `No warnings. Nothing was changed.` If `volume` says `warn`, put the
-line it prints in the config, as step 3 of [Guard the volume](#guard-the-volume) says. See also
-[Checking the log folder](settings.md#checking-the-log-folder).
+When every check is `ok`, it ends with `No warnings. Nothing was changed.` If `volume` says
+`warn`, put the line it prints in the config, as step 3 of [Guard the volume](#guard-the-volume)
+says.
 
 If `encryption` says `warn` or `unknown` and you do not know of an encrypted volume under the
 folder, set one up, as cryptsetup(8) and [Guard the volume](#guard-the-volume) say. Then run
 `tlogger doctor` again. Do not switch to auto before that.
 
 If `encryption` says `warn` or `unknown` only because doctor cannot see your encryption, check it
-by hand, as [The encryption check](settings.md#the-encryption-check) says. That is so for a virtual
-machine host's disk encryption, a self-encrypting drive or fscrypt. Then run `tlogger mode auto`.
+by hand, as [The encryption check](settings.md#the-encryption-check) says. Then run
+`tlogger mode auto`.
 
-Run `tlogger mode auto` once every check is `ok`. It first runs the recorder's smoke test, and
-leaves the config as it is when the test fails. It applies to the terminals opened afterwards.
+Run `tlogger mode auto` once every check is `ok`. When its smoke test fails, the mode stays manual,
+as [Modes](settings.md#modes) says.
 
 ### Check it
 
@@ -131,8 +116,6 @@ job in place of `acme`. Run it in any terminal, for example the test terminal be
 A terminal opened just for it records into the log folder itself; end it with `exit` afterwards.
 [Engagements](recording.md#engagements) says more.
 
-- Its sessions then go into a folder of their own in the log folder, with their own `MANIFEST`.
-- A name has letters, digits, `.`, `_` and `-`, and starts with a letter or a digit.
 - A terminal that records already keeps its session where it started, so open a new one.
 - Run `tlogger doctor` again: it checks the engagement folder too.
 
@@ -140,14 +123,9 @@ A terminal opened just for it records into the log folder itself; end it with `e
 
 ### Work as usual
 
-Each new terminal is its own session: a folder named after the UTC time it started. Everything
-inside it is recorded: `sudo` and `ssh`, nested shells and reverse shells, and programs that take
-over the screen. The journal `commands.tsv` notes each command with its start time in UTC, its
-folder and its exit status. The prompt shows the UTC time and the VPN address.
-
-Each command's start time also goes into the recording itself, without showing on the screen. It
-appears as a stamp line in the transcript. [What is recorded](recording.md#what-is-recorded) and
-[Stamps](recording.md#stamps) say more.
+Each new terminal records a session of its own. [What is recorded](recording.md#what-is-recorded),
+[The command journal](recording.md#the-command-journal) and [Stamps](recording.md#stamps) say what
+a session holds.
 
 ### Pause for anything private
 
@@ -173,15 +151,9 @@ For longer private work, open a terminal that does not record, outside any recor
 
 ### Watch the prompt
 
-| Prompt | Colour | Means |
-|---|---|---|
-| `REC` | green | this terminal is recorded |
-| `NOREC` | red | this terminal is not recorded |
-| `EXT` | cyan | another recorder records it |
-
-When a recording cannot start, the terminal says why in red and stays usable. Fix the cause, or
-record by hand with `tlogger start`.
-[Kill switches and refusals](settings.md#kill-switches-and-refusals) lists the causes.
+[The prompt segment](recording.md#the-prompt-segment) says what `REC`, `NOREC` and `EXT` mean.
+When a recording cannot start, the terminal says why in red;
+[What can go wrong](../README.md#what-can-go-wrong) says what to do.
 
 ## After the engagement
 
@@ -200,13 +172,10 @@ command takes the newest session, often this terminal's own.
 | `tlogger show <id>` | pages that transcript, and renders it first when needed |
 | `tlogger replay <id>` | plays the session back at its recorded pace |
 
-In a replay, Space pauses, Up and Down change the speed, Ctrl+C stops, and Ctrl+Z suspends it
-until `fg`. `--speed 2` plays it twice as fast, and `--maxdelay 1` shortens every pause to at most
-a second.
-
-For a session that `tlogger list` shows as `unknown`, `show` keeps no transcript, while `render`
-writes one; see [A session without a recorder file](#a-session-without-a-recorder-file).
-[Render and show](viewing.md#render-and-show) says more.
+For an `unknown` session, use `tlogger show <id>` or `tlogger render --stdout <id>`, never
+`tlogger render <id>`: see [A session without a recorder file](#a-session-without-a-recorder-file).
+[Render and show](viewing.md#render-and-show) says more, and [replay](viewing.md#replay) lists
+its keys and options.
 
 ### Close the engagement
 
@@ -225,11 +194,8 @@ writes one; see [A session without a recorder file](#a-session-without-a-recorde
 
 ### Check the seals
 
-- A session ended with `exit`, Ctrl+D or `tlogger stop` is sealed; its terminal printed the sum.
-- One whose window was closed, or that ended unexpectedly in another way, is not sealed yet.
-- `tlogger list` shows every session and its state.
-
-1. In the new terminal, run `tlogger seal --all`. It seals the ended sessions not sealed yet.
+1. In the new terminal, run `tlogger seal --all`. It seals the ended sessions not sealed yet;
+   [How a session is sealed](sealing.md#how-a-session-is-sealed) says which those are.
 2. Run `tlogger verify --all`. It prints each session's verdict between its id and its folder.
 
 For every line, in any folder, that says something other than `ok` or `pruned`, see
@@ -239,27 +205,23 @@ Go on when every acme line says `ok`. If a line cannot become `ok` (`unknown`, `
 `unsealed` with no fix), note it in the engagement's records and go on. [Archive the
 engagement](#archive-the-engagement) says what to do about it.
 
-Then copy the engagement folder's `MANIFEST` to the engagement's records, away from the logs. Only
-that copy can show that the logs were changed afterwards. The log folder's `MANIFEST` holds the
-sessions without an engagement. [Seal, verify and list](sealing.md#seal-verify-and-list) and
+Then copy the engagement folder's `MANIFEST` to the engagement's records, away from the logs.
+The log folder's `MANIFEST` holds the sessions without an engagement.
+[Seal, verify and list](sealing.md#seal-verify-and-list) and
 [Keep a copy of the sums](sealing.md#keep-a-copy-of-the-sums) say more.
 
 ### A session without a recorder file
 
-`unknown` in `tlogger list` or `tlogger verify --all` means a session without a recorder file: it
-can never be sealed. Look at it only in a terminal that is not recorded, and never use
-`tlogger render` on it without `--stdout`.
+`unknown` in `tlogger list` or `tlogger verify --all` means a session without a recorder file.
 [A session without a recorder file](discard.md#a-session-without-a-recorder-file) says how to look
 at it without changing it, and how to decide by the engagement's rules whether to discard or keep
 it.
 
 ### Keep the evidence
 
-The evidence is `output.raw` with `timing` (what the terminal showed, and when). Keep `input.raw`
-and `commands.tsv` unchanged with it; the seal and the archive cover all four. The transcript is
-derived from the evidence, and its first line says so.
-
-- Do not edit the logs; once sealed, they are read-only.
+- Do not edit `output.raw`, `timing`, `input.raw` or `commands.tsv`: the seal and the archive
+  cover all four. [Render and show](viewing.md#render-and-show) says which of them are the
+  evidence.
 - Do not move a session into another folder: `verify` then says `changed` for it.
   [Moving a session](sealing.md#moving-a-session) says how to fix that.
 
@@ -274,20 +236,17 @@ Pack the engagement into one archive, from the new terminal:
 tlogger archive acme
 ```
 
-- It writes a `.tar.gz` and its `.sha256` file into `.archive` in the log folder.
-- It checks the archive, and prints its SHA-256. Keep that sum with the engagement's records,
-  apart from the logs.
-- It refuses while a session of acme is still recorded, or is not sealed or not `ok`, and says
-  what to do.
-- `tlogger archive --verify FILE` checks the archive again at any time, without unpacking it.
+It writes the archive into `.archive` in the log folder, checks it and prints its SHA-256. Keep
+that sum with the engagement's records, apart from the logs.
 
 > **Warning:** The archive holds every password typed, in cleartext, and lies on the same volume
 > as the logs. Copy it to the engagement's encrypted storage, or hand it over encrypted, as the
 > contract says.
 
 When a session of acme stays `unknown`, `changed` or `unsealed`, see
-[What to do about a verdict](sealing.md#what-to-do-about-a-verdict). archive's message names an
-`--older-than DAYS` that leaves it out, or says that none fits, as
+[What to do about a verdict](sealing.md#what-to-do-about-a-verdict). For an `unsealed` one,
+archive says that `tlogger seal --all` seals it. For an `unknown` or a `changed` one, its message
+names an `--older-than DAYS` that leaves it out, or says that none fits, as
 [Picking DAYS](discard.md#picking-days) explains. When none fits, keep the engagement folder as it
 is, without an archive, and note it in the engagement's records.
 
@@ -296,7 +255,7 @@ say more.
 
 ### When the retention period ends
 
-The contract says how long you keep the logs; tlogger removes none by itself. When the time comes:
+When the retention period that the contract sets ends:
 
 1. Run `tlogger prune acme --archive FILE`, with the archive you made. It removes nothing yet. It
    prints one line per session: `remove`; `finish`, for a session an earlier prune cut short; or

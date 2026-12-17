@@ -156,11 +156,11 @@ You need Linux with these installed:
 
 - zsh, util-linux, mawk, gawk, `less`;
 - `python3`, `python3-pyte`;
-- tmux and GNU screen.
+- tmux and GNU screen, for `tests/stamp-terminals.bats` alone.
 
-Run the untagged tests as yourself, then the root tests as root. Run the second command even when
-the first fails, as CI runs both. Run the first command as a non-root user: a run as root fails
-the untagged tests by design.
+Run the untagged tests as a non-root user, as [Requirements and skips](#requirements-and-skips)
+says, then the root tests as root. Run the second command even when the first fails, as CI runs
+both.
 
 ```bash
 TLOGGER_CI=1 bats --filter-tags '!root' tests/;
@@ -170,11 +170,8 @@ sudo env TLOGGER_CI=1 bats --filter-tags root tests/
 CI's `test` stage runs `ci/test`. So can any x86_64 Linux machine with docker: `bash ci/test`;
 the ShellCheck it installs is built for x86_64 only. It tests HEAD, so commit first.
 
-`ci/test` starts the pinned `kalilinux/kali-rolling` container. There `ci/kali-suite` installs:
-
-- zsh, util-linux, mawk, gawk, `less`, `python3`, `python3-pyte`;
-- bats and ShellCheck 0.12.0;
-- tmux and GNU screen, for `tests/stamp-terminals.bats` alone.
+`ci/test` starts the pinned `kalilinux/kali-rolling` container. There `ci/kali-suite` installs the
+packages above, plus bats and ShellCheck 0.12.0.
 
 The suite, the zsh-based tests included, runs there in the two runs above, the first as a non-root
 user. The stage fails when:
@@ -345,7 +342,7 @@ followed by SIGSTOP.
 The kernel's stop needs SIGTTOU at its default and unblocked in the whole job:
 
 - With SIGTTOU ignored or blocked when the filter starts, it takes no Ctrl+Z at all. The same holds
-  with SIGTSTP ignored.
+  with SIGTSTP ignored or blocked: an ignored one stays ignored, and a blocked one never arrives.
 - When the call fails while the filter does not own the terminal, as when its shell has gone, it
   ends. It writes neither the rest of the replay nor the restore sequence.
 

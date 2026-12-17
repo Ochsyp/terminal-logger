@@ -22,6 +22,8 @@ Each version is the GitHub release `vX.Y.Z`.
 - The guide links to the README for the commands that download, check and install a release, and
   the user pages say most things in one place. The README says which commands need
   `timeout`, and CONTRIBUTING has a Test data section, as the pull request template expects.
+- The documents say less twice: about 60 repeated passages now link to the one place that holds
+  them. docs/settings.md says what tlogger does with a config it cannot trust.
 - `VERSION` is `1.0.2-dev` after the release of 1.0.1, so an install from a checkout of `main`
   names a development version again.
 

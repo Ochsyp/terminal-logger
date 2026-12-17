@@ -41,7 +41,7 @@ never runs it.
 | Key | Values | Default |
 |---|---|---|
 | `mode` | `auto` or `manual` | `manual` |
-| `logdir` | An absolute path; the logs there hold passwords in cleartext, see [Where the logs go](#where-the-logs-go) | `~/.local/state/tlogger/sessions` |
+| `logdir` | An absolute path; see [Where the logs go](#where-the-logs-go) before you change it | `~/.local/state/tlogger/sessions` |
 | `logdir_mount` | The absolute path where the volume that holds the log folder is mounted; empty for no such check (see below) | empty |
 | `engagement` | The name of the engagement, as [Engagements](recording.md#engagements) describes; empty for none | empty |
 | `record_input` | `yes`, or `no` to write no `input.raw` | `yes` |
@@ -50,17 +50,15 @@ never runs it.
 | `record_tmux` | `yes`, or `no` so that a tmux pane does not record itself in auto mode | `yes` |
 | `prompt` | `on`, or `off` for no segment in the prompt | `on` |
 | `prompt_time` | `readable` for the time as `2026-11-11 10:00:00 UTC` in the prompt, or `iso` for `2026-11-11T10:00:00Z` | `readable` |
-| `stamp` | `hidden`, `on` or `off` (see below) | `hidden` |
+| `stamp` | `hidden`, `on` or `off`, as [Stamps](recording.md#stamps) describes | `hidden` |
 | `stamp_vpn` | `on`, or `off` to keep the VPN list out of the stamps, the segment, the journal and `tlogger status` | `on` |
 | `vpn_ifaces` | The patterns of the VPN interface names, separated by spaces or commas (see below) | `tun* wg* tap*` |
 | `history_timestamps` | `yes` to turn on zsh's `extended_history` | `no` |
 
-Details of three keys:
+Details of two keys:
 
 - `logdir_mount`: with it set, a recording refuses while that volume is not mounted, or does not
   hold the log folder. [Where the logs go](#where-the-logs-go) says why.
-- `stamp`: `hidden` keeps a stamp in the recording, not on the screen, as each recorded command
-  starts. `on` prints it on the screen as well. `off` writes none.
 - `vpn_ifaces`: each pattern is made of letters, digits, `_`, `.`, `-` and the wildcard `*`.
 
 ### Overrides from the environment
@@ -99,9 +97,9 @@ the wrong folder, would go unnoticed:
 The red notice names the fault. For the last three it also names the file, and the line if there
 is one. When a bad line stops recordings, its warning says so.
 
-If tlogger cannot trust the config (a symlink, not a regular file, another user's, unreadable, or
-in a folder you cannot search), it ignores the file and uses the defaults. The mode is then
-manual, so new terminals do not record; each shows a warning.
+A config that tlogger cannot trust, as in the second item above, is not read. Each new terminal
+shows a warning, and the defaults apply, so the mode is manual unless `TLOGGER_MODE` sets it.
+A recording that starts anyway, through `tlogger start` or `TLOGGER_MODE=auto`, is refused.
 
 ### Stricter commands
 
@@ -110,8 +108,8 @@ Other commands are stricter. These faults are an error for them:
 - an invalid `mode`, `logdir`, `logdir_mount` or `engagement`;
 - a line that is not `key=value`;
 - a repeated key;
-- a config that is a symlink, not a regular file, another user's or unreadable, or that lies in a
-  folder you cannot search.
+- a config that tlogger cannot trust, as the second item of [Invalid values](#invalid-values)
+  lists.
 
 The commands:
 
@@ -238,8 +236,8 @@ What auto mode does then, [Auto mode](recording.md#auto-mode) describes.
 > - a log folder that a recording created there before.
 >
 > Set `logdir_mount` to the volume's mount point, as in `logdir_mount=/srv/work` with
-> `logdir=/srv/work/tlogger`. A recording, in auto mode too, then refuses while that volume is not
-> mounted.
+> `logdir=/srv/work/tlogger`. [The config file](#the-config-file) says what a recording then
+> refuses.
 >
 > tlogger compares as text. `logdir_mount` must be a mount point exactly as the kernel lists it,
 > a real path. The log folder must start with `logdir_mount` as written. When its path runs through
