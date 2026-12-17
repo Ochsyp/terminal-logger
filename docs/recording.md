@@ -23,7 +23,7 @@ In a zsh terminal with the plugin loaded:
 | Command | What it does |
 |---|---|
 | `tlogger start` | Records this terminal: runs util-linux `script` in the foreground with a new zsh inside it |
-| `tlogger stop` | Pauses: ends the recording and returns to the shell that started it |
+| `tlogger stop` | Pauses, as [tlogger start and stop](#tlogger-start-and-stop) describes |
 | `tlogger status` | Shows this terminal's state and session, the plugin version, the settings and the VPN list; see the list below |
 | `tlogger mode` | Prints or sets the mode, as [Modes](settings.md#modes) describes |
 | `tlogger engagement` | Prints the engagement; `tlogger engagement NAME` sets it and `tlogger engagement --none` clears it, as [Engagements](#engagements) describes |
@@ -95,9 +95,6 @@ stateDiagram-v2
    shell then stays `NOREC`. A later `zsh`, `exec zsh` or `source ~/.zshrc` in the same terminal
    runs the checks again and records it as a new terminal does.
 
-A shell whose terminal is recorded already, such as a `zsh` started in a recording, is a skip
-case too. It does not start a second recording and shows `REC` or `EXT` instead of `NOREC`.
-
 If the rc started the recording, or tried to, and the terminal stays open, the rest of the rc
 then loads in the `NOREC` shell, which is not recorded.
 [Kill switches and refusals](settings.md#kill-switches-and-refusals) describes what refuses a
@@ -160,8 +157,8 @@ since a recording there would nest one recorder in another.
 `tlogger start` records the terminal it runs in, in either mode. It resumes after a pause, in a
 new session.
 
-`tlogger stop` in the recorded shell ends the recording. It returns to the shell where
-`tlogger start` ran, which is not recorded, with the paused notice.
+`tlogger stop` in the recorded shell ends the recording. It returns to the shell that started
+the recording, which is not recorded, with the paused notice.
 
 `tlogger stop` works only in the shell that the recording started, also after `exec zsh` there. It
 does not work while that shell has running or suspended jobs. In a nested shell or a subshell it
@@ -187,8 +184,8 @@ util-linux `script` writes the logs, with its options `--log-in`, `--log-out` an
 | `recorder`, `started`, `exited`, `stop-requested` | Markers: which `script` process recorded, and how the recording began and ended |
 | `transcript.txt` | Once `tlogger render` or `tlogger show` has made it: the plain-text transcript, derived from `output.raw` and `timing`, as [The transcript](viewing.md#the-transcript) describes |
 
-> **Warning:** `input.raw` holds every password typed in the terminal in cleartext, and
-> `output.raw` holds every secret shown.
+[Where the logs go](settings.md#where-the-logs-go) warns what these files hold, and where to keep
+them.
 
 These use UTC:
 
@@ -226,8 +223,8 @@ The rules:
   which [The config file](settings.md#the-config-file) describes. `--none` leaves the line empty.
 - It refuses a config with an error, apart from an invalid `engagement` line, which `--none` or a
   new name replaces.
-- It creates no folder. The first recording creates the engagement folder with mode 0700.
-- A folder that exists already is used as it is, after the same checks as on the log folder.
+- It creates no folder. The first recording creates the engagement folder, after the checks in
+  [Kill switches and refusals](settings.md#kill-switches-and-refusals).
 - An exported `TLOGGER_ENGAGEMENT` wins over the config in the shell that has it, and
   `tlogger engagement` notes that.
 

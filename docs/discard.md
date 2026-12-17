@@ -25,7 +25,7 @@ sessions it takes, when it refuses, and how it removes a session.
 A sealed session can be archived. So when an `unsealed` session may be evidence, seal it and keep
 it.
 
-`tlogger discard` removes either kind for good:
+`tlogger discard` takes either kind:
 
 ```bash
 tlogger discard 20261112T100000Z-a1B2c3
@@ -71,9 +71,8 @@ Then decide by the engagement's rules:
 - If they allow you to destroy it, run `tlogger discard <id>`. It is gone for good, and no archive
   holds it. The engagement folder can then be archived.
 - If they say to keep it, or you are not sure, do not discard it. Keep the engagement folder as it
-  is and note the session in the engagement's records. `--older-than DAYS` leaves out the
-  sessions of the last DAYS days. So `tlogger archive acme --older-than DAYS` can archive the other
-  sessions only if this session is the newest one. See [Archiving](retention.md#archiving).
+  is and note the session in the engagement's records. To archive the other sessions, see
+  [Picking DAYS](#picking-days).
 
 For a second copy, copy its folder with `cp -a` to encrypted storage outside the log folder. Never
 copy it to an unencrypted folder: it holds every password typed. The copy has no seal. In the log
@@ -81,10 +80,9 @@ folder or an engagement folder, it would count as one more session.
 
 ## Sessions that prune keeps
 
-`prune` removes all the selected sessions or none. A session it keeps, such as an `unknown` or a
-`changed` one, stops the whole run. prune's last line then names an `--older-than DAYS` that leaves
-it out, as archive's message does for an `unknown` or a `changed` session.
-[Picking DAYS](#picking-days) says what that DAYS does.
+A session that prune keeps, or that archive refuses, such as an `unknown` or a `changed` one,
+stops the whole run, as [When prune removes a session](retention.md#when-prune-removes-a-session) says. The two
+sections below show how to leave it out, or remove it by hand.
 
 ### Picking DAYS
 
@@ -94,9 +92,9 @@ Pick DAYS so that the sessions you want to leave out started within the last DAY
 all the others started before that. Check the selection with the dry run of `prune`, which
 removes nothing.
 
-`--older-than DAYS` leaves a session out only with every later session. So for the oldest
-session, archive and prune say that no DAYS fits. For any other, they name the smallest DAYS that
-leaves it out now, with no margin.
+`--older-than DAYS` leaves a session out only with every later session. So it takes all the
+others only when that session is the newest. For the oldest session, archive and prune say that
+no DAYS fits. For any other, they name the smallest DAYS that leaves it out now, with no margin.
 
 DAYS is a whole number, so the cut-off moves back from now in steps of 24 hours. The cut-off also
 moves with the clock. So a run some time later may take the session again and refuse; it then
@@ -107,8 +105,7 @@ no DAYS fits today. One fits within the next 24 hours.
 
 ### Removing sessions by hand
 
-Use this when prune still keeps a session you cannot leave out, or when there is no archive. The
-retention steps of [the guide](guide.md#when-the-retention-period-ends) then skip their step 3.
+Use this when prune still keeps a session you cannot leave out, or when there is no archive.
 
 1. Check the archive, if there is one, with `tlogger archive --verify FILE`.
 2. Remove each session folder you may destroy with `rm -rf -- <folder>`. Never remove one you
@@ -201,8 +198,7 @@ The steps, in order:
 5. Append a line to `PRUNED`.
 6. Remove the files, then the empty folder.
 
-Each step stops discard with exit 1 when it fails. Outside a terminal, a missing `--confirm ID`
-stops it with exit 2 before step 1. Nothing is removed before step 6.
+Each step stops discard with exit 1 when it fails. Nothing is removed before step 6.
 
 ### Showing and confirming
 
@@ -228,7 +224,7 @@ How you confirm:
 |---|---|
 | on a terminal | it says `this cannot be undone` and asks you to type the session's id |
 | any run | `--confirm ID` gives that answer without the question |
-| outside a terminal | `--confirm ID` is needed, or discard exits 2 |
+| outside a terminal | `--confirm ID` is needed, or discard exits 2 before step 1 |
 
 Any other id exits 1 with `tlogger: nothing changed`.
 

@@ -26,11 +26,6 @@ destroy them. These commands help:
 | `tlogger prune ENGAGEMENT\|--none --archive FILE [--older-than DAYS] [--delete [--confirm NAME]]` | Removes the sessions of one folder that FILE holds with the same sums. See [Pruning](#pruning) |
 | `tlogger discard SESSION [--confirm ID]` | Removes one session that is not sealed. See [discard](discard.md) |
 
-- **prune:** FILE must be a checked archive of that folder. prune removes all the sessions or
-  none, once you confirm the folder's name. Without `--delete`, it only shows them.
-- **discard:** it removes one session that is `unsealed` or `unknown`. It shows the session
-  first, and removes it once you confirm its id.
-
 `archive` and `prune` take one folder: `ENGAGEMENT`, an engagement folder of the log folder, or
 `--none` for the sessions directly in the log folder. They have no default folder, and never use
 the engagement in the config. [What you need](../README.md#what-you-need) in the README says what
@@ -46,8 +41,7 @@ not hold the log folder. So no copy lands on the disk beneath.
 
 End every terminal that records into the folder first, with `exit` or Ctrl+D, or run
 `tlogger stop` there. archive refuses a session that a terminal still records into (`recording`).
-It also refuses one that a closed window left `unsealed`; `tlogger seal --all` seals it. So run
-`tlogger archive` in a terminal that does not record into the folder.
+So run `tlogger archive` in a terminal that does not record into the folder.
 
 ```bash
 tlogger archive acme
@@ -82,13 +76,14 @@ tlogger: the archive lies on the same volume as the logs; copy it to encrypted s
 - Their owner is 0, with no user name, so that the archive does not name your account.
 
 archive reads the archive back through the check of `--verify` before it keeps it. Only then
-does it print its SHA-256. Keep that sum apart from the logs, as you keep the seal's.
+does it print its SHA-256.
 
 ### When archive refuses
 
 archive refuses, and writes nothing, when a session is not `ok`, and says what to do. For
-`unsealed`: `tlogger seal --all`. For `unknown` and `changed`: the `--older-than DAYS` that leaves
-it out with every later session, or, for the oldest, that none fits. No session: exit 3.
+`unsealed`, as a closed window leaves a session: `tlogger seal --all`. For `unknown` and
+`changed`: the `--older-than DAYS` that leaves it out with every later session, or, for the
+oldest, that none fits. No session: exit 3.
 
 It also refuses:
 
@@ -179,17 +174,22 @@ flowchart TD
 ```
 
 1. When no session is selected, prune exits 3 before it checks FILE, and nothing changes.
-   Otherwise it checks FILE and every selected session, and prints its plan.
+   Otherwise it checks FILE, and exits 1 when FILE fails. Then it checks every selected session,
+   and prints its plan.
 2. When one session is kept, it refuses the whole run and exits 1.
-3. Without `--delete`, the dry run ends there. It exits 0.
+3. Without `--delete`, the dry run ends there. It exits 0, but the real run may still stop at
+   step 5.
 4. With `--delete`, you confirm the folder's name. A wrong name exits 1, and nothing changes.
    Outside a terminal, `--delete` needs `--confirm NAME`, or prune exits 2 before step 1.
 5. prune checks FILE again and flushes it. When FILE changed or is gone, or cannot be flushed,
    prune removes nothing.
 6. For each session, oldest first, prune checks the session and FILE again. When either changed,
-   it exits 1, and this and later sessions stay. Otherwise it appends and flushes the `PRUNED`
-   line, unlinks the files with `SEAL` last, and removes the folder with `rmdir`. When the line
-   cannot be flushed, prune exits 1, and this session and the later ones stay whole. When a file
+   it exits 1, and this and later sessions stay.
+7. Otherwise, for a `remove` session, it appends its `PRUNED` line, flushes it to the disk and
+   prints it. When the line cannot be flushed, prune exits 1, and this session and the later ones
+   stay whole. For a `finish` session, it prints the line that `PRUNED` already holds.
+8. It removes the files that `SHA256SUMS` lists, `transcript.txt`, `SHA256SUMS` and `SEAL` last,
+   each by its own name with `unlink`; for `finish`, it passes over those already gone. Then it removes the empty folder with `rmdir`. When a file
    cannot be removed, prune exits 1: [a prune cut short](#a-prune-cut-short).
 
 ### The dry run
@@ -207,9 +207,8 @@ tlogger prune acme --archive ~/.local/state/tlogger/sessions/.archive/acme-20261
 20261114T080000Z-g7H8i9  keep: it holds transcript.txt.part, which the seal does not cover
 ```
 
-The third session is kept: a `transcript.txt.part` is what a render that did not finish left.
-Remove it and run the dry run again; `render` also refuses until you remove it (see
-[render](viewing.md#render)).
+The third session is kept: a `transcript.txt.part` is what a render that did not finish left
+(see [render](viewing.md#render)). Remove it and run the dry run again.
 
 A last line, `stays:`, names what stays: the folder, its `MANIFEST` and `PRUNED`, every session
 not listed, and `.archive`.
@@ -234,15 +233,9 @@ prune removes a session only when all of these hold:
 - You may write in its folder and search it. prune never runs `chmod`, so a session folder of
   mode 0500 is kept when the plan is made.
 
-It is all or nothing: when one session is kept, prune refuses the whole run and exits 1. Its last
-line names an `--older-than DAYS`, as [Picking DAYS](discard.md#picking-days) describes. Or make a
-new archive. Remove a kept `transcript.txt.part` and run the dry run again.
-
-A dry run exits:
-
-- 0 when `--delete` would go ahead. The real run may still stop if FILE cannot be flushed.
-- 1 when a session is kept or FILE fails its check.
-- 3 when there is no session to take.
+When one session is kept, prune refuses the whole run and exits 1. Its last line names an
+`--older-than DAYS`, as
+[Picking DAYS](discard.md#picking-days) describes. Or make a new archive.
 
 ### Which FILE prune takes
 
@@ -268,9 +261,7 @@ type the folder's name: the engagement, or for `--none` the last part of the log
 > gone from the folder, but not from the disk. See [What cannot be undone](#what-cannot-be-undone)
 > and [Removing is not destroying](#removing-is-not-destroying).
 
-- `--confirm NAME` gives that answer without the question.
-- Outside a terminal, `--delete` needs `--confirm`, or prune exits 2.
-- Any other name exits 1, and nothing changes.
+`--confirm NAME` gives that answer without the question.
 
 Then prune looks at FILE again, as it is about to be the only copy:
 
@@ -278,19 +269,13 @@ Then prune looks at FILE again, as it is about to be the only copy:
 2. It asks the system to drop what the cache holds of FILE.
 3. It compares the SHA-256 of FILE with the one it checked.
 
-When FILE changed or is gone, or cannot be flushed, prune removes nothing. Where the file system
-cannot flush, copy FILE to another disk, and prune with that copy. Before it removes a session,
-prune compares the device, inode, size and times of FILE, and stops when they changed.
+When FILE fails this, step 5 of [Pruning](#pruning) applies. Where the file system cannot flush,
+copy FILE to another disk, and prune with that copy. Before it removes a session, prune compares
+the device, inode, size and times of FILE, and stops when they changed.
 
-prune works on one session at a time, oldest first. While it does, it holds off HUP, INT, PIPE,
-QUIT and TERM. So a pager on its output that you quit early stops nothing. For each session,
-prune:
-
-1. checks the session again;
-2. appends its line to `PRUNED`, flushes it to the disk and prints it;
-3. removes the files that `SHA256SUMS` lists, `transcript.txt`, `SHA256SUMS` and `SEAL` last, each
-   by its own name with `unlink`;
-4. removes the empty folder with `rmdir`.
+prune then works on one session at a time, oldest first, as steps 6 to 8 of [Pruning](#pruning)
+list. While it does, it holds off HUP, INT, PIPE, QUIT and TERM. So a pager on its output that you
+quit early stops nothing.
 
 It never uses `rm -r` or a glob, and follows no symlink. When it is done, it names the number of
 sessions it removed and the `PRUNED` file that records them.

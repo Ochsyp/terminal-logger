@@ -35,14 +35,10 @@ its commands with the current one.
 
 ## Install from a checkout
 
-For development, install from a checkout of this repository in the same way. This changes your
-`.zshrc`, as [What install does](#what-install-does) shows; it asks first.
-
-```bash
-bin/tlogger install --mode manual
-```
-
-A checkout installs under the version in `VERSION`:
+A checkout of this repository installs as
+[Install from a checkout](../README.md#install-from-a-checkout) shows. Like a release, it changes
+your `.zshrc` and asks first, as [What install does](#what-install-does) shows. It installs under
+the version in `VERSION`:
 
 - On `main` it ends in `-dev`. Right after a release is merged, it names that release, until the
   next pull request raises it. So a checkout rarely names a released version.
@@ -99,9 +95,6 @@ if [[ -r "$HOME/.local/share/tlogger/current/lib/tlogger.zsh" ]]; then source "$
 # <<< tlogger <<<
 ```
 
-`install` keeps a copy of the rc before each change, in `rc-backups/` (see
-[The files and folders](#the-files-and-folders)).
-
 ### Check it works
 
 In a new zsh terminal, `tlogger status` names the plugin version and shows whether the terminal is
@@ -128,16 +121,15 @@ The state folder holds:
   It is never pruned.
 - `sessions/`, the default log folder.
 
-The log folder holds the logs. By default it is `sessions/` in the state folder, and all of the
-following move with `logdir`:
+The log folder holds the logs. All of the following move with `logdir`:
 
 - A folder for each engagement.
 - One `MANIFEST` and at most one `PRUNED`, in the log folder and in each engagement folder.
 - `.archive/`, for the archives.
 
-> **Warning:** The logs and archives hold everything typed and shown in a recorded terminal,
-> passwords included, in cleartext. [Where the logs go](settings.md#where-the-logs-go) says how to
-> keep them safe.
+The logs and archives hold passwords in cleartext.
+[Where the logs go](settings.md#where-the-logs-go) and [Archiving](retention.md#archiving) say how
+to keep them safe.
 
 `install` takes the write permission of group and others from the folders and files of the code.
 
@@ -170,9 +162,10 @@ When that line is an older logger's block, see the next section.
 
 ## Moving from an older logger
 
-`install` refuses while an older logger's block in the rc runs `script`. One command:
+`install` refuses while an older logger's block in the rc runs `script`. One `install` command,
+with `--remove-block` as below:
 
-- takes that block out;
+- takes the older logger's block out;
 - adds the tlogger block in the same write;
 - moves the older logger's stale backup into a private folder.
 

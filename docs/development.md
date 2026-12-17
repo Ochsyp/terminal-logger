@@ -158,9 +158,9 @@ You need Linux with these installed:
 - `python3`, `python3-pyte`;
 - tmux and GNU screen.
 
-Run the untagged tests as yourself, then the root tests as root. Run the second command even when
-the first fails, as CI runs both. Run the first command as a non-root user: a run as root fails
-the untagged tests by design.
+Run the untagged tests as a non-root user, as [Requirements and skips](#requirements-and-skips)
+says, then the root tests as root. Run the second command even when the first fails, as CI runs
+both.
 
 ```bash
 TLOGGER_CI=1 bats --filter-tags '!root' tests/;

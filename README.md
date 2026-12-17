@@ -34,7 +34,7 @@ The [releases](https://github.com/Ochsyp/terminal-logger/releases) name the curr
 | `scriptreplay` | for `tlogger replay` only; Kali installs it |
 | `python3-pyte` (`sudo apt install python3-pyte`) | for `tlogger render` and `tlogger show` only |
 | `timeout`, from coreutils | for the `tlogger` commands that find the log folder, such as `install`, `doctor`, `list` and `show`; Kali installs it |
-| Encrypted storage for the logs, such as a LUKS volume | the logs hold every password typed |
+| Encrypted storage for the logs, such as a LUKS volume | the warning below says why |
 
 > **Warning:** the logs hold secrets in cleartext: every password typed in a recorded terminal,
 > and every key, token or hash it showed. Keep them on encrypted storage that only you can read.
@@ -42,8 +42,7 @@ The [releases](https://github.com/Ochsyp/terminal-logger/releases) name the curr
 
 ## Install
 
-Install as the user whose terminals are to be recorded, not as root, on your own machine, not on a
-host that others use.
+Install as the user whose terminals are to be recorded, not as root.
 
 > **Warning:** install changes your zsh startup file, `${ZDOTDIR-$HOME}/.zshrc` (usually
 > `~/.zshrc`). It adds a block of four lines at the top, or updates an existing block where it
@@ -126,8 +125,8 @@ For development, install from a checkout of this repository in the same way:
 bin/tlogger install --mode manual
 ```
 
-A checkout installs under the version in `VERSION`, which on `main` ends in `-dev`, as
-[Install from a checkout](docs/install.md#install-from-a-checkout) explains.
+[Install from a checkout](docs/install.md#install-from-a-checkout) says which version a checkout
+installs under.
 
 ## Use it
 
