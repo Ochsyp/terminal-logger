@@ -90,6 +90,7 @@ cd terminal-logger-X.Y.Z &&
 ```
 
 Install shows the change to `.zshrc` as a diff and asks before it writes; `--dry-run` writes nothing.
+Outside a terminal, pass both `--mode` and `--yes`.
 
 - `--mode manual` records only after `tlogger start`. `--mode auto` records every new terminal as
   its shell starts. Install in manual mode, so that nothing records before the log folder is
@@ -129,39 +130,21 @@ A checkout installs under the version in `VERSION`, which on `main` ends in `-de
 Check the log folder before anything records:
 
 1. Open a new terminal after the install. In manual mode it does not record yet.
-2. Run `tlogger doctor`. It checks that the log folder lies on mounted, encrypted, private
-   storage, and changes nothing. It ends with `No warnings. Nothing was changed.` when every check
-   is `ok`.
-3. If the encryption check says `warn` or `unknown`, do not switch yet. Put the logs on an
-   encrypted volume of their own first, such as a LUKS volume. Creating one needs root, and
-   tlogger does not do it: your distribution's documentation shows the steps. Stay in manual mode
-   until then.
-4. The default log folder is `~/.local/state/tlogger/sessions`; the first line of `tlogger doctor`
-   prints the one in use. Create the log folder on the volume and point `logdir=` at it, as
-   [Guard the volume](docs/guide.md#guard-the-volume) says. Then set `logdir_mount=` to the
-   volume's mount point, so that a recording refuses while the volume is not mounted:
+2. Run `tlogger doctor`. It checks that the log folder lies on mounted, encrypted, private storage,
+   and changes nothing. Its first line names the log folder, by default
+   `~/.local/state/tlogger/sessions`. It ends with `No warnings. Nothing was changed.` when every
+   check is `ok`.
+3. If a check says `warn` or `unknown`, stay in manual mode and follow
+   [Before the engagement](docs/guide.md#before-the-engagement). It says how to put the logs on an
+   encrypted volume of their own, and what to write into the config, `~/.config/tlogger/config`.
+   It also says what to do when doctor cannot see your encryption.
 
-   ```text
-   logdir=/srv/work/tlogger
-   logdir_mount=/srv/work
-   ```
-
-   When the path runs through a symlink, write both with the real path, as `readlink -f` prints
-   it. [Where the logs go](docs/settings.md#where-the-logs-go) explains it.
-
-   > **Warning:** keep the volume mounted until the recordings have ended. The check runs only as
-   > a recording starts, not during one.
-5. Run `tlogger doctor` again. If its `volume` line warns and prints a `logdir_mount=` line, put
-   that line in the config. If a `logdir_mount=` line is there already, replace it, since a second
-   one with another value stops every recording. Under your home folder the printed line shows
-   `~`; write the full path instead.
-6. Doctor cannot see some encryption, such as a virtual machine's host disk encryption, a
-   self-encrypting drive or fscrypt. If yours is one of them, check it by hand as
-   [The encryption check](docs/settings.md#the-encryption-check) says.
-7. When every check is `ok`, or you checked the encryption by hand, run `tlogger mode auto`. It
-   first runs a [smoke test](docs/install.md#the-smoke-test) of `script`. When the test fails, with
-   exit 1, the mode stays manual: fix `script`, or keep manual mode.
-8. Set the engagement with `tlogger engagement NAME` before you open the job's first terminal, as
+   > **Warning:** Do not run `tlogger mode auto` while a check says `warn` or `unknown`. Every new
+   > terminal would then record passwords onto storage that may not be encrypted.
+4. When every check is `ok`, or you checked the encryption by hand as the guide says, run
+   `tlogger mode auto`. It first runs a [smoke test](docs/install.md#the-smoke-test) of `script`.
+   When the test fails, with exit 1, the mode stays manual: fix `script`, or keep manual mode.
+5. Set the engagement with `tlogger engagement NAME` before you open the job's first terminal, as
    [Engagements](docs/recording.md#engagements) says.
 
 From then on every new terminal records itself and says so:

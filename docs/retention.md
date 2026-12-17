@@ -114,8 +114,8 @@ It also refuses:
   holds. That folder is the engagement folder of that name, or the log folder itself for an
   archive made with `--none`.
 
-A folder is linked when its `MANIFEST` or its `PRUNED` names a session of the archive. The check
-compares the two `MANIFEST`s only for a linked folder.
+The check compares the archived `MANIFEST` with the live one only when the live `MANIFEST` or
+`PRUNED` names a session of the archive. Such a folder is called linked.
 
 - In a linked folder, an emptied or missing `MANIFEST` fails the check.
 - A `MANIFEST` that cannot be read fails it, linked or not.
@@ -131,11 +131,7 @@ you kept apart, shows that it is the archive you made.
 
 ## Restoring a session
 
-Unpack an archive:
-
-- as yourself, never with `sudo`;
-- into a new private folder outside the log folder.
-
+Unpack an archive as yourself, never with `sudo`, into a new private folder outside the log folder.
 Never unpack it into the log folder, where the archived `MANIFEST` would replace the live one.
 Then verify each session:
 
@@ -267,6 +263,10 @@ whose name holds one, and an engagement name holds none.
 
 Add `--delete` to remove the sessions. prune prints the plan first. On a terminal, it asks you to
 type the folder's name: the engagement, or for `--none` the last part of the log folder's path.
+
+> **Warning:** Only the archive brings removed sessions back. Removing is not wiping: the data is
+> gone from the folder, but not from the disk. See [What cannot be undone](#what-cannot-be-undone)
+> and [Removing is not destroying](#removing-is-not-destroying).
 
 - `--confirm NAME` gives that answer without the question.
 - Outside a terminal, `--delete` needs `--confirm`, or prune exits 2.

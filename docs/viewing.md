@@ -88,8 +88,9 @@ While it runs, these keys work:
 Keys still queued when a replay ends are discarded. What the filter does, and the limits of
 Ctrl+Z, are in [Replay and its filter](#replay-and-its-filter).
 
-> **Warning:** replay only with `tlogger replay`. Never use `scriptlive`, which runs the recorded
-> input again. Do not `cat` `output.raw` to a terminal either. See the
+> **Warning:** replay only with `tlogger replay`. Never use `scriptlive`, which runs every recorded
+> command again in a new shell. Do not `cat` `output.raw` to a terminal either: it sends the
+> target's escape sequences to the terminal unfiltered. See the
 > [full warning](#the-timing-copy) at the end of this page.
 
 ### What they need
