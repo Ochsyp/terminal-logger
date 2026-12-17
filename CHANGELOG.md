@@ -22,6 +22,14 @@ Each version is the GitHub release `vX.Y.Z`.
 - `VERSION` is `1.0.2-dev` after the release of 1.0.1, so an install from a checkout of `main`
   names a development version again.
 
+### Fixed
+
+- archive and prune name the `--older-than DAYS` that leaves out an `unknown` or `changed`
+  session, and every later one. For the oldest session they say that none fits, instead of
+  advising "a narrower --older-than".
+- `tlogger show` writes no transcript into an `unknown` session's folder. It pages the transcript
+  from memory, so discard does not see a change there.
+
 ## [1.0.1] - 2026-11-30
 
 Fixes from a check of the whole of 1.0.0: `seal` and `verify`, `archive` and `prune`, `doctor`, the

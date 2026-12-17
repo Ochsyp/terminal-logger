@@ -4598,14 +4598,15 @@ cmd_render() {
     fi
 }
 
-# Page or print the transcript of SESSION_DIR, whose folder cannot be written in, as cmd_show does,
-# without keeping it. Rendered whole before less starts, into memory, so that a failed render exits
-# with its status and shows nothing, and a Ctrl+C in less cuts nothing short: printf, a builtin, goes
-# on ignoring the signal, as Python does not. Without a terminal or less, exits as render does.
+# Page or print the transcript of SESSION_DIR as cmd_show does, without keeping it, and say WHY on
+# stderr: its folder cannot be written in, or it is unknown. Rendered whole before less starts,
+# into memory, so that a failed render exits with its status and shows nothing, and a Ctrl+C in
+# less cuts nothing short: printf, a builtin, goes on ignoring the signal, as Python does not.
+# Without a terminal or less, exits as render does.
 show_unkept() {
     local text
     local -a codes
-    msg "session $SESSION_ID: cannot write in its folder, so the transcript is not kept"
+    msg "session $SESSION_ID: $1, so the transcript is not kept"
     if [[ ! -t 1 ]] || ! command -v less > /dev/null 2>&1; then
         run_render stdout
         return
@@ -4622,13 +4623,29 @@ show_unkept() {
     return "${codes[1]:-1}"
 }
 
+# Succeed when the session folder DIR is unknown as verify_session finds it: no SEAL, no line of
+# the MANIFEST beside it, and no readable recorder file. Reads no log.
+session_unknown() {
+    local dir=$1 mline
+    if [[ ! -L $dir/SEAL && -f $dir/SEAL ]]; then
+        return 1
+    fi
+    mline=$(manifest_line "${dir%/*}/MANIFEST" "${dir##*/}") || mline=
+    if [[ -n $mline ]]; then
+        return 1
+    fi
+    recorder_state "$dir"
+    [[ $LIVE == unknown ]]
+}
+
 # tlogger show [SESSION]: page the transcript of a session with less, without -R and in its
 # secure mode; when stdout is not a terminal, or less is missing, print it. LESS, LESSOPEN,
 # LESSCLOSE, LESSSECURE_ALLOW, LESS_IS_MORE and MORE are unset, since each can pass options, run
 # a command or undo that mode. transcript.txt is rendered first unless transcript_fresh finds it
-# newer than the logs. When its folder cannot be written in, as on a disk mounted read-only, the
-# rendered transcript goes straight to less or stdout and is not kept; nothing is written, since the
-# temp folder may lie on a disk that is not encrypted. Exits as render does, or with less's status.
+# newer than the logs. When its folder cannot be written in, as on a disk mounted read-only, or
+# the session is unknown (session_unknown), the rendered transcript goes straight to less or stdout
+# and is not kept; nothing is written, since the temp folder may lie on a disk that is not
+# encrypted. Exits as render does, or with less's status.
 cmd_show() {
     parse_session_args show - "$@"
     refuse_foreign_root
@@ -4637,7 +4654,13 @@ cmd_show() {
         read_version
         require_python show pyte
         if [[ ! -w $SESSION_DIR ]]; then
-            show_unkept
+            show_unkept 'cannot write in its folder'
+            return
+        fi
+        # A file written into an unknown session would be new evidence there, and would make
+        # discard see it as changed in the last 10 minutes.
+        if session_unknown "$SESSION_DIR"; then
+            show_unkept 'it is unknown, without a recorder file'
             return
         fi
         run_render
@@ -5845,10 +5868,51 @@ select_sessions() {
     done
 }
 
+# Set REPLY to what leaves the session ID of SELECTED out of it with --older-than. oldest when ID
+# is the first of SELECTED, the oldest: every --older-than that leaves it out leaves out all.
+# Else the smallest DAYS whose cut-off lies at or before the UTC start its id names: the whole
+# days since then, rounded up, so that --older-than DAYS leaves out ID and every session that
+# started after the cut-off. Empty when the start or the clock cannot be read. The cut-off moves
+# with the clock, so DAYS holds for at most a day.
+leave_out_days() {
+    # Byte ranges, so that no locale widens [0-9].
+    local LC_ALL=C id=$1 start now
+    REPLY=
+    if [[ ${SELECTED[0]##*/} == "$id" ]]; then
+        REPLY=oldest
+        return 0
+    fi
+    start=$(date -u -d "${id:0:8} ${id:9:2}:${id:11:2}:${id:13:2} UTC" +%s 2> /dev/null) || return 0
+    now=$(date -u +%s 2> /dev/null) || return 0
+    if [[ ! $start =~ ^[0-9]+$ || ! $now =~ ^[0-9]+$ ]]; then
+        return 0
+    fi
+    if (( now <= start )); then
+        REPLY=0
+    else
+        REPLY=$(( (now - start + 86399) / 86400 ))
+    fi
+}
+
+# Print the words that say which sessions --older-than DAYS leaves out: those that started in the
+# last DAYS days, or the last day.
+last_days() {
+    if [[ $1 == 1 ]]; then
+        printf 'every session that started in the last day\n'
+    else
+        printf 'every session that started in the last %s days\n' "$1"
+    fi
+}
+
 # Print the line with which archive refuses the session ID of FOLDER, whose verdict VERDICT is
-# not ok, and what to do about it.
+# not ok, and what to do about it. For an unknown or a changed session, the --older-than that
+# leaves it out, as leave_out_days finds it; for the oldest session, that none leaves it out
+# without the others, and what is left: discard for an unknown one, or keeping the folder
+# without an archive.
 archive_refusal() {
-    local narrower='leave it out with a narrower --older-than'
+    local oldest='it is the oldest session here, so every --older-than that leaves it out leaves'
+    oldest+=' out all'
+    leave_out_days "$1"
     case $2 in
         recording)
             msg "session $1 is recording; end the terminals recorded into $(shown "$FOLDER")" \
@@ -5856,9 +5920,37 @@ archive_refusal() {
             ;;
         unsealed) msg "session $1 is unsealed; tlogger seal --all seals it" ;;
         unknown)
-            msg "session $1 is unknown, as it has no recorder file and seal refuses it; $narrower"
+            case $REPLY in
+                oldest)
+                    msg "session $1 is unknown, as it has no recorder file and seal refuses it;" \
+                        "$oldest: tlogger discard removes it, or keep the folder without an archive"
+                    ;;
+                '')
+                    msg "session $1 is unknown, as it has no recorder file and seal refuses it;" \
+                        "leave it out with --older-than"
+                    ;;
+                *)
+                    msg "session $1 is unknown, as it has no recorder file and seal refuses it;" \
+                        "--older-than $REPLY leaves it out, with $(last_days "$REPLY")"
+                    ;;
+            esac
             ;;
-        *) msg "session $1 is changed; tlogger verify $1 names what changed, or $narrower" ;;
+        *)
+            case $REPLY in
+                oldest)
+                    msg "session $1 is changed; tlogger verify $1 names what changed; $oldest:" \
+                        "keep the folder without an archive"
+                    ;;
+                '')
+                    msg "session $1 is changed; tlogger verify $1 names what changed, or leave it" \
+                        "out with --older-than"
+                    ;;
+                *)
+                    msg "session $1 is changed; tlogger verify $1 names what changed, or" \
+                        "--older-than $REPLY leaves it out, with $(last_days "$REPLY")"
+                    ;;
+            esac
+            ;;
     esac
 }
 
@@ -6478,7 +6570,7 @@ prune_one() {
 # 1 for a refusal, a failure or a wrong name, 2 for a usage error or a missing --confirm off a
 # terminal, 3 without a log folder or a session.
 cmd_prune() {
-    local engagement='' file='' days='' confirm='' dir answer word stays
+    local engagement='' file='' days='' confirm='' dir answer word stays first_kept='' all_or_none
     local -i none=0 count=0 days_set=0 delete=0 confirm_set=0 file_set=0 held=0 i
     local -a actions=()
     while (( $# )); do
@@ -6551,6 +6643,9 @@ cmd_prune() {
         actions+=("$ACTION")
         if [[ $ACTION == keep ]]; then
             held+=1
+            if [[ -z $first_kept ]]; then
+                first_kept=${dir##*/}
+            fi
             printf '%s  keep: %s\n' "${dir##*/}" "$REASON"
             if [[ -n $VERIFY_OUT ]]; then
                 printf '%s\n' "$VERIFY_OUT" >&2
@@ -6562,8 +6657,22 @@ cmd_prune() {
     stays="stays: $(shown "$FOLDER"), its MANIFEST and PRUNED, every session not listed above,"
     printf '%s and %s\n' "$stays" "$(shown "${LOGDIR%/}/.archive")"
     if (( held )); then
-        die 1 "nothing changed: prune removes all the selected sessions or none; narrow the" \
-            "selection with --older-than, or make a new archive"
+        all_or_none='nothing changed: prune removes all the selected sessions or none'
+        leave_out_days "$first_kept"
+        case $REPLY in
+            oldest)
+                die 1 "$all_or_none; it keeps $first_kept, the oldest selected session, so no" \
+                    "--older-than leaves it out alone; its keep: line says why"
+                ;;
+            '')
+                die 1 "$all_or_none; narrow the selection with --older-than, or make a new archive"
+                ;;
+            *)
+                die 1 "$all_or_none; --older-than $REPLY leaves out $first_kept, the oldest" \
+                    "session it keeps, with $(last_days "$REPLY"); or fix what its keep: line" \
+                    "names, or make a new archive"
+                ;;
+        esac
     fi
     if (( ! delete )); then
         msg "nothing changed: this was a dry run; --delete removes the sessions marked remove" \

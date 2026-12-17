@@ -55,7 +55,10 @@ but no more memory; Ctrl+C stops it. A stream full of escape sequences renders s
 `show` pages the transcript with `less`. Without a terminal on stdout, it prints it instead.
 
 In a session folder that you cannot write in, as on a disk mounted read-only, `show` shows what it
-rendered, held in memory, without keeping it.
+rendered, held in memory, without keeping it. It does the same for an `unknown` session, one
+without a recorder file: a file written there would be new in the evidence, and `tlogger discard`
+would see a change. [A session without a recorder file](discard.md#a-session-without-a-recorder-file)
+says more.
 
 `show` runs `less` in its secure mode, with `LESSSECURE=1` and without `-R`. It runs it without
 `LESS`, `LESSOPEN`, `LESSCLOSE`, `LESSSECURE_ALLOW`, `LESS_IS_MORE` and `MORE`. So no input

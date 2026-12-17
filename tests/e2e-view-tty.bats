@@ -86,6 +86,7 @@ page_session() {
     done
     session_out "$text"
     session_end
+    session_recorder
 }
 
 # Create the session ID from pairs of DELAY and TEXT: each TEXT is one line of output that comes

@@ -61,7 +61,8 @@ This pages its transcript and changes nothing:
 tlogger render --stdout <id> | less
 ```
 
-Do not use `tlogger show <id>` for this: it writes `transcript.txt` into the folder. That counts as
+`tlogger show <id>` also writes nothing into an unknown session's folder. Do not use
+`tlogger render <id>` without `--stdout`: it writes `transcript.txt` into the folder. That counts as
 a change, and `tlogger discard` refuses an unknown session for 10 minutes after a change, as
 [When discard refuses](#when-discard-refuses) says.
 
@@ -81,8 +82,9 @@ folder or an engagement folder, it would count as one more session.
 ## Sessions that prune keeps
 
 `prune` removes all the selected sessions or none. A session it keeps, such as an `unknown` or a
-`changed` one, stops the whole run. `--older-than DAYS` can leave such a session out only when it
-is among the newest.
+`changed` one, stops the whole run. `--older-than DAYS` leaves such a session out only with every
+later session. prune's last line names that DAYS, as archive's message does for an `unknown` or a
+`changed` session. For the oldest session, they say that no DAYS fits.
 
 ### Picking DAYS
 
@@ -92,7 +94,8 @@ Pick DAYS so that the sessions you want to leave out started within the last DAY
 all the others started before that. Check the selection with the dry run of `prune`, which
 removes nothing.
 
-DAYS is a whole number, so the cut-off moves back from now in steps of 24 hours. When the last
+The DAYS that archive and prune name is the smallest that leaves the session out, counted from
+now. DAYS is a whole number, so the cut-off moves back from now in steps of 24 hours. When the last
 session to take and the first to leave out started less than 24 hours apart, maybe no DAYS fits
 today. The cut-off moves with the clock, so one fits within the next 24 hours.
 

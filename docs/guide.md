@@ -238,8 +238,8 @@ In a replay, Space pauses, Up and Down change the speed, Ctrl+C stops, and Ctrl+
 until `fg`. `--speed 2` plays it twice as fast, and `--maxdelay 1` shortens every pause to at most
 a second.
 
-For a session that `tlogger list` shows as `unknown`, use `tlogger render --stdout <id> | less`
-instead; see [A session without a recorder file](#a-session-without-a-recorder-file).
+For a session that `tlogger list` shows as `unknown`, `show` keeps no transcript, while `render`
+writes one; see [A session without a recorder file](#a-session-without-a-recorder-file).
 [Render and show](viewing.md#render-and-show) says more.
 
 ### Close the engagement
@@ -281,8 +281,8 @@ sessions without an engagement. [Seal, verify and list](sealing.md#seal-verify-a
 ### A session without a recorder file
 
 `unknown` in `tlogger list` or `tlogger verify --all` means a session without a recorder file: it
-can never be sealed, and `tlogger archive` refuses its folder. Never use `tlogger show` on it, and
-look at it only in a terminal that is not recorded.
+can never be sealed, and `tlogger archive` refuses its folder. Never use `tlogger render` on it
+without `--stdout`, and look at it only in a terminal that is not recorded.
 Decide by the engagement's rules whether to discard or keep it, as
 [A session without a recorder file](discard.md#a-session-without-a-recorder-file) says.
 
@@ -321,9 +321,9 @@ tlogger archive acme
 > contract says.
 
 When a session of acme stays `unknown`, `changed` or `unsealed`, see
-[What to do about a verdict](sealing.md#what-to-do-about-a-verdict). If it is the newest session,
-leave it out with `--older-than DAYS`. Otherwise keep the engagement folder as it is, without an
-archive, and note it in the engagement's records.
+[What to do about a verdict](sealing.md#what-to-do-about-a-verdict). archive's message names the
+`--older-than DAYS` that leaves it out, with every later session. For the oldest, none fits: keep
+the engagement folder as it is, without an archive, and note it in the engagement's records.
 
 [Picking DAYS](discard.md#picking-days) shows how to choose DAYS.
 
@@ -340,8 +340,8 @@ The contract says how long you keep the logs; tlogger removes none by itself. Wh
 2. Read the plan. prune removes either all the selected sessions or none. It removes them only if
    the archive holds each one unchanged. If even one line says `keep:`, it removes nothing. Each
    session below makes it say `keep:`. `--older-than` can leave out only the newest sessions:
-   - an `unknown` session: discard it first if the rules allow it. If not, `--older-than` can
-     leave it out only when it is the newest session; otherwise use the by-hand path below;
+   - an `unknown` session: discard it first if the rules allow it. If not, the `--older-than`
+     that prune's last line names leaves it out with every later one; or use the by-hand path;
    - a session that verifies `changed`, or stays `unsealed`: leave it out;
    - a session that holds `transcript.txt.part`, which a render that did not finish left. It is not
      part of the evidence: remove it and run the dry run again;

@@ -86,9 +86,9 @@ does it print its SHA-256. Keep that sum apart from the logs, as you keep the se
 
 ### When archive refuses
 
-archive refuses, and writes nothing, when a session is not `ok`. It names each one with what to
-do: `tlogger seal --all` for `unsealed`, or `--older-than` to leave a session out. With no
-session to take, it exits 3.
+archive refuses, and writes nothing, when a session is not `ok`, and says what to do. For
+`unsealed`: `tlogger seal --all`. For `unknown` and `changed`: the `--older-than DAYS` that leaves
+it out with every later session, or, for the oldest, that none fits. No session: exit 3.
 
 It also refuses:
 
@@ -234,9 +234,9 @@ prune removes a session only when all of these hold:
 - You may write in its folder and search it. prune never runs `chmod`, so a session folder of
   mode 0500 is kept when the plan is made.
 
-It is all or nothing: when one session is kept, prune refuses the whole run and exits 1. Narrow
-the selection with `--older-than`, or make a new archive. Remove a kept `transcript.txt.part`
-and run the dry run again.
+It is all or nothing: when one session is kept, prune refuses the whole run and exits 1. Its last
+line names the `--older-than DAYS` that leaves out the kept sessions, or says none fits. Or make a
+new archive. Remove a kept `transcript.txt.part` and run the dry run again.
 
 A dry run exits:
 

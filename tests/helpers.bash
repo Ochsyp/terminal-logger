@@ -383,6 +383,13 @@ session_end() {
     printf 'H 0.000000 %s\n' 'DURATION 60.000000' 'EXIT_CODE 0' >> "$SDIR/timing"
 }
 
+# Give the session SDIR the recorder file, 0600, of a recording that ended in another boot, so
+# that verify counts it as unsealed, not unknown, and show keeps its transcript in its folder.
+session_recorder() {
+    printf '4242 1000 00000000-0000-4000-8000-000000000000 34818\n' > "$SDIR/recorder"
+    chmod 600 "$SDIR/recorder"
+}
+
 # Create the ended session SESSION, as a recording that ended with exit leaves it: the logs with
 # some output, a journal of COMMANDS S and E lines (default 2), and the recorder, started and
 # exited markers, each 0600, in a folder of mode 0700. SESSION is an id, for a session in the log

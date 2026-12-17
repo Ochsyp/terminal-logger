@@ -578,6 +578,8 @@ exec '"$real_rm"' "$@"'
     session_new "$LOGS/$ID"
     session_out 'fresh output\r\n'
     session_end
+    # A recorder file: an ended session, which show keeps a transcript of.
+    session_recorder
     crafted_transcript 'x\e]52;c;aGVsbG8=\a\n'
     TLOGGER_PYTHON=$PYTHON3 run_tlogger show
     [ "$status" -eq 0 ]
@@ -613,6 +615,8 @@ exec '"$real_rm"' "$@"'
     session_new "$LOGS/$ID"
     session_out 'fresh output\r\n'
     session_end
+    # A recorder file: an ended session, which show keeps a transcript of.
+    session_recorder
     TLOGGER_PYTHON=$PYTHON3 run_tlogger show
     [ "$status" -eq 0 ]
     [ -z "$stderr" ]
@@ -661,6 +665,39 @@ esac'
     [ "$stderr" = "$want"$'\n''tlogger: render failed: x' ]
 }
 
+@test "show shows an unknown session without writing into its folder, so discard can still take it" {
+    need pyte
+    local before want
+    # session_new writes no recorder file, no SEAL and no MANIFEST line: an unknown session.
+    session_new "$LOGS/$ID"
+    session_out 'fresh output\r\n'
+    session_end
+    find "$SDIR" -exec touch -h -d '2001-01-01 00:00:00' {} +
+    before=$(tree_of "$LOGS")
+    TLOGGER_PYTHON=$PYTHON3 run_tlogger show "$ID"
+    [ "$status" -eq 0 ]
+    [ "${output#*$'\n'}" = 'fresh output' ]
+    want="tlogger: session $ID: it is unknown, without a recorder file, so the transcript is not"
+    [ "$stderr" = "$want kept" ]
+    # Nothing new in the folder and no time changed, so discard's 10-minute rule still sees an
+    # old session.
+    [ "$(tree_of "$LOGS")" = "$before" ]
+    refute_temp_left
+    # ctime cannot be set back: discard's clock runs 12 minutes ahead instead.
+    TLOGGER_NOW=$(( $(date +%s) + 720 )) run_tlogger discard "$ID" --confirm "$ID"
+    [ "$status" -eq 0 ]
+    [[ ! -e $SDIR ]]
+    # With a recorder file, the session is unsealed, and show keeps its transcript as before.
+    session_new "$LOGS/$ID"
+    session_out 'fresh output\r\n'
+    session_end
+    session_recorder
+    TLOGGER_PYTHON=$PYTHON3 run_tlogger show "$ID"
+    [ "$status" -eq 0 ]
+    [ -z "$stderr" ]
+    [ "$(tail -n +2 "$SDIR/transcript.txt")" = 'fresh output' ]
+}
+
 @test "a command that takes the newest session says so when it is still being recorded" {
     local note cmd old=20261111T090000Z-b2C3d4
     PROC="$BATS_TEST_TMPDIR/proc"
@@ -701,6 +738,8 @@ esac'
     session_new "$LOGS/$ID"
     session_out 'fresh output\r\n'
     session_end
+    # A recorder file: an ended session, which show keeps a transcript of.
+    session_recorder
     printf 'elsewhere\n' > "$HOME/elsewhere"
     ln -s "$HOME/elsewhere" "$SDIR/transcript.txt"
     TLOGGER_PYTHON=$PYTHON3 run_tlogger show
