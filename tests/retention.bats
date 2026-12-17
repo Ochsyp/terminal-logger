@@ -209,7 +209,7 @@
 #   line on stderr:
 #     tlogger: nothing changed: prune removes all the selected sessions or none; --older-than <N>
 #     leaves out <id>, the oldest session it keeps, with every session that started in the last
-#     <N> days; or make a new archive
+#     <N> days; or fix what its keep: line names, or make a new archive
 #   with N as archive finds it for <id>, the first session marked keep. When that is the oldest
 #   selected session:
 #     tlogger: nothing changed: prune removes all the selected sessions or none; it keeps <id>,
@@ -699,9 +699,9 @@ all_or_none() {
         printf 'it keeps %s, the oldest selected session, so no --older-than leaves it out' "$1"
         printf ' alone; its keep: line says why\n'
     else
-        printf -- '--older-than %s leaves out %s, the oldest session it keeps, with %s; or make' \
+        printf -- '--older-than %s leaves out %s, the oldest session it keeps, with %s; or fix' \
             "$2" "$1" "$(last_days "$2")"
-        printf ' a new archive\n'
+        printf ' what its keep: line names, or make a new archive\n'
     fi
 }
 

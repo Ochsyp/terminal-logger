@@ -6669,7 +6669,8 @@ cmd_prune() {
                 ;;
             *)
                 die 1 "$all_or_none; --older-than $REPLY leaves out $first_kept, the oldest" \
-                    "session it keeps, with $(last_days "$REPLY"); or make a new archive"
+                    "session it keeps, with $(last_days "$REPLY"); or fix what its keep: line" \
+                    "names, or make a new archive"
                 ;;
         esac
     fi
