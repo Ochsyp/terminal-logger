@@ -5,6 +5,10 @@ sessions it takes, when it refuses, and how it removes a session.
 
 - [Which sessions discard takes](#which-sessions-discard-takes): unsealed and unknown sessions,
   and how to name one.
+- [A session without a recorder file](#a-session-without-a-recorder-file): how to look at an
+  `unknown` session, and whether to discard or keep it.
+- [Sessions that prune keeps](#sessions-that-prune-keeps): picking DAYS, and removing sessions by
+  hand.
 - [When discard refuses](#when-discard-refuses): every check that stops it.
 - [How discard removes a session](#how-discard-removes-a-session): the confirm step, the lock,
   the `PRUNED` line and the removal.
@@ -39,6 +43,71 @@ a folder of it, discard runs every check below that it runs for an id.
   bind mount of the log folder counts too.
 - For that, discard by path must know where the log folder lies. It reads the config, and needs
   zsh and `HOME`, as other commands do.
+
+## A session without a recorder file
+
+`tlogger verify --all` and `tlogger list` show `unknown` for a session without a recorder file. It
+can never be sealed, and `tlogger archive` refuses its folder while the session is in it.
+
+It may hold a whole recording, so look at it first.
+
+> **Warning:** View or search an engagement's logs only in a terminal that is not recorded: run
+> `tlogger stop` first; the prompt then shows `NOREC`. A recorded terminal copies everything it
+> shows into its own session.
+
+This pages its transcript and changes nothing:
+
+```bash
+tlogger render --stdout <id> | less
+```
+
+Do not use `tlogger show <id>` for this: it writes `transcript.txt` into the folder. That counts as
+a change, and `tlogger discard` refuses an unknown session for 10 minutes after a change, as
+[When discard refuses](#when-discard-refuses) says.
+
+Then decide by the engagement's rules:
+
+- If they allow you to destroy it, run `tlogger discard <id>`. It is gone for good, and no archive
+  holds it. The engagement folder can then be archived.
+- If they say to keep it, or you are not sure, do not discard it. Keep the engagement folder as it
+  is and note the session in the engagement's records. `--older-than DAYS` leaves out the
+  sessions of the last DAYS days. So `tlogger archive acme --older-than DAYS` can archive the other
+  sessions only if this session is the newest one. See [Archiving](retention.md#archiving).
+
+For a second copy, copy its folder with `cp -a` to encrypted storage outside the log folder. Never
+copy it to an unencrypted folder: it holds every password typed. The copy has no seal. In the log
+folder or an engagement folder, it would count as one more session.
+
+## Sessions that prune keeps
+
+`prune` removes all the selected sessions or none. A session it keeps, such as an `unknown` or a
+`changed` one, stops the whole run. `--older-than DAYS` can leave such a session out only when it
+is among the newest.
+
+### Picking DAYS
+
+To pick DAYS, read each start time from the session id: `20261112T100000Z` is 12 Nov 2026, 10:00
+UTC. `--older-than DAYS` takes a session only if it started earlier than DAYS×24 hours before now.
+So pick DAYS so that the sessions to leave out started at most DAYS×24 hours ago, and the others
+earlier. Check the selection with the dry run of `prune`, which removes nothing.
+
+### Removing sessions by hand
+
+Use this when prune still keeps a session you cannot leave out, or when there is no archive. The
+retention steps of [the guide](guide.md#when-the-retention-period-ends) then skip their step 3.
+
+1. Check the archive, if there is one, with `tlogger archive --verify FILE`.
+2. Remove each session folder you may destroy with `rm -rf -- <folder>`. Never remove one you
+   decided to keep.
+3. Run `tlogger verify --all`. On stderr it prints, for each removed session, a line that ends
+   with `append this line to <folder>/PRUNED: <line>`.
+4. Append only `<line>`, from the UTC time on, to the engagement folder's `PRUNED`. It looks like
+   `2026-11-28T10:00:00Z  <id>  <sum>  -  -  by hand`. The append creates the file if it is
+   missing; give it mode 0600, as tlogger does.
+5. No `MANIFEST` names an `unsealed` or `unknown` session, so verify prints no line for it. Write
+   that line yourself, with `-` for the sum: `<UTC time>  <id>  -  -  -  by hand`.
+
+[Verifying after a prune](retention.md#verifying-after-a-prune) says more.
 
 ## When discard refuses
 

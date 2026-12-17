@@ -13,6 +13,10 @@ transcript and a replay leave out.
 
 ## Render and show
 
+> **Warning:** view an engagement's logs only in a terminal that is not recorded: run
+> `tlogger stop` first; the prompt then shows `NOREC`. A recorded terminal copies everything it
+> shows, the logs' passwords included, into its own session.
+
 `output.raw` with `timing` is the evidence: what the terminal showed, and when. tlogger never
 writes, moves or renames them, and sealing only makes them read-only. Three commands show them:
 

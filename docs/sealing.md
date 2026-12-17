@@ -26,6 +26,9 @@ The terminal then names its sum:
 tlogger: sealed session 20261104T101500Z-a1B2c3; SHA-256 of its SHA256SUMS: 9f86d0…
 ```
 
+Note that sum in the engagement's records, apart from the logs; see
+[Keep a copy of the sums](#keep-a-copy-of-the-sums).
+
 A recording that ended unexpectedly is not sealed by itself. Its notice says to run
 `tlogger seal`.
 
@@ -130,8 +133,8 @@ A session is `changed` when it is sealed and:
 - the sums of `SHA256SUMS`, `SEAL` and the `MANIFEST` line disagree;
 - or no `MANIFEST` line names the session.
 
-A session can lose its `SEAL` file and still count as sealed. That is the case when the
-`MANIFEST` beside its folder has a line for it.
+A session whose `SEAL` file is gone still counts as sealed if the `MANIFEST` beside its folder has
+a line for it.
 
 To remove an `unknown` session, use `tlogger discard`, as [Discarding a session](discard.md)
 describes. Discard removes it for good, and no archive holds it, yet it may hold a whole

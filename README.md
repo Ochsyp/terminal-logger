@@ -89,6 +89,9 @@ cd terminal-logger-X.Y.Z &&
 ./bin/tlogger install --mode manual
 ```
 
+On an upgrade, delete `--mode manual` from the last line:
+with it, install switches auto recording off.
+
 Install shows the change to `.zshrc` as a diff and asks before it writes; `--dry-run` writes nothing.
 Outside a terminal, pass both `--mode` and `--yes`.
 
@@ -139,8 +142,9 @@ Check the log folder before anything records:
    encrypted volume of their own, and what to write into the config, `~/.config/tlogger/config`.
    It also says what to do when doctor cannot see your encryption.
 
-   > **Warning:** Do not run `tlogger mode auto` while a check says `warn` or `unknown`. Every new
-   > terminal would then record passwords onto storage that may not be encrypted.
+   > **Warning:** Do not run `tlogger mode auto` while a check says `warn` or `unknown`, and do not
+   > run `tlogger start` either: it records into the same folder. Every new terminal would then
+   > record passwords onto storage that may not be encrypted.
 4. When every check is `ok`, or you checked the encryption by hand as the guide says, run
    `tlogger mode auto`. It first runs a [smoke test](docs/install.md#the-smoke-test) of `script`.
    When the test fails, with exit 1, the mode stays manual: fix `script`, or keep manual mode.
@@ -177,7 +181,9 @@ flowchart LR
 2. `exit`, Ctrl+D or `tlogger stop` ends the recording and seals the session at once. When the
    seal fails, the terminal stays open, not recorded, and `tlogger seal` seals the session later.
 3. A closed window, or a recorder that was killed, leaves the session ended but not sealed.
-   `tlogger seal` seals it later.
+   `tlogger seal` seals it later. A session without a recorder file shows as `unknown` and can
+   never be sealed; see
+   [A session without a recorder file](docs/guide.md#a-session-without-a-recorder-file).
 4. `tlogger archive` packs the sealed sessions of a folder into one checked archive.
 5. `tlogger prune` removes the sessions that such an archive holds, once you confirm.
 6. `tlogger discard` removes one session that is not sealed, once you confirm. Nothing brings it

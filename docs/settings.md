@@ -99,9 +99,9 @@ the wrong folder, would go unnoticed:
 The red notice names the fault. For the last three it also names the file, and the line if there
 is one. The warning of a line that refuses a recording says so.
 
-When the config is a symlink, not a regular file, another user's or unreadable, or lies in a
-folder you cannot search, tlogger ignores all its settings. It uses the defaults, so the mode is
-manual: in auto mode a new terminal then records nothing, with a warning.
+If tlogger cannot trust the config (a symlink, not a regular file, another user's, unreadable, or
+in a folder you cannot search), it ignores the file and uses the defaults. The mode is then
+manual, so new terminals do not record; each shows a warning.
 
 ### Stricter commands
 
