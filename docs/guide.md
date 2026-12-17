@@ -24,56 +24,22 @@ Decide this before the first terminal records.
 ### Install
 
 Install as the user whose terminals you record, not as root.
+[Install from a release](../README.md#install-from-a-release) gives the commands that download a
+release, check it and install it. They need no login.
 
-- Take only a release that the releases page does not mark as a pre-release.
-- Download it into an empty folder. That needs no login.
-- Check it before you unpack it, then install from the folder.
+Install in manual mode on a first install, as those commands do, so that no terminal records
+before the log folder is set and checked. [Check the log folder](#check-the-log-folder) switches to
+auto mode afterwards. [Modes](settings.md#modes) says what each mode records.
 
-Run this block with the version in place of `X.Y.Z`. It downloads the release and checks it, and
-unpacks nothing. It stops at the first command that fails:
-
-```bash
-curl -fLO https://github.com/Ochsyp/terminal-logger/releases/download/vX.Y.Z/terminal-logger-X.Y.Z.tar.gz &&
-curl -fLO https://github.com/Ochsyp/terminal-logger/releases/download/vX.Y.Z/SHA256SUMS &&
-sha256sum -c SHA256SUMS &&
-tar -xzOf terminal-logger-X.Y.Z.tar.gz terminal-logger-X.Y.Z/terminal-logger-release.json | grep '"commit"'
-```
-
-- `sha256sum -c` must print `terminal-logger-X.Y.Z.tar.gz: OK`; if it does not, unpack nothing.
-- The last line prints the commit that the archive was built from. The releases page shows the
-  first 7 characters of a commit next to the tag `vX.Y.Z`.
-- Go on only if those 7 equal the first 7 of the printed commit.
-
-If you are signed in to the GitHub CLI (`gh`), you can add one more check. Put this line, with
-`&&` at its end, right after the `sha256sum -c SHA256SUMS` line of the block above. It proves where
-the archive was built:
-
-```bash
-gh attestation verify terminal-logger-X.Y.Z.tar.gz --repo Ochsyp/terminal-logger
-```
-
-When the checks pass, unpack and install from the same folder, in manual mode on a first install:
-
-- `--mode manual` records only after `tlogger start`. So no terminal records before the log
-  folder is set and checked.
-- `--mode auto` records every new terminal as its shell starts, so none is forgotten. Switch to
-  it with `tlogger mode auto` in [Check the log folder](#check-the-log-folder).
-- Installed in auto mode, the first terminals record into the default folder, perhaps
-  unencrypted. And once `logdir=` changes, `tlogger list`, `tlogger seal` and `tlogger archive`
-  no longer see those sessions.
+Installed in auto mode, the first terminals record into the default folder, perhaps unencrypted.
+And once `logdir=` changes, `tlogger list`, `tlogger seal` and `tlogger archive` no longer see
+those sessions.
 
 > **Warning:** `install` changes your zsh startup file, `.zshrc`. Add `--dry-run` to see the plan
 > and the change to your `.zshrc` without writing anything.
 
-```bash
-sha256sum -c --quiet SHA256SUMS &&
-tar -xzf terminal-logger-X.Y.Z.tar.gz &&
-cd terminal-logger-X.Y.Z &&
-./bin/tlogger install --mode manual
-```
-
-On an upgrade, delete `--mode manual` from the last line. Without `--mode`, install keeps the mode
-in the config. With `--mode manual`, it would switch auto recording off.
+On an upgrade, leave out `--mode manual`, as the README says, so that install keeps the mode in
+the config.
 [What install does](install.md#what-install-does) says more.
 
 ### Guard the volume
@@ -153,7 +119,7 @@ Open a new terminal. In manual mode, run `tlogger start` first.
 
 - It prints a green line that starts with `tlogger: recording session <id>`.
 - The prompt shows `[REC]` in green.
-- `tlogger status` names the state, the session, the mode, the log folder and the engagement.
+- `tlogger status` shows this terminal's state, and more, as [Use it](../README.md#use-it) says.
 
 No engagement is named yet, so this test terminal records into the log folder itself. Keep it
 open, name the engagement in the next step, then exit it: that seals the test session there.
@@ -198,8 +164,8 @@ appears as a stamp line in the transcript. [What is recorded](recording.md#what-
 
 For longer private work, open a terminal that does not record, outside any recorded one:
 
-- Use a terminal profile, or a launcher, that sets `TLOGGER_MODE=manual` in its environment, as
-  [Terminal profiles](settings.md#terminal-profiles) describes.
+- Use a terminal profile with `TLOGGER_MODE=manual`;
+  [Terminal profiles](settings.md#terminal-profiles) says how to set one up.
 - Or run `tlogger mode manual`, open the private terminal, and at once run `tlogger mode auto`
   again. While the mode is manual, no new terminal records.
 
@@ -281,10 +247,11 @@ sessions without an engagement. [Seal, verify and list](sealing.md#seal-verify-a
 ### A session without a recorder file
 
 `unknown` in `tlogger list` or `tlogger verify --all` means a session without a recorder file: it
-can never be sealed, and `tlogger archive` refuses its folder. Never use `tlogger render` on it
-without `--stdout`, and look at it only in a terminal that is not recorded.
-Decide by the engagement's rules whether to discard or keep it, as
-[A session without a recorder file](discard.md#a-session-without-a-recorder-file) says.
+can never be sealed. Look at it only in a terminal that is not recorded, and never use
+`tlogger render` on it without `--stdout`.
+[A session without a recorder file](discard.md#a-session-without-a-recorder-file) says how to look
+at it without changing it, and how to decide by the engagement's rules whether to discard or keep
+it.
 
 ### Keep the evidence
 
@@ -293,10 +260,8 @@ and `commands.tsv` unchanged with it; the seal and the archive cover all four. T
 derived from the evidence, and its first line says so.
 
 - Do not edit the logs; once sealed, they are read-only.
-- Do not move a session into another folder. `verify` then says `changed` for it, since no
-  `MANIFEST` line there names it. To fix it, move it back. Or run `tlogger seal <id>`: if the seal
-  still matches, it adds the missing line to the `MANIFEST` of the new folder. See
-  [Moving a session](sealing.md#moving-a-session).
+- Do not move a session into another folder: `verify` then says `changed` for it.
+  [Moving a session](sealing.md#moving-a-session) says how to fix that.
 
 > **Warning:** Never put a log into a repository, a ticket or an unencrypted report: it holds
 > every password typed.
@@ -321,11 +286,10 @@ tlogger archive acme
 > contract says.
 
 When a session of acme stays `unknown`, `changed` or `unsealed`, see
-[What to do about a verdict](sealing.md#what-to-do-about-a-verdict). archive's message names the
-`--older-than DAYS` that leaves it out, with every later session. For the oldest, none fits: keep
-the engagement folder as it is, without an archive, and note it in the engagement's records.
-
-[Picking DAYS](discard.md#picking-days) shows how to choose DAYS.
+[What to do about a verdict](sealing.md#what-to-do-about-a-verdict). archive's message names an
+`--older-than DAYS` that leaves it out, or says that none fits, as
+[Picking DAYS](discard.md#picking-days) explains. When none fits, keep the engagement folder as it
+is, without an archive, and note it in the engagement's records.
 
 [Archiving](retention.md#archiving) and [Checking an archive](retention.md#checking-an-archive)
 say more.
@@ -339,9 +303,10 @@ The contract says how long you keep the logs; tlogger removes none by itself. Wh
    `keep:` and the reason. Then it prints what stays.
 2. Read the plan. prune removes either all the selected sessions or none. It removes them only if
    the archive holds each one unchanged. If even one line says `keep:`, it removes nothing. Each
-   session below makes it say `keep:`. `--older-than` can leave out only the newest sessions:
-   - an `unknown` session: discard it first if the rules allow it. If not, the `--older-than`
-     that prune's last line names leaves it out with every later one; or use the by-hand path;
+   session below makes it say `keep:`. To leave one out, use the `--older-than` that prune's last
+   line names; [Picking DAYS](discard.md#picking-days) says what it leaves out.
+   - an `unknown` session: discard it first if the rules allow it. If not, leave it out, or use the
+     by-hand path;
    - a session that verifies `changed`, or stays `unsealed`: leave it out;
    - a session that holds `transcript.txt.part`, which a render that did not finish left. It is not
      part of the evidence: remove it and run the dry run again;
@@ -357,17 +322,12 @@ The contract says how long you keep the logs; tlogger removes none by itself. Wh
    session, it writes a line into `PRUNED` in the engagement folder. It prints the same lines:
    copy them into the record of what you destroyed.
 4. Destroy every other copy the contract says to destroy, or hand it over as it says.
-   [Where copies exist](retention.md#where-copies-exist) lists them:
-   - every archive of acme in `.archive/`, and its copies elsewhere;
-   - the transcripts you exported;
-   - the copies of sessions you made by hand, such as the `cp -a` copy of an `unknown` session;
-   - the zsh history and the scrollback of your terminals;
-   - `rc-backups/` and `quarantine/` in the state folder: `~/.local/state/tlogger`, or `tlogger`
-     under `XDG_STATE_HOME` when that is set. They hold copies of your `.zshrc`, and what a move
-     from an older logger took out;
-   - backups and snapshots.
+   [Where copies exist](retention.md#where-copies-exist) lists them. Add the transcripts you
+   exported, and the copies of sessions you made by hand, such as the `cp -a` copy of an `unknown`
+   session.
 
-   To clean up `rc-backups/` and `quarantine/`:
+   `rc-backups/` and `quarantine/` lie in the state folder: `~/.local/state/tlogger`, or `tlogger`
+   under `XDG_STATE_HOME` when that is set. To clean them up:
    1. Run `tlogger stop`, so that no session copies the search.
    2. Search both for this engagement's hosts, for example with
       `grep -l <host> <state folder>/rc-backups/* <state folder>/quarantine/*`.

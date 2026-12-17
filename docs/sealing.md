@@ -143,10 +143,6 @@ recording. So read its transcript first, as
 [A session without a recorder file](discard.md#a-session-without-a-recorder-file) shows. Do it in a
 terminal that is not recorded: run `tlogger stop` first, so that no session copies what it shows.
 
-```bash
-tlogger render --stdout <id> | less
-```
-
 The last three verdicts come only with `--all`. They are for a session that a `MANIFEST` names
 but whose folder is gone. A symlink or a file in its place counts as gone.
 
@@ -235,8 +231,8 @@ For a `changed` session, act on what `tlogger verify <id>` prints on stderr:
 `tlogger archive` refuses an engagement while one of its sessions is `changed`. Then do one of
 these:
 
-- archive the other sessions with the `--older-than DAYS` that archive's message names. Every
-  later session is then left out as well. When the changed session is the oldest, no DAYS fits;
+- archive the other sessions with the `--older-than DAYS` that archive's message names, as
+  [Picking DAYS](discard.md#picking-days) explains;
 - keep the engagement folder as it is, and note the changed session in the engagement's records.
 
 ## Moving a session

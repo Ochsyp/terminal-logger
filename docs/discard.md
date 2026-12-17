@@ -82,9 +82,9 @@ folder or an engagement folder, it would count as one more session.
 ## Sessions that prune keeps
 
 `prune` removes all the selected sessions or none. A session it keeps, such as an `unknown` or a
-`changed` one, stops the whole run. `--older-than DAYS` leaves such a session out only with every
-later session. prune's last line names that DAYS, as archive's message does for an `unknown` or a
-`changed` session. For the oldest session, they say that no DAYS fits.
+`changed` one, stops the whole run. prune's last line then names an `--older-than DAYS` that leaves
+it out, as archive's message does for an `unknown` or a `changed` session.
+[Picking DAYS](#picking-days) says what that DAYS does.
 
 ### Picking DAYS
 
@@ -94,10 +94,16 @@ Pick DAYS so that the sessions you want to leave out started within the last DAY
 all the others started before that. Check the selection with the dry run of `prune`, which
 removes nothing.
 
-The DAYS that archive and prune name is the smallest that leaves the session out, counted from
-now. DAYS is a whole number, so the cut-off moves back from now in steps of 24 hours. When the last
-session to take and the first to leave out started less than 24 hours apart, maybe no DAYS fits
-today. The cut-off moves with the clock, so one fits within the next 24 hours.
+`--older-than DAYS` leaves a session out only with every later session. So for the oldest
+session, archive and prune say that no DAYS fits. For any other, they name the smallest DAYS that
+leaves it out now, with no margin.
+
+DAYS is a whole number, so the cut-off moves back from now in steps of 24 hours. The cut-off also
+moves with the clock. So a run some time later may take the session again and refuse; it then
+needs DAYS+1.
+
+When the last session to take and the first to leave out started less than 24 hours apart, maybe
+no DAYS fits today. One fits within the next 24 hours.
 
 ### Removing sessions by hand
 

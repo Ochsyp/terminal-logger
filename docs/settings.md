@@ -119,8 +119,8 @@ The commands:
 - `seal`, `verify`, `render`, `show` and `replay` with a session id, with `--all` or with neither;
 - `status` outside a plugin shell.
 
-They exit 1 and name the error until you fix it. For the one exception, see
-[Engagements](recording.md#engagements).
+They exit 1 and name the error until you fix it. [Engagements](recording.md#engagements) has the
+one exception.
 
 ### The recorder key
 
@@ -382,7 +382,7 @@ Doctor can be wrong in two rare cases:
 | Status | Meaning |
 |---|---|
 | 0 | Done, or nothing to change |
-| 1 | An error or a refusal; a refusal changes nothing of what it refuses. More cases below |
+| 1 | An error or a refusal, such as a `SESSION` that the command cannot use; a refusal changes nothing of what it refuses. More cases below |
 | 2 | A usage error, `--mode` or `--yes` missing outside a terminal, or `prune --delete` or `discard` without `--confirm` outside a terminal |
 | 3 | Not installed, nothing to remove, no log folder, or no session to view, archive or prune |
 | 4 | For `verify`: nothing changed, but a finished session is not sealed, or has no recorder file |
@@ -393,8 +393,8 @@ Status 1 also means:
 - for `seal`: a session that was sealed, but without its `MANIFEST` line;
 - for `verify`: the findings that [The exit status of verify](sealing.md#the-exit-status-of-verify) gives exit 1;
 - for `doctor`: the findings that [Checking the log folder](#checking-the-log-folder) gives exit 1;
-- for `archive --verify`: the findings that
-  [Checking an archive](retention.md#checking-an-archive) gives exit 1.
+- for `archive --verify`: what [Checking an archive](retention.md#checking-an-archive) gives exit 1;
+- for `prune` and `discard`: a session to keep, a wrong folder name, a wrong id or one not found.
 
 `seal --all` goes on with the other sessions after a refusal. It exits 0 when it only leaves out
 sessions still recorded or without a `recorder` file.

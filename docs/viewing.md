@@ -97,18 +97,13 @@ Ctrl+Z, are in [Replay and its filter](#replay-and-its-filter).
 
 > **Warning:** replay only with `tlogger replay`. Never use `scriptlive`, which runs every recorded
 > command again in a new shell. Do not `cat` `output.raw` to a terminal either: it sends the
-> target's escape sequences to the terminal unfiltered. See the
-> [full warning](#the-timing-copy) at the end of this page.
+> target's escape sequences to the terminal unfiltered. Use `tlogger replay` or `tlogger show`.
 
 ### What they need
 
-| Command | Needs |
-|---|---|
-| `render`, `show` | `python3` and `python3-pyte` (`sudo apt install python3-pyte`) |
-| `replay` | `python3` and `scriptreplay`, which Kali installs by default |
-| `archive`, `prune` | `python3`, not `python3-pyte` |
-
-tlogger runs `/usr/bin/python3 -I`, so that none of these changes what runs:
+[What you need](../README.md#what-you-need) in the README lists what `render`, `show`, `replay`,
+`archive` and `prune` need. tlogger runs `/usr/bin/python3 -I`, so that none of these changes
+what runs:
 
 - the environment;
 - your user site;
@@ -127,10 +122,8 @@ tlogger runs `/usr/bin/python3 -I`, so that none of these changes what runs:
 A session folder must be a real folder of yours, not a symlink. Its `output.raw` and `timing` must
 be regular files of yours.
 
-| When | Exit status |
-|---|---|
-| there is no log folder, or no session in it | 3 |
-| the commands cannot use the `SESSION` you named | 1 |
+[Exit status](settings.md#exit-status) gives the exit status when there is no log folder, no
+session, or no `SESSION` that the commands can use.
 
 ### The session being recorded
 
@@ -327,7 +320,3 @@ at the first one.
 
 Lines it would stop at are left out too, with a warning. An example is an `O`, `I` or `S` line with
 more than six fraction digits.
-
-> **Warning:** never replay these logs with `scriptlive`: it runs the recorded input again, every
-> command of the session, in a new shell. Do not `cat` `output.raw` to a terminal either, which
-> sends the target's escape sequences to it unfiltered; use `tlogger replay` or `tlogger show`.

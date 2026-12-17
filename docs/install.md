@@ -57,12 +57,11 @@ A checkout installs under the version in `VERSION`:
 |---|---|
 | `--dry-run` | Shows the same plan and diff, and writes nothing. |
 | `--print-only` | Prints only the block. |
-| `--mode auto` | Records every new terminal as its shell starts. |
-| `--mode manual` | Records only on request, with `tlogger start`. |
+| `--mode auto`, `--mode manual` | Writes that mode to the config. |
 | `--yes` | Does not ask for confirmation. Outside a terminal, pass `--mode` and `--yes`. |
 
-Without `--mode`, install keeps the mode in the config or asks.
-[Modes](settings.md#modes) describes both modes.
+Without `--mode`, install keeps the mode in the config or asks. [Modes](settings.md#modes) says
+what each mode records.
 
 ### The smoke test
 
@@ -258,8 +257,8 @@ Nothing is removed at the old path, so a file that lands there meanwhile stays.
 
 Before you uninstall:
 
-- End the recorded terminals with `exit`, Ctrl+D or `tlogger stop`. One that is still recorded
-  cannot seal its session once the code is gone, though its logs stay.
+- End the recorded terminals with `exit`, Ctrl+D or `tlogger stop`, not by closing the window.
+  One that is still recorded cannot seal its session once the code is gone, though its logs stay.
 - To remove sessions when the rules of the engagement allow it, run `tlogger prune`, or
   `tlogger discard` for a session that is not sealed. [Pruning](retention.md#pruning) and
   [Discard](discard.md) describe both.
