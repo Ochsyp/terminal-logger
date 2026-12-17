@@ -19,6 +19,9 @@ Each version is the GitHub release `vX.Y.Z`.
 - README, CONTRIBUTING and SECURITY repeat each other less. CONTRIBUTING points to the README and
   `docs/` for how a user installs and trusts a release. What tlogger does not protect against is
   now in SECURITY.md.
+- The guide links to the README for the commands that download, check and install a release, and
+  the user pages say most things in one place. The README names every command that needs
+  `timeout`, and CONTRIBUTING has a Test data section, as the pull request template expects.
 - `VERSION` is `1.0.2-dev` after the release of 1.0.1, so an install from a checkout of `main`
   names a development version again.
 

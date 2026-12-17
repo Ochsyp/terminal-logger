@@ -275,5 +275,7 @@ install from `main`.
 
 ## Release audit
 
-Before each release, the maintainer checks on GitHub the settings that `SECURITY.md` promises. The
-release waits until they are all on.
+Before each release, the maintainer checks on GitHub the settings that `SECURITY.md` and
+[Guard rails](#guard-rails) promise. The owner is the only collaborator, and the repository has no
+deploy keys, webhooks, Actions secrets or self-hosted runners. The release waits until all of this
+holds.

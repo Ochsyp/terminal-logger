@@ -186,34 +186,42 @@ recursive_removals() {
     done
 }
 
-@test "the README and docs/guide.md install a release without a gh login" {
-    local file block url=https://github.com/Ochsyp/terminal-logger/releases/download/vX.Y.Z
-    for file in README.md docs/guide.md; do
-        # The fenced block that checks SHA256SUMS, and every block after it up to the one that
-        # unpacks the release: the download and the checks that come before anything is unpacked.
-        # A block that holds only the optional gh attestation line is left out, so nothing needs gh.
-        block=$(awk '/^```/ { if (fence && keep && !(n == 1 && only_gh)) buf = buf cur
-                fence = !fence; cur = ""; n = 0; next }
-            fence { cur = cur $0 "\n"; only_gh = (++n == 1 && /^gh attestation verify /) }
-            fence && /^sha256sum -c SHA256SUMS/ { keep = 1 }
-            fence && keep && /^tar -xzf terminal-logger-/ { printf "%s%s", buf, cur; exit }' \
-            "$REPO_ROOT/$file")
-        if [[ -z $block ]]; then
-            printf '%s has no block that checks SHA256SUMS and then unpacks a release\n' \
-                "$file" >&2
-            return 1
-        fi
-        if [[ $block != *"curl -fLO $url/terminal-logger-X.Y.Z.tar.gz"* ||
-            $block != *"curl -fLO $url/SHA256SUMS"* ||
-            $block != *'sha256sum -c SHA256SUMS'* ]]; then
-            printf '%s does not download both assets with curl and check SHA256SUMS\n' "$file" >&2
-            return 1
-        fi
-        if grep -qE '^gh ' <<< "$block"; then
-            printf '%s needs gh, and so a login, before the release is unpacked\n' "$file" >&2
-            return 1
-        fi
-    done
+@test "the README installs a release without a gh login, and docs/guide.md links there" {
+    local file=README.md block
+    local url=https://github.com/Ochsyp/terminal-logger/releases/download/vX.Y.Z
+    # The fenced block that checks SHA256SUMS, and every block after it up to the one that
+    # unpacks the release: the download and the checks that come before anything is unpacked.
+    # A block that holds only the optional gh attestation line is left out, so nothing needs gh.
+    block=$(awk '/^```/ { if (fence && keep && !(n == 1 && only_gh)) buf = buf cur
+            fence = !fence; cur = ""; n = 0; next }
+        fence { cur = cur $0 "\n"; only_gh = (++n == 1 && /^gh attestation verify /) }
+        fence && /^sha256sum -c SHA256SUMS/ { keep = 1 }
+        fence && keep && /^tar -xzf terminal-logger-/ { printf "%s%s", buf, cur; exit }' \
+        "$REPO_ROOT/$file")
+    if [[ -z $block ]]; then
+        printf '%s has no block that checks SHA256SUMS and then unpacks a release\n' "$file" >&2
+        return 1
+    fi
+    if [[ $block != *"curl -fLO $url/terminal-logger-X.Y.Z.tar.gz"* ||
+        $block != *"curl -fLO $url/SHA256SUMS"* ||
+        $block != *'sha256sum -c SHA256SUMS'* ]]; then
+        printf '%s does not download both assets with curl and check SHA256SUMS\n' "$file" >&2
+        return 1
+    fi
+    if grep -qE '^gh ' <<< "$block"; then
+        printf '%s needs gh, and so a login, before the release is unpacked\n' "$file" >&2
+        return 1
+    fi
+    # The install commands live in the README alone; the guide links to them, so that no second
+    # copy of them can fall out of step.
+    if grep -qE '^ *(tar -xzf |curl -fLO .*)terminal-logger-' "$REPO_ROOT/docs/guide.md"; then
+        printf 'docs/guide.md copies the install block; link to the README instead\n' >&2
+        return 1
+    fi
+    if ! grep -qF 'README.md#install-from-a-release' "$REPO_ROOT/docs/guide.md"; then
+        printf 'docs/guide.md does not link to README.md#install-from-a-release\n' >&2
+        return 1
+    fi
 }
 
 @test "every shell block of the documents stops at its first failure" {

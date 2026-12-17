@@ -33,7 +33,7 @@ The [releases](https://github.com/Ochsyp/terminal-logger/releases) name the curr
 | `python3` | for `tlogger render`, `show`, `replay`, `archive` and `prune`; Kali installs it |
 | `scriptreplay` | for `tlogger replay` only; Kali installs it |
 | `python3-pyte` (`sudo apt install python3-pyte`) | for `tlogger render` and `tlogger show` only |
-| `timeout`, from coreutils | for `tlogger doctor` |
+| `timeout`, from coreutils | for the `tlogger` commands that find the log folder, such as `install`, `doctor`, `list` and `show`; Kali installs it |
 | Encrypted storage for the logs, such as a LUKS volume | the logs hold every password typed |
 
 > **Warning:** the logs hold secrets in cleartext: every password typed in a recorded terminal,
@@ -96,12 +96,11 @@ and with `--mode manual` it would switch auto recording off.
 Install shows the change to `.zshrc` as a diff and asks before it writes; `--dry-run` writes nothing.
 Outside a terminal, pass both `--mode` and `--yes`.
 
-- `--mode manual` records only after `tlogger start`. `--mode auto` records every new terminal as
-  its shell starts. Install in manual mode, so that nothing records before the log folder is
-  checked; [Use it](#use-it) switches to auto.
-- On an upgrade, terminals already open keep the release they loaded until they end. End them
-  with `exit`, Ctrl+D or `tlogger stop`, not by closing the window, so that each session is sealed;
-  then open new ones. [Where a release goes](docs/install.md#where-a-release-goes) says more.
+- Install in manual mode, so that nothing records before the log folder is checked;
+  [Use it](#use-it) switches to auto. [Modes](docs/settings.md#modes) says what each mode records.
+- On an upgrade, terminals already open keep the release they loaded until they end.
+  [Where a release goes](docs/install.md#where-a-release-goes) says how to end them so that each
+  session is sealed.
 
 You can trust a release without a key:
 
@@ -240,7 +239,7 @@ The commands:
 | [docs/discard.md](docs/discard.md) | removing a session that is not sealed |
 | [SECURITY.md](SECURITY.md) | how to report a vulnerability, what counts as one, and what tlogger does not protect against |
 | [CHANGELOG.md](CHANGELOG.md) | what each release changed |
-| [CONTRIBUTING.md][contributing] | the workflow, the git hooks and when to turn them on, and the checks; run the tests with `bats tests/` from the repository root. Not in a release |
+| [CONTRIBUTING.md][contributing] | the workflow, the git hooks and when to turn them on, and the checks, and [how to run the tests][contributing-checks]. Not in a release |
 
 The security-relevant behaviour is in [Where the logs go](docs/settings.md#where-the-logs-go),
 [Kill switches and refusals](docs/settings.md#kill-switches-and-refusals),
@@ -263,3 +262,4 @@ of SECURITY.md.
 MIT, see [LICENSE](LICENSE).
 
 [contributing]: https://github.com/Ochsyp/terminal-logger/blob/main/CONTRIBUTING.md
+[contributing-checks]: https://github.com/Ochsyp/terminal-logger/blob/main/CONTRIBUTING.md#checks
