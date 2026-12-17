@@ -67,10 +67,19 @@
 #        Ctrl+D, or
 #        leave it out with --older-than
 #        tlogger: session <id> is unsealed; tlogger seal --all seals it
-#        tlogger: session <id> is unknown, as it has no recorder file and seal refuses it; leave
-#        it out with a narrower --older-than
-#        tlogger: session <id> is changed; tlogger verify <id> names what changed, or leave it
-#        out with a narrower --older-than
+#        tlogger: session <id> is unknown, as it has no recorder file and seal refuses it;
+#        --older-than <N> leaves it out, with every session that started in the last <N> days
+#        tlogger: session <id> is changed; tlogger verify <id> names what changed, or
+#        --older-than <N> leaves it out, with every session that started in the last <N> days
+#      (each one line; 'the last day' for N 1). N is the smallest DAYS whose cut-off lies at or
+#      before the session's start: the whole days since its id's UTC start, rounded up, 0 for a
+#      start after now. For the oldest session it takes, which no --older-than leaves out alone:
+#        tlogger: session <id> is unknown, as it has no recorder file and seal refuses it; it is
+#        the oldest session here, so every --older-than that leaves it out leaves out all:
+#        tlogger discard removes it, or keep the folder without an archive
+#        tlogger: session <id> is changed; tlogger verify <id> names what changed; it is the
+#        oldest session here, so every --older-than that leaves it out leaves out all: keep the
+#        folder without an archive
 #      A log that is a symlink makes its session changed here, as in verify.
 #   7. each file it would archive, the MANIFEST included, exit 1: no symlink, a regular file,
 #      this user's, and one hard link only:
@@ -198,8 +207,13 @@
 #   after a restore or a prune stopped before its first removal: each removal gets its own line.
 # - It is all or nothing. When any line is keep, exit 1, with or without --delete, and this last
 #   line on stderr:
-#     tlogger: nothing changed: prune removes all the selected sessions or none; narrow the
-#     selection with --older-than, or make a new archive
+#     tlogger: nothing changed: prune removes all the selected sessions or none; --older-than <N>
+#     leaves out <id>, the oldest session it keeps, with every session that started in the last
+#     <N> days; or make a new archive
+#   with N as archive finds it for <id>, the first session marked keep. When that is the oldest
+#   selected session:
+#     tlogger: nothing changed: prune removes all the selected sessions or none; it keeps <id>,
+#     the oldest selected session, so no --older-than leaves it out alone; its keep: line says why
 #   Else a dry run exits 0 with this line alone on stderr:
 #     tlogger: nothing changed: this was a dry run; --delete removes the sessions marked remove
 #     or finish
@@ -379,6 +393,11 @@ id_days_ago() {
     printf '%s-%s\n' "$(date -u -d "@$(( $(date +%s) - $1 * 86400 ))" +%Y%m%dT%H%M%SZ)" "$2"
 }
 
+# Print the session id whose UTC start lies HOURS hours before now, with the suffix SUFFIX.
+id_hours_ago() {
+    printf '%s-%s\n' "$(date -u -d "@$(( $(date +%s) - $1 * 3600 ))" +%Y%m%dT%H%M%SZ)" "$2"
+}
+
 # Print the refusal of the folder FOLDER, as shown, called WHAT, that its group or others may
 # write in.
 open_msg() {
@@ -397,26 +416,100 @@ assert_usage_error() {
     fi
 }
 
+# Print the DAYS for which --older-than DAYS leaves out the session ID, SECONDS (default 0) before
+# now: the whole days since the UTC start its id names, rounded up, and 0 for a later start.
+days_since() {
+    local start now
+    start=$(date -u -d "${1:0:8} ${1:9:2}:${1:11:2}:${1:13:2} UTC" +%s)
+    now=$(( $(date -u +%s) - ${2:-0} ))
+    if (( now <= start )); then
+        printf '0\n'
+    else
+        printf '%s\n' $(( (now - start + 86399) / 86400 ))
+    fi
+}
+
+# Print the words of a refusal for the sessions that --older-than N leaves out.
+last_days() {
+    if (( $1 == 1 )); then
+        printf 'every session that started in the last day\n'
+    else
+        printf 'every session that started in the last %s days\n' "$1"
+    fi
+}
+
 # Print the line with which archive refuses the session ID of the folder FOLDER, as shown, whose
-# verdict is VERDICT.
+# verdict is VERDICT. For unknown and changed, DAYS is the --older-than that leaves it out, or
+# oldest for the oldest session archive takes.
 refusal_of() {
-    local narrower='leave it out with a narrower --older-than'
-    case $2 in
-        recording)
+    local oldest='it is the oldest session here, so every --older-than that leaves it out leaves'
+    oldest+=' out all'
+    case $2:${4-} in
+        recording:*)
             printf 'tlogger: session %s is recording; end the terminals recorded into %s' "$1" "$3"
             printf ' with exit or Ctrl+D, or leave it out with --older-than\n'
             ;;
-        unsealed) printf 'tlogger: session %s is unsealed; tlogger seal --all seals it\n' "$1" ;;
-        unknown)
+        unsealed:*) printf 'tlogger: session %s is unsealed; tlogger seal --all seals it\n' "$1" ;;
+        unknown:oldest)
             printf 'tlogger: session %s is unknown, as it has no recorder file and seal' "$1"
-            printf ' refuses it; %s\n' "$narrower"
+            printf ' refuses it; %s: tlogger discard removes it, or keep the folder without an' \
+                "$oldest"
+            printf ' archive\n'
             ;;
-        changed)
-            printf 'tlogger: session %s is changed; tlogger verify %s names what changed, or %s\n' \
-                "$1" "$1" "$narrower"
+        unknown:?*)
+            printf 'tlogger: session %s is unknown, as it has no recorder file and seal' "$1"
+            printf ' refuses it; --older-than %s leaves it out, with %s\n' "$4" "$(last_days "$4")"
+            ;;
+        changed:oldest)
+            printf 'tlogger: session %s is changed; tlogger verify %s names what changed; %s:' \
+                "$1" "$1" "$oldest"
+            printf ' keep the folder without an archive\n'
+            ;;
+        changed:?*)
+            printf 'tlogger: session %s is changed; tlogger verify %s names what changed, or' \
+                "$1" "$1"
+            printf ' --older-than %s leaves it out, with %s\n' "$4" "$(last_days "$4")"
             ;;
         *) return 1 ;;
     esac
+}
+
+# Print the refusals of the last run for the sessions ID VERDICT ..., in that order, with the
+# DAYS of each unknown or changed one now, or 60 seconds ago, as a run that crossed a whole day
+# of its start found it; oldest stands for itself. Prints the two forms when they differ, each
+# followed by a line of --.
+refusals_of() {
+    local folder=$1 back id verdict days
+    shift
+    for back in 0 60; do
+        local -a args=("$@")
+        while (( ${#args[@]} )); do
+            id=${args[0]} verdict=${args[1]} days=${args[2]}
+            args=("${args[@]:3}")
+            if [[ $days == now ]]; then
+                days=$(days_since "$id" "$back")
+            fi
+            refusal_of "$id" "$verdict" "$folder" "$days"
+        done
+        printf -- '--\n'
+    done
+}
+
+# Fail unless TEXT is one of the forms that refusals_of printed into FORMS.
+assert_one_of() {
+    local form='' line
+    while IFS= read -r line; do
+        if [[ $line == -- ]]; then
+            if [[ $1 == "${form%$'\n'}" ]]; then
+                return 0
+            fi
+            form=''
+        else
+            form+=$line$'\n'
+        fi
+    done <<< "$2"
+    printf 'expected one of\n%s\ngot\n%s\n' "$2" "$1" >&2
+    return 1
 }
 
 # Print the entries of .archive, at any depth, with their type, mode, size and time, and the
@@ -598,9 +691,19 @@ assert_verdicts() {
 DRY_RUN='tlogger: nothing changed: this was a dry run; --delete removes the sessions marked'
 DRY_RUN+=' remove or finish'
 
-# The last line of a prune that a kept session stops.
-ALL_OR_NONE='tlogger: nothing changed: prune removes all the selected sessions or none; narrow'
-ALL_OR_NONE+=' the selection with --older-than, or make a new archive'
+# Print the last line of a prune that a kept session stops, ID being the first session it keeps:
+# with DAYS, the --older-than that leaves it out, or oldest.
+all_or_none() {
+    printf 'tlogger: nothing changed: prune removes all the selected sessions or none; '
+    if [[ $2 == oldest ]]; then
+        printf 'it keeps %s, the oldest selected session, so no --older-than leaves it out' "$1"
+        printf ' alone; its keep: line says why\n'
+    else
+        printf -- '--older-than %s leaves out %s, the oldest session it keeps, with %s; or make' \
+            "$2" "$1" "$(last_days "$2")"
+        printf ' a new archive\n'
+    fi
+}
 
 # Print the last line of prune's plan for the folder FOLDER, as shown.
 stays_line() {
@@ -729,13 +832,18 @@ last_stderr_line() {
 }
 
 # Fail unless the last run of prune refused for a kept session: exit 1, the plan PLAN on stdout,
-# and on stderr ALL_OR_NONE as the last line, after verify's lines about the sessions IDS only.
+# and on stderr all_or_none for KEPT, the first session kept, as the last line, after verify's
+# lines about the sessions IDS only. Its DAYS may be that of now or of 60 seconds ago, for a run
+# that crossed a whole day of KEPT's start.
 assert_kept() {
-    local plan=$1 line id ok n=${#stderr_lines[@]}
-    shift
-    if [[ $status -ne 1 || $output != "$plan" || $(last_stderr_line) != "$ALL_OR_NONE" ]]; then
+    local plan=$1 kept=$2 line id ok n=${#stderr_lines[@]} last now before
+    shift 2
+    last=$(last_stderr_line)
+    now=$(all_or_none "$kept" "$(days_since "$kept")")
+    before=$(all_or_none "$kept" "$(days_since "$kept" 60)")
+    if [[ $status -ne 1 || $output != "$plan" || ( $last != "$now" && $last != "$before" ) ]]; then
         printf 'expected status 1, the plan\n%s\nand last\n%s\ngot status %s and:\n%s\n%s\n' \
-            "$plan" "$ALL_OR_NONE" "$status" "$output" "$stderr" >&2
+            "$plan" "$now" "$status" "$output" "$stderr" >&2
         return 1
     fi
     for line in "${stderr_lines[@]:0:n-1}"; do
@@ -845,15 +953,60 @@ assert_kept() {
     run_tlogger archive acme
     [ "$status" -eq 1 ]
     [ -z "$output" ]
-    want=$(refusal_of "$B" unsealed; refusal_of "$C" recording "$SHOWN/acme"
-        refusal_of "$D" unknown; refusal_of "$E" changed)
+    want=$(refusals_of "$SHOWN/acme" "$B" unsealed - "$C" recording - "$D" unknown now \
+        "$E" changed now)
     # One line per session, by id; only verify's own lines about E may come with them.
-    [ "$(grep '^tlogger: session ' <<< "$stderr")" = "$want" ]
+    assert_one_of "$(grep '^tlogger: session ' <<< "$stderr")" "$want"
     for line in "${stderr_lines[@]}"; do
         [[ $line == "tlogger: session "* || $line == "tlogger: $E: "* ]]
     done
     refute_home_shown
     [ "$(tree_of "$LOGS")" = "$before" ]
+    [ ! -e "$ARCHIVES" ]
+}
+
+@test "archive names the --older-than that leaves out an unknown or changed session, and it works" {
+    need modes
+    need python3
+    local first unknown changed last
+    # Half a day past whole days, so that no run of this test crosses one: 6, 4, 3 and 2 days,
+    # rounded up.
+    first=$(id_hours_ago 132 f1rst0)
+    unknown=$(id_hours_ago 84 unkn0w)
+    changed=$(id_hours_ago 60 chang3)
+    last=$(id_hours_ago 36 l4st00)
+    sealed_engagement acme "$first" "$changed" "$last"
+    chmod 600 "$LOGS/acme/$changed/timing"
+    make_session "acme/$unknown"
+    rm "$LOGS/acme/$unknown/recorder"
+    run_tlogger archive acme
+    [ "$status" -eq 1 ]
+    [ -z "$output" ]
+    [ "$(grep '^tlogger: session ' <<< "$stderr")" = "$(refusal_of "$unknown" unknown "" 4
+        refusal_of "$changed" changed "" 3)" ]
+    # The hint works: --older-than 4 leaves out both and every later session, and takes the rest.
+    run_tlogger archive acme --older-than 4
+    the_archive acme
+    assert_archived 1 session "$SHOWN/acme"
+    [ "$(members_of "$ARCHIVE")" = "$(expected_members "$LOGS/acme" acme "$first")" ]
+}
+
+@test "archive says that no --older-than leaves out the oldest session alone" {
+    need modes
+    local unknown changed
+    unknown=$(id_hours_ago 84 unkn0w)
+    changed=$(id_hours_ago 60 chang3)
+    sealed_engagement acme "$changed" "$(id_hours_ago 36 l4st00)"
+    chmod 600 "$LOGS/acme/$changed/timing"
+    run_tlogger archive acme
+    [ "$status" -eq 1 ]
+    [ "$(grep '^tlogger: session ' <<< "$stderr")" = "$(refusal_of "$changed" changed "" oldest)" ]
+    make_session "acme/$unknown"
+    rm "$LOGS/acme/$unknown/recorder"
+    run_tlogger archive acme
+    [ "$status" -eq 1 ]
+    [ "$(grep '^tlogger: session ' <<< "$stderr")" = "$(refusal_of "$unknown" unknown "" oldest
+        refusal_of "$changed" changed "" 3)" ]
     [ ! -e "$ARCHIVES" ]
 }
 
@@ -884,7 +1037,8 @@ assert_kept() {
     run_tlogger archive acme
     [ "$status" -eq 1 ]
     [ -z "$output" ]
-    assert_stderr_line "$(refusal_of "$B" changed)"
+    assert_one_of "$(grep '^tlogger: session ' <<< "$stderr")" \
+        "$(refusals_of "$SHOWN/acme" "$B" changed now)"
     [ "$(tree_of "$LOGS")" = "$before" ]
     [ ! -e "$ARCHIVES" ]
     # Put back as sealed, the folder archives.
@@ -1387,6 +1541,20 @@ assert_kept() {
     refute_rm
 }
 
+@test "prune says that no --older-than leaves out a kept oldest session alone" {
+    need modes
+    need python3
+    local plan
+    sealed_engagement acme "$A" "$B"
+    make_archive acme
+    flip_byte "$LOGS/acme/$A/output.raw"
+    plan=$(printf '%s  keep: changed\n%s  remove\n' "$A" "$B"; stays_line "$SHOWN/acme")
+    run_tlogger prune acme --archive "$ARCHIVE"
+    [ "$status" -eq 1 ]
+    [ "$output" = "$plan" ]
+    [ "$(last_stderr_line)" = "$(all_or_none "$A" oldest)" ]
+}
+
 @test "prune keeps every session when one would be kept, and names the reason for each" {
     need modes
     need symlinks
@@ -1457,12 +1625,12 @@ assert_kept() {
     make_stand_ins
     before=$(tree_of "$HOME")
     run_watched prune acme --archive "$ARCHIVE"
-    assert_kept "$plan" "${s[2]}" "${s[3]}" "${s[7]}"
+    assert_kept "$plan" "${s[2]}" "${s[2]}" "${s[3]}" "${s[7]}"
     [ "$(tree_of "$HOME")" = "$before" ]
     # With --delete and the right name it is refused all the same: nothing is removed, no mode
     # changes, no PRUNED is made, and no symlink's target is touched.
     run_watched prune acme --archive "$ARCHIVE" --delete --confirm acme
-    assert_kept "$plan" "${s[2]}" "${s[3]}" "${s[7]}"
+    assert_kept "$plan" "${s[2]}" "${s[2]}" "${s[3]}" "${s[7]}"
     [ "$(tree_of "$HOME")" = "$before" ]
     [ ! -e "$LOGS/acme/PRUNED" ]
     refute_removed
