@@ -578,6 +578,8 @@ exec '"$real_rm"' "$@"'
     session_new "$LOGS/$ID"
     session_out 'fresh output\r\n'
     session_end
+    # A recorder file: an ended session, which show keeps a transcript of.
+    session_recorder
     crafted_transcript 'x\e]52;c;aGVsbG8=\a\n'
     TLOGGER_PYTHON=$PYTHON3 run_tlogger show
     [ "$status" -eq 0 ]
@@ -613,6 +615,8 @@ exec '"$real_rm"' "$@"'
     session_new "$LOGS/$ID"
     session_out 'fresh output\r\n'
     session_end
+    # A recorder file: an ended session, which show keeps a transcript of.
+    session_recorder
     TLOGGER_PYTHON=$PYTHON3 run_tlogger show
     [ "$status" -eq 0 ]
     [ -z "$stderr" ]
@@ -687,7 +691,7 @@ esac'
     session_new "$LOGS/$ID"
     session_out 'fresh output\r\n'
     session_end
-    printf '4242 1000 11111111-2222-4333-8444-555555555555 34818\n' > "$SDIR/recorder"
+    session_recorder
     TLOGGER_PYTHON=$PYTHON3 run_tlogger show "$ID"
     [ "$status" -eq 0 ]
     [ -z "$stderr" ]
@@ -734,6 +738,8 @@ esac'
     session_new "$LOGS/$ID"
     session_out 'fresh output\r\n'
     session_end
+    # A recorder file: an ended session, which show keeps a transcript of.
+    session_recorder
     printf 'elsewhere\n' > "$HOME/elsewhere"
     ln -s "$HOME/elsewhere" "$SDIR/transcript.txt"
     TLOGGER_PYTHON=$PYTHON3 run_tlogger show
