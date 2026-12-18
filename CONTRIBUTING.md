@@ -239,9 +239,9 @@ The archive holds one folder, `terminal-logger-X.Y.Z/`, with exactly these entri
 - `VERSION` and the manifest both name the version being built.
 
 What stays out, through the `export-ignore` lines of `.gitattributes`: the tests, the CI files,
-the tooling, `docs/writing.md` and `docs/development.md`. A new page in `docs/` that users need
-goes into the list of documents in `ci/release-check`. `tests/release-check.bats` fails until it
-is there, or until `.gitattributes` keeps the page out.
+the tooling, `CONTRIBUTING.md`, `docs/writing.md` and `docs/development.md`. A new page in
+`docs/` that users need goes into the list of documents in `ci/release-check`.
+`tests/release-check.bats` fails until it is there, or until `.gitattributes` keeps the page out.
 
 `tests/release-check.bats` checks the archive of HEAD in every test run. A pull request that
 only changes `docs/` starts no dry run of the `release` workflow; step 1 of
