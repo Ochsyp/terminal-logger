@@ -7,37 +7,34 @@ Each version is the GitHub release `vX.Y.Z`.
 
 ## [Unreleased]
 
+## [1.0.2] - 2026-12-18
+
+Two fixes for `archive`, `prune` and `show`, and documents that are easier to read. What tlogger
+records, seals and refuses stays as in 1.0.1.
+
+**To know when upgrading:** the README's install block now ends with `install --mode manual`. On an
+upgrade, delete `--mode manual` from that line. Otherwise install switches auto recording off, and
+new terminals record only after `tlogger start`, or after `tlogger mode auto` switches it back on.
+
 ### Changed
 
-- The documents are easier to read. The README holds what a user needs, and the details are in
-  `docs/`, in pages that ship in the release. Install blocks stop at their first failure.
-- The install steps check a release's commit before anything from it runs. They install in manual
-  mode and switch to auto only after `tlogger doctor` has checked the log folder.
-- Repository standard 2.2.1: the copies and blocks of that release. Since 1.5.0 its Dependabot
-  block asks for no cooldown; this repository's one entry had none.
-- Repository standard 2.2.2: the copies and blocks of that release. The README has a short
-  layout, one line per folder.
-- The scripts and tests pass ShellCheck 0.12.0 as well as 0.11.0. Nothing changes for a user.
-- README, CONTRIBUTING and SECURITY repeat each other less. CONTRIBUTING points to the README and
-  `docs/` for how a user installs and trusts a release. What tlogger does not protect against is
-  now in SECURITY.md.
-- The guide links to the README for the commands that download, check and install a release, and
-  the user pages say most things in one place. The README says which commands need
-  `timeout`, and CONTRIBUTING has a Test data section, as the pull request template expects.
-- The documents say less twice: about 60 repeated passages now link to the one place that holds
-  them. docs/settings.md says what tlogger does with a config it cannot trust.
-- `VERSION` is `1.0.2-dev` after the release of 1.0.1, so an install from a checkout of `main`
-  names a development version again.
+- The documents are rewritten. The README holds what a user needs, and the pages in `docs/` that
+  ship in the release hold the details, each thing in one place. The README names the commands
+  that need `timeout`, from coreutils.
+- The install steps check a release's commit before anything from it runs. They stop at their
+  first failure, and install in manual mode until `tlogger doctor` has checked the log folder.
+- SECURITY.md says what tlogger does not protect against, and docs/settings.md says what it does
+  with a config it cannot trust.
+- For development only, with no change for a user: repository standard 2.2.1 and 2.2.2,
+  ShellCheck 0.12.0, and `ci/test` writing its TAP files into a new private folder.
 
 ### Fixed
 
-- archive and prune name the `--older-than DAYS` that leaves out an `unknown` or `changed`
-  session, and every later one. For the oldest session they say that none fits, instead of
-  advising "a narrower --older-than".
+- `archive` and `prune` name the `--older-than DAYS` that leaves out an `unknown` or `changed`
+  session, and every later one. For the oldest session they say that none fits, and what is left,
+  instead of advising "a narrower --older-than".
 - `tlogger show` writes no transcript into an `unknown` session's folder. It pages the transcript
   from memory, so discard does not see a change there.
-- `ci/test`, run outside CI, writes its TAP files into a new private folder, not into a fixed
-  `kali-suite` folder in a shared temp folder. docs/development.md says it needs x86_64.
 
 ## [1.0.1] - 2026-11-30
 
@@ -339,7 +336,8 @@ for penetration tests.
 - `docs/guide.md`, an engagement from start to end.
 - Each release is a tar archive with `SHA256SUMS` and a GitHub build attestation.
 
-[Unreleased]: https://github.com/Ochsyp/terminal-logger/compare/v1.0.1...HEAD
+[Unreleased]: https://github.com/Ochsyp/terminal-logger/compare/v1.0.2...HEAD
+[1.0.2]: https://github.com/Ochsyp/terminal-logger/compare/v1.0.1...v1.0.2
 [1.0.1]: https://github.com/Ochsyp/terminal-logger/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/Ochsyp/terminal-logger/compare/v0.2.0...v1.0.0
 [0.2.0]: https://github.com/Ochsyp/terminal-logger/compare/v0.1.0...v0.2.0
