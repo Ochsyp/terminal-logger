@@ -9,8 +9,7 @@
 Every change reaches `main` through a pull request that the maintainer reviews and merges. This
 holds for the maintainer too.
 
-1. Branch from an up-to-date `main`: `phase/<n>-<slug>` for a phase of the plan, or `fix/`,
-   `feat/`, `docs/` or `chore/` plus a short slug.
+1. Branch from an up-to-date `main`: `fix/`, `feat/`, `docs/` or `chore/` plus a short slug.
 2. Write commit messages and the pull request title as Conventional Commits (`feat:`, `fix:`,
    `docs:`, `chore:`, `ci:`, `test:`, `refactor:`).
 3. Add a line under `## [Unreleased]` in `CHANGELOG.md`. Three kinds of pull request add none
@@ -26,7 +25,6 @@ holds for the maintainer too.
 5. Push the branch and open a pull request against `main`. Before every `gh pr create` and
    `gh pr edit`, run `.github/standard/bin/pr-text` on the title and the body. It refuses
    denylist terms and rule pack hits, and never prints them.
-6. Start the next phase only after the pull request is merged.
 
 One pull request holds one change.
 
@@ -121,15 +119,7 @@ Some changes need a branch of their own kind:
 | switches `VISIBILITY` or `SEAL`, or moves off `RELEASE_KIND=legacy` | a `chore/standard-*` branch, since it changes blocks or copies |
 | loosens a check by rule 10 in `.github/standard/README.md`, such as a switch to `RELEASE_KIND=legacy` | a `chore/privacy-*` branch, in a pull request of its own |
 
-When a private repository goes public, it does so in this order:
-
-1. A pull request sets `VISIBILITY=public`, and a sync writes the public block texts into it.
-2. The maintainer switches the repository to public on GitHub, and turns on the security settings
-   and the ruleset that those texts promise.
-3. A new commit on that branch reruns its checks. A rerun from the Actions page keeps the old
-   private flag.
-4. That pull request merges before anything else. Until it does, `main` says private while GitHub
-   says public, and both CI on `main` and the maintainer's audit fail.
+`.github/standard/README.md`, Sync, gives the order of the steps when `VISIBILITY` switches.
 <!-- standard:end standard -->
 
 ## Test data
@@ -149,9 +139,9 @@ ranges `192.0.2.0/24`, `198.51.100.0/24` and `203.0.113.0/24`, such as `tun0` `1
 
 Contributions from outside are welcome, through a fork and a pull request:
 
-1. Open an issue first, with the bug form, so that the change fits the plan before you write it.
+1. Open an issue first, with the bug form, so that the change fits the project before you write it.
    Report a vulnerability privately instead, as `SECURITY.md` says.
-2. Fork the repository, and follow steps 1 to 4 of [Workflow](#workflow) on a non-`phase/` branch.
+2. Fork the repository, and follow steps 1 to 4 of [Workflow](#workflow).
 3. Use synthetic data only, as [Test data](#test-data) says.
 4. Your contribution comes under the MIT licence in `LICENSE`, as the rest of the project.
 
@@ -221,8 +211,8 @@ flowchart TD
    clients and updaters ignore it, and ship X.Y.Z+1. For a container image, the tick also moves
    `latest` back.
 
-No one creates a release tag by hand, and no script or automation publishes a release, or edits
-or deletes a published one.
+No one creates a release tag by hand, and no script or automation edits or deletes a published
+release.
 <!-- standard:end releasing -->
 
 ## Release contract
@@ -249,9 +239,9 @@ The archive holds one folder, `terminal-logger-X.Y.Z/`, with exactly these entri
 - `VERSION` and the manifest both name the version being built.
 
 What stays out, through the `export-ignore` lines of `.gitattributes`: the tests, the CI files,
-the tooling, `docs/writing.md` and `docs/development.md`. A new page in `docs/` that users need
-goes into the list of documents in `ci/release-check`. `tests/release-check.bats` fails until it
-is there, or until `.gitattributes` keeps the page out.
+the tooling, `CONTRIBUTING.md`, `docs/writing.md` and `docs/development.md`. A new page in
+`docs/` that users need goes into the list of documents in `ci/release-check`.
+`tests/release-check.bats` fails until it is there, or until `.gitattributes` keeps the page out.
 
 `tests/release-check.bats` checks the archive of HEAD in every test run. A pull request that
 only changes `docs/` starts no dry run of the `release` workflow; step 1 of
