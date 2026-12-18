@@ -12,10 +12,15 @@ Each version is the GitHub release `vX.Y.Z`.
 Two fixes for `archive`, `prune` and `show`, and documents that are easier to read. What tlogger
 records, seals and refuses stays as in 1.0.1.
 
+**To know when upgrading:** the README's install block now ends with `install --mode manual`. On an
+upgrade, delete `--mode manual` from that line. Otherwise install switches auto recording off, and
+new terminals record only after `tlogger start`, or after `tlogger mode auto` switches it back on.
+
 ### Changed
 
 - The documents are rewritten. The README holds what a user needs, and the pages in `docs/` that
-  ship in the release hold the details, each thing in one place.
+  ship in the release hold the details, each thing in one place. The README names the commands
+  that need `timeout`, from coreutils.
 - The install steps check a release's commit before anything from it runs. They stop at their
   first failure, and install in manual mode until `tlogger doctor` has checked the log folder.
 - SECURITY.md says what tlogger does not protect against, and docs/settings.md says what it does
