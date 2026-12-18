@@ -15,6 +15,8 @@ Each version is the GitHub release `vX.Y.Z`.
   mode and switch to auto only after `tlogger doctor` has checked the log folder.
 - Repository standard 2.2.1: the copies and blocks of that release. Since 1.5.0 its Dependabot
   block asks for no cooldown; this repository's one entry had none.
+- Repository standard 2.2.2: the copies and blocks of that release. The README has a short
+  layout, one line per folder.
 - The scripts and tests pass ShellCheck 0.12.0 as well as 0.11.0. Nothing changes for a user.
 - README, CONTRIBUTING and SECURITY repeat each other less. CONTRIBUTING points to the README and
   `docs/` for how a user installs and trusts a release. What tlogger does not protect against is

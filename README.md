@@ -224,6 +224,18 @@ The commands:
 > command of the session, in a new shell. Do not `cat` `output.raw` to a terminal either, which
 > sends the target's escape sequences to it unfiltered. Use `tlogger replay` or `tlogger show`.
 
+## Repository layout
+
+- `bin/`: the `tlogger` command.
+- `lib/`: the zsh plugin that every new terminal loads, and its config parser.
+- `libexec/`: helpers of `tlogger`: two awk scripts that find blocks in the zsh rc, and the Python
+  part of render, show, replay, archive and prune.
+- `docs/`: the user's pages, and two pages for contributors that a release leaves out.
+- `tests/`: the bats suite.
+- `ci/`: the scripts CI runs: the suite in a Kali container and the release check.
+- `.github/`: the workflows, the issue forms and the repository standard's files.
+- `.githooks/`: the standard's git hooks, which check each commit and push.
+
 ## Where the details are
 
 | Page | What it covers |
